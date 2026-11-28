@@ -1,0 +1,10 @@
+.auth-android-download {
+  margin: 16px 0 4px;
+  padding: 14px 12px;
+  text-align: center;
+  border: 1px solid #40536b;
+  border-radius: 12px;
+  background: #182638;
+}
+.auth-android-download a { color: #b6f2bf; font-weight: 750; text-underline-offset: 3px; }
+.auth-android-download small { display: block; color: #b6c4d6; margin-top: 4px; font-size: 12px; }
