@@ -1,5 +1,5 @@
 import {OverlayPortal} from './worksetDialogs'
-import {isNativeAndroid, WorksetUpdater, checkAndroidUpdate,canDownloadAndroid,findAndroidDownload} from './androidUpdates.js'
+import {isNativeAndroid, WorksetUpdater, checkAndroidUpdate,canDownloadAndroid} from './androidUpdates.js'
 import {recoverWorkoutDraft,persistWorkoutDraft,clearWorkoutDraft} from './durableStore.js'
 import {readWorkoutFocus,saveWorkoutFocus,clearWorkoutFocus,resolveWorkoutFocus} from './workoutFocusState.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -1621,29 +1621,11 @@ function WebAppUpdateControls({onRefresh,refreshBlocked=false}){
 }
 
 function AndroidWebDownload(){
-  const [busy,setBusy]=useState(false)
-  const [release,setRelease]=useState(null)
-  const [status,setStatus]=useState('')
-  const check=async()=>{
-    if(busy)return
-    setBusy(true);setRelease(null);setStatus('')
-    try{
-      const result=await findAndroidDownload()
-      if(result)setRelease(result)
-      else setStatus('No signed public APK has been published yet. The public download page will offer WorkSet.apk once it is ready.')
-    }catch(error){setStatus(error?.message||'Could not check Android downloads.')}
-    finally{setBusy(false)}
-  }
   return <div className="me-apk-download">
-    <button type="button" className="secondary-action" onClick={check} disabled={busy}>{busy?'Checking Android download…':'Download Android App (.apk)'}</button>
-    {release&&<>
-      <small className="me-update-note">{release.versionLabel}</small>
-      <a className="secondary-action me-apk-link" href={release.url} download="WorkSet.apk">Download WorkSet.apk</a>
-    </>}
-    {status&&<>
-      <small role="status" className="me-update-note">{status}</small>
-      <a className="secondary-action me-apk-link" href={import.meta.env.BASE_URL+'android/'}>Public Android download page</a>
-    </>}
+    <a className="secondary-action me-apk-link" href={import.meta.env.BASE_URL+'android/'}>
+      Download Android App (.apk)
+    </a>
+    <small className="me-update-note">Open the public download page. No WorkSet or GitHub sign-in required.</small>
   </div>
 }
 
