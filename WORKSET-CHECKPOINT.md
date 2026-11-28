@@ -30,7 +30,7 @@ WorkSet is a fast, dependable, approachable workout + outdoor activity + nutriti
 - Recent code adds completed-workout summary improvements, uploaded-program attribution, Me navigation consolidation, exercise-history matching, and an APK download control in logged-in Settings.
 - The signed Android release endpoint returned 404 at this checkpoint: **no public signed APK published yet**. The testing APK is accessible as a GitHub Actions artifact, which may require GitHub sign-in.
 - Signed-release workflow requires four GitHub Actions secrets: `WORKSET_ANDROID_KEYSTORE_BASE64`, `WORKSET_ANDROID_KEYSTORE_PASSWORD`, `WORKSET_ANDROID_KEY_ALIAS`, `WORKSET_ANDROID_KEY_PASSWORD`. Never commit or print secret values.
-- The signed-out page and a standalone public Android download URL must expose the public download entry without requiring Supabase auth. This is a link/distribution change only, not an authentication bypass.
+- **Implemented in source (not yet confirmed deployed):** standalone, account-free public Android download at `public/android/index.html`, linked from the signed-out auth screen and signed-in web Settings. Page rejects unverified/absent releases. This is a distribution change, **not** an authentication bypass.
 - APK has **not** been physically installed/reverified after the most recent changes. Do not mark this passed.
 - Android 3-button/gesture navigation, in-app installer, completed-workout navigation, food search/servings, exercise matching above keyboard, and offline recovery need device verification. iOS remains untested.
 
@@ -53,4 +53,4 @@ WorkSet is a fast, dependable, approachable workout + outdoor activity + nutriti
 6. Keep replies short, with explicit work done / blockers / next action. Avoid repeating the entire history.
 
 ## Next priority
-Public Android APK distribution with **no account required to download**, then publish the stable signed release and verify real-device installation. Follow with priority UX fixes and regression testing.
+Public download UI now implemented in source. **BLOCKED for actual APK downloads:** a stable signed GitHub Release (`WorkSet.apk`) has not been published. Check Actions test/build/deploy results, configure the retained release signing keystore in GitHub secrets if not already present, manually run `Publish WorkSet Android (signed release)`, verify anonymous download and real-device installation. Then continue priority UX fixes and regression testing.
