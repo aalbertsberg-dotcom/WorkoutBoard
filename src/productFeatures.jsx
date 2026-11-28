@@ -1630,7 +1630,7 @@ function AndroidWebDownload(){
     try{
       const result=await findAndroidDownload()
       if(result)setRelease(result)
-      else setStatus('No signed APK has been published yet. Testing builds are available through the Android build page.')
+      else setStatus('No signed public APK has been published yet. The public download page will offer WorkSet.apk once it is ready.')
     }catch(error){setStatus(error?.message||'Could not check Android downloads.')}
     finally{setBusy(false)}
   }
@@ -1642,7 +1642,7 @@ function AndroidWebDownload(){
     </>}
     {status&&<>
       <small role="status" className="me-update-note">{status}</small>
-      <a className="secondary-action me-apk-link" href="https://github.com/aalbertsberg-dotcom/WorkoutBoard/actions/workflows/android-debug.yml" target="_blank" rel="noopener noreferrer">Android testing builds</a>
+      <a className="secondary-action me-apk-link" href={import.meta.env.BASE_URL+'android/'}>Public Android download page</a>
     </>}
   </div>
 }
