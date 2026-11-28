@@ -26,3 +26,19 @@ test('logged-in web Settings points to the same public download page', () => {
   assert.match(appControls, /Public Android download page/);
   assert.match(appControls, /href=\{import\.meta\.env\.BASE_URL\+'android\/'\}/);
 });
+
+test('public fallback is clearly marked preview and warns before uninstalling', () => {
+  const page = load('public/android/index.html');
+  assert.match(page, /android-preview-v/);
+  assert.match(page, /per_page=20/);
+  assert.match(page, /Download WorkSet\.apk \(Preview\)/);
+  assert.match(page, /future APK updates may require uninstalling/);
+  assert.match(page, /validAsset\(latest, false\)/);
+});
+
+test('preview APK is publicly published only after the Android build succeeds', () => {
+  const workflow = load('.github/workflows/android-debug.yml');
+  assert.match(workflow, /assembleDebug/);
+  assert.match(workflow, /gh release create "\$TAG" WorkSet\.apk --prerelease/);
+  assert.match(workflow, /contents: write/);
+});
