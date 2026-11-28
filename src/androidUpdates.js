@@ -54,3 +54,14 @@ export async function applyNativeNavigationInsets(){
     return 0;
   }
 }
+
+export function canDownloadAndroid({userAgent=globalThis.navigator?.userAgent||'',platform=globalThis.navigator?.platform||'',touchPoints=globalThis.navigator?.maxTouchPoints||0,native=Capacitor.isNativePlatform()}={}){
+  return !native&&!/iPhone|iPad|iPod/i.test(userAgent)&&!(platform==='MacIntel'&&touchPoints>1);
+}
+export async function findAndroidDownload({fetchImpl=fetch}={}){
+  const response=await fetchImpl(ANDROID_RELEASE_API,{cache:'no-store',headers:{Accept:'application/vnd.github+json'}});
+  if(response.status===404)return null;
+  if(!response.ok)throw Error('Could not check Android downloads. Try again.');
+  const release=parseAndroidRelease(await response.json());
+  return release?.sha256?release:null;
+}

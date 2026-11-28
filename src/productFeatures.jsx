@@ -1,5 +1,5 @@
 import {OverlayPortal} from './worksetDialogs'
-import {isNativeAndroid, WorksetUpdater, checkAndroidUpdate} from './androidUpdates.js'
+import {isNativeAndroid, WorksetUpdater, checkAndroidUpdate,canDownloadAndroid,findAndroidDownload} from './androidUpdates.js'
 import {recoverWorkoutDraft,persistWorkoutDraft,clearWorkoutDraft} from './durableStore.js'
 import {readWorkoutFocus,saveWorkoutFocus,clearWorkoutFocus,resolveWorkoutFocus} from './workoutFocusState.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -1614,11 +1614,38 @@ function WebAppUpdateControls({onRefresh,refreshBlocked=false}){
         {availableBuild?'Update now':'Refresh WorkSet'}
       </button>
     </div>
+    {canDownloadAndroid()&&<AndroidWebDownload/>}
     {refreshBlocked&&<small role="status" className="me-update-note">Finish any active workout and sync saved changes before refreshing.</small>}
     {updateState&&<small role="status" className="me-update-note">{updateState}</small>}
   </section>
 }
 
+function AndroidWebDownload(){
+  const [busy,setBusy]=useState(false)
+  const [release,setRelease]=useState(null)
+  const [status,setStatus]=useState('')
+  const check=async()=>{
+    if(busy)return
+    setBusy(true);setRelease(null);setStatus('')
+    try{
+      const result=await findAndroidDownload()
+      if(result)setRelease(result)
+      else setStatus('No signed APK has been published yet. Testing builds are available through the Android build page.')
+    }catch(error){setStatus(error?.message||'Could not check Android downloads.')}
+    finally{setBusy(false)}
+  }
+  return <div className="me-apk-download">
+    <button type="button" className="secondary-action" onClick={check} disabled={busy}>{busy?'Checking Android download…':'Download Android App (.apk)'}</button>
+    {release&&<>
+      <small className="me-update-note">{release.versionLabel}</small>
+      <a className="secondary-action me-apk-link" href={release.url} download="WorkSet.apk">Download WorkSet.apk</a>
+    </>}
+    {status&&<>
+      <small role="status" className="me-update-note">{status}</small>
+      <a className="secondary-action me-apk-link" href="https://github.com/aalbertsberg-dotcom/WorkoutBoard/actions/workflows/android-debug.yml" target="_blank" rel="noopener noreferrer">Android testing builds</a>
+    </>}
+  </div>
+}
 
 function AndroidAppUpdateControls({refreshBlocked=false}){
   const [checking,setChecking]=useState(false);

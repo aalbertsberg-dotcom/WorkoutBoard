@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseAndroidRelease,checkAndroidUpdate,ANDROID_RELEASE_API} from '../src/androidUpdates.js';
+import {parseAndroidRelease,checkAndroidUpdate,ANDROID_RELEASE_API,findAndroidDownload,canDownloadAndroid} from '../src/androidUpdates.js';
 
 const makeRelease=(build=100001)=>({
   tag_name:'android-v'+build,name:'WorkSet Android v2.11.1',draft:false,prerelease:false,
@@ -46,3 +46,16 @@ test('No published Android release leaves web/PWA unaffected',async()=>{
  });
  assert.equal(result.state,'no-release');
 });
+
+test('web download accepts only a signed release with a digest',async()=>{
+ const found=await findAndroidDownload({fetchImpl:async()=>({ok:true,json:async()=>makeRelease()})})
+ assert.equal(found.url,makeRelease().assets[0].browser_download_url)
+ assert.equal(await findAndroidDownload({fetchImpl:async()=>({ok:false,status:404})}),null)
+ assert.equal(await findAndroidDownload({fetchImpl:async()=>({ok:true,json:async()=>({...makeRelease(),prerelease:true})})}),null)
+})
+test('hide Android web download for iOS and native platforms',()=>{
+ assert.equal(canDownloadAndroid({userAgent:'Android Chrome',native:false}),true)
+ assert.equal(canDownloadAndroid({userAgent:'iPhone',native:false}),false)
+ assert.equal(canDownloadAndroid({userAgent:'Macintosh',platform:'MacIntel',touchPoints:5,native:false}),false)
+ assert.equal(canDownloadAndroid({native:true}),false)
+})

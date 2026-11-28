@@ -1,1 +1,1 @@
-Explicit Android testing APK build requested 2026-11-28: program attribution, workout summaries, navigation and all recent fixes.
+Explicit Android test APK build requested 2026-11-28: attribution test correction and Android web download controls.

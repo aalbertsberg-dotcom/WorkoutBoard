@@ -1,5 +1,9 @@
 // Human-readable highlights maintained with user-facing changes.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2026-11-28-web-apk-download',date:'2026-11-28',title:'Download Android from WorkSet',items:[
+    ['New','Settings & Account can find and download a published signed Android APK, with a link to testing builds when no signed release is available.'],
+    ['Fix','Corrected an automated test import that blocked the previous program-attribution deployment.']
+  ]},
   {id:'2026-11-28-program-author',date:'2026-11-28',title:'Credit the author of an uploaded program',items:[
     ['New','New spreadsheet uploads include an editable program author, defaulting to your display name. Author credit stays with shared copies.'],
     ['Improvement','531 Original Challenge is credited to Nathan. All other existing programs remain unchanged.']
