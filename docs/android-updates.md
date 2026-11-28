@@ -15,6 +15,20 @@ GitHub runner. They cannot always replace an installed debug APK.
 Sync data before removing an old debug install. Unsynced local entries may
 be lost if uninstalling becomes necessary.
 
+## Public Android installation (no WorkSet or GitHub account required)
+
+The public entry point is **https://aalbertsberg-dotcom.github.io/WorkoutBoard/android/**.
+It is a static page copied from `public/android/index.html` at deploy time.
+The signed-out WorkSet sign-in page links directly to it, and signed-in
+Settings also links to it. Anyone can view this page and download
+`WorkSet.apk` **once a verified signed GitHub Release is published**.
+There is **no public APK download until publication**; an Actions artifact
+is not a reliable public, anonymous distribution mechanism.
+
+Downloading/installing the APK is public; accessing personal WorkSet
+training data still requires creating an account or signing in.
+Do not publish debug APKs or rotating debug signatures as the stable app.
+
 ## Stable signed APK channel
 
 Use the workflow **Publish WorkSet Android (signed release)**. Keep the same
