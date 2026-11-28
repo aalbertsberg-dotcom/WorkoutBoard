@@ -12,6 +12,20 @@ An explicit commit changing only the Android build request marker (`.github/andr
 Debug-signed artifacts may have a different signing certificate on every
 GitHub runner. They cannot always replace an installed debug APK.
 
+### Public preview builds (no login needed)
+An explicitly requested test build publishes an **Android Preview prerelease**
+on the repository's public GitHub Releases page once tests and APK assembly pass.
+The file is named **WorkSet.apk** and is visible to anyone, including visitors
+who do not have WorkSet or GitHub accounts.
+The public landing page at `/WorkoutBoard/android/` prefers the stable
+signed release if available; otherwise it links to the newest preview APK.
+
+**Preview APKs are for testing.** They use Android debug signing and may use
+a different certificate from other test builds. Installing a newer preview over
+an earlier preview may fail; removing an older app may delete any unsynced
+local workout data. Sign in, sync and back up data before uninstalling.
+Never describe a preview as the stable updateable build.
+
 Sync data before removing an old debug install. Unsynced local entries may
 be lost if uninstalling becomes necessary.
 
@@ -22,7 +36,8 @@ It is a static page copied from `public/android/index.html` at deploy time.
 The signed-out WorkSet sign-in page links directly to it, and signed-in
 Settings also links to it. Anyone can view this page and download
 `WorkSet.apk` **once a verified signed GitHub Release is published**.
-There is **no public APK download until publication**; an Actions artifact
+If no stable APK exists, the page exposes the latest **public preview** APK
+when that prerelease finishes publishing. An Actions artifact by itself
 is not a reliable public, anonymous distribution mechanism.
 
 Downloading/installing the APK is public; accessing personal WorkSet
