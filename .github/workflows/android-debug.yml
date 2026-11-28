@@ -9,7 +9,7 @@ on:
     paths: ['.github/android-build-request.txt']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android-debug:
@@ -57,3 +57,15 @@ jobs:
           path: WorkSet.apk
           if-no-files-found: error
           retention-days: 14
+
+      # A public preview is not the updateable release channel. These debug
+      # signatures may differ between runners, so upgrades can require
+      # uninstall/reinstall. Keep a separate signed production workflow.
+      - name: Publish public Android preview (no GitHub login required)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-preview-v${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" WorkSet.apk --prerelease \
+            --title "WorkSet Android Preview ${GITHUB_RUN_NUMBER}" \
+            --notes "PUBLIC TESTING BUILD - NOT A STABLE SIGNED RELEASE. Installs on Android without a WorkSet or GitHub account. Debug signing can change between builds; upgrading may require uninstalling a previous debug APK. Sign in and sync or back up your data before uninstalling. Published from commit ${GITHUB_SHA}."
