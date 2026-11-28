@@ -23,7 +23,7 @@ test('logged-out sign in screen exposes the public Android download', () => {
 
 test('logged-in web Settings points to the same public download page', () => {
   const appControls = load('src/productFeatures.jsx');
-  assert.match(appControls, /Public Android download page/);
+  assert.match(appControls, /Download Android App \(\.apk\)/);
   assert.match(appControls, /href=\{import\.meta\.env\.BASE_URL\+'android\/'\}/);
 });
 
