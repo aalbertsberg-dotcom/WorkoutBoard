@@ -1,1 +1,1 @@
-Explicit Android preview APK build requested 2026-11-28: publish public prerelease WorkSet.apk, after tests, for no-login Android downloads. Stable signed release remains separate.
+Explicit Android public preview APK build requested 2026-11-28: includes corrected no-login download regression tests, direct Settings download link, public preview download route, and initial signed-release fallback.
