@@ -1,0 +1,46 @@
+name: Publish known-good WorkSet Android preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/android-preview-publish-request.txt']
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify successful prior build and fetch its APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: '46199471492'
+          SOURCE_SHA: '3e5baebdc71abce400c57b8e08605865db7aeaa4'
+        run: |
+          ACTUAL_RESULT=$(gh run view "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)
+          ACTUAL_SHA=$(gh run view "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)
+          ACTUAL_WORKFLOW=$(gh run view "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --json workflowName --jq .workflowName)
+          test "$ACTUAL_RESULT" = success
+          test "$ACTUAL_SHA" = "$SOURCE_SHA"
+          test "$ACTUAL_WORKFLOW" = "Build WorkSet Android (testing)"
+          mkdir -p preview-artifact
+          gh run download "$SOURCE_RUN" -n WorkSet-Android-Test --repo "$GITHUB_REPOSITORY" --dir preview-artifact
+          cp preview-artifact/WorkSet.apk WorkSet.apk
+          test -s WorkSet.apk
+          unzip -tq WorkSet.apk >/dev/null
+          sha256sum WorkSet.apk
+      - name: Verify APK signature
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS=$(ls "$SDK/build-tools" | sort -V | tail -1)
+          "$SDK/build-tools/$BUILD_TOOLS/apksigner" verify --verbose --print-certs WorkSet.apk
+      - name: Publish anonymous public preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create android-preview-v90000001 WorkSet.apk --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "WorkSet Android Preview (verified Nov 28 build)" \
+            --notes "PUBLIC PREVIEW / TESTING APK. Source: successful Android Actions run 46199471492, commit 3e5baebdc71abce400c57b8e08605865db7aeaa4. Can be installed without GitHub or WorkSet login. It is debug-signed, not the stable release. This may not install over a different debug build. Sync/back up workout data before uninstalling a prior build. Filename: WorkSet.apk."
