@@ -1,1 +1,1 @@
-Explicit Android test APK build requested 2026-11-28: attribution test correction and Android web download controls.
+Explicit Android preview APK build requested 2026-11-28: publish public prerelease WorkSet.apk, after tests, for no-login Android downloads. Stable signed release remains separate.
