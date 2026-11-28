@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Download the official WorkSet Android app without creating an account.">
+  <title>WorkSet for Android</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; background: #10131b; color: #f4f6fb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 28px 16px; display: grid; place-items: center; }
+    main { width: min(100%, 440px); background: #1c2230; border: 1px solid #343f53; border-radius: 20px; padding: 28px; }
+    .brand { font-size: 1.4rem; font-weight: 800; letter-spacing: -.03em; }
+    .brand span { color: #9ee9ae; }
+    h1 { font-size: 1.55rem; margin: 20px 0 8px; letter-spacing: -.025em; }
+    p { color: #d4dae6; margin: 10px 0; }
+    .download { display: block; margin: 22px 0 12px; padding: 14px 18px; text-align: center; background: #9ee9ae; border-radius: 10px; font-weight: 750; color: #172316; text-decoration: none; }
+    .download[hidden] { display: none; }
+    .status { color: #d4dae6; font-size: .94rem; min-height: 2em; }
+    .foot { border-top: 1px solid #343f53; margin-top: 22px; padding-top: 18px; font-size: .9rem; }
+    a { color: #b7d5ff; }
+    .back { display: inline-block; margin-top: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">Work<span>Set</span></div>
+    <h1>WorkSet for Android</h1>
+    <p>Download and install the official Android APK. You do not need a WorkSet or GitHub account to download it.</p>
+    <p>You can sign in or create your own WorkSet account after installing.</p>
+    <p id="status" role="status" class="status" aria-live="polite">Checking for the latest signed APK…</p>
+    <a id="download" class="download" hidden rel="noopener" download="WorkSet.apk">Download WorkSet.apk</a>
+    <p class="foot">Android may ask you to allow installation from your browser. Only install the APK published through the official WorkSet release channel. Updates require the same signing key. <a href="https://github.com/aalbertsberg-dotcom/WorkoutBoard/releases">View official releases</a>.</p>
+    <a class="back" href="../">← Back to WorkSet</a>
+  </main>
+  <script>
+    'use strict';
+    (async () => {
+      const status = document.getElementById('status');
+      const link = document.getElementById('download');
+      const api = 'https://api.github.com/repos/aalbertsberg-dotcom/WorkoutBoard/releases/latest';
+      try {
+        const response = await fetch(api, {cache: 'no-store', headers: {Accept: 'application/vnd.github+json'}});
+        if (response.status === 404) {
+          status.textContent = 'A public signed Android APK has not been published yet. Check back after the first release.';
+          return;
+        }
+        if (!response.ok) throw Error('release check unavailable');
+        const release = await response.json();
+        const tag = /^android-v([1-9]\d{0,8})$/.exec(String(release.tag_name || ''));
+        const asset = (release.assets || []).find(item => item.name === 'WorkSet.apk');
+        const expectedUrl = tag && 'https://github.com/aalbertsberg-dotcom/WorkoutBoard/releases/download/' + release.tag_name + '/WorkSet.apk';
+        const digest = /^sha256:[a-f0-9]{64}$/i.test(String(asset?.digest || ''));
+        if (release.draft || release.prerelease || !tag || !asset || !digest ||
+            asset.browser_download_url !== expectedUrl || Number(asset.size) < 1000000) {
+          status.textContent = 'There is no verified public signed APK available yet.';
+          return;
+        }
+        link.href = expectedUrl;
+        link.hidden = false;
+        status.textContent = 'Official Android release available: ' + String(release.name || release.tag_name).slice(0, 90) + '.';
+      } catch {
+        status.textContent = 'Could not check the public APK download right now. Please try again later.';
+      }
+    })();
+  </script>
+</body>
+</html>
