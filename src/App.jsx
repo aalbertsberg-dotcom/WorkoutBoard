@@ -32,6 +32,7 @@ import { navigationTransition } from './navigationHistory'
 import { emailRedirectUrl } from './nativeAuth'
 import {validFriendEmail,friendInviteMailto} from './inviteLinks'
 import { getActiveWorkoutId,setActiveWorkoutId,clearActiveWorkoutId,cancelledWorkoutIds,getWorkoutCancellationBarrier,rememberWorkoutCancellation,isOpenWorkout,selectWorkoutToRestore,isOvernightCardioToResume } from './workoutLifecycle'
+import './androidDownload.css'
 import QRCode from 'qrcode'
 import { BarcodeDetector as BarcodeDetectorPonyfill } from 'barcode-detector/ponyfill'
 
@@ -1116,6 +1117,10 @@ function AuthScreen() {
         )}
 
         {message && <div className="auth-message">{message}</div>}
+        {!Capacitor.isNativePlatform() && <p className="auth-android-download">
+          <a href={import.meta.env.BASE_URL+'android/'}>Download WorkSet for Android (.apk)</a>
+          <small>No WorkSet account required to download.</small>
+        </p>}
         <p className="auth-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p>
       </section>
     </main>
