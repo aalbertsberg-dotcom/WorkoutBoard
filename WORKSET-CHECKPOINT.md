@@ -52,5 +52,14 @@ WorkSet is a fast, dependable, approachable workout + outdoor activity + nutriti
 5. Update this checkpoint in the same change when a new priority, verified outcome, or blocker appears.
 6. Keep replies short, with explicit work done / blockers / next action. Avoid repeating the entire history.
 
+## Public APK release outcome — 2026-11-28
+- **PUBLIC PREVIEW PUBLISHED** at https://github.com/aalbertsberg-dotcom/WorkoutBoard/releases/tag/android-preview-v90000001
+- Direct asset: https://github.com/aalbertsberg-dotcom/WorkoutBoard/releases/download/android-preview-v90000001/WorkSet.apk
+- File name WorkSet.apk; 5,321,398 bytes; GitHub SHA-256 digest: `10cb2af3149e038571a388a2607cbfa11434bc5458f56b1f3e7b55d955b1a59a`. Release asset is public, not an Actions artifact. Verification workflow passed source-run-success/SHA, ZIP integrity and Android APK signature checks.
+- The APK is from **successful earlier Android Actions run 46199471492, commit `3e5baebdc71abce400c57b8e08605865db7aeaa4`**, not the latest web commit. Do NOT claim it includes subsequent website-only download-page changes.
+- A newer requested Android build on main passed app tests, but native Gradle packaging failed when Maven Central returned HTTP **429 Too Many Requests**, not a WorkSet test failure. Source build check and GitHub Pages deploy succeeded.
+- The page `/WorkoutBoard/android/` selects the newest valid persistent-key signed release, otherwise the latest public prerelease. The Settings action now navigates there in one tap. Browser/private-window click-through and **physical Android install remain NOT TESTED**.
+- Preview is **debug-signed** and may not update over other test/debug signatures. Sync/backup before uninstalling a previous installation.
+
 ## Next priority
-Public signed-out download UI and public-preview publishing pipeline are implemented in source. **Next:** trigger and verify Android test workflow publishes public prerelease `WorkSet.apk`, confirm web deployment and anonymous download. **Production still blocked:** stable persistently signed APK requires retained release-keystore GitHub secrets and `Publish WorkSet Android (signed release)` workflow. Device installation and upgrade remain NOT TESTED; do not promote preview to stable. Then continue UX fixes and regression testing.
+Have a user check the public download link in a logged-out browser, install the preview APK on Android, sign in, and run the short device smoke check (Today, workout, completed summary/back, food search, navigation). **Production still blocked:** a stable persistently signed APK requires retained release-keystore GitHub secrets and `Publish WorkSet Android (signed release)` workflow. Release hold remains for stable use; do not call preview stable until the device and upgrade tests pass. Continue priority UX fixes and regression testing.
