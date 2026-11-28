@@ -7,7 +7,8 @@ const load = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'
 test('public Android download is a standalone no-login page', () => {
   const page = load('public/android/index.html');
   assert.match(page, /WorkSet for Android/);
-  assert.match(page, /api\.github\.com\/repos\/aalbertsberg-dotcom\/WorkoutBoard\/releases\/latest/);
+  assert.match(page, /api\.github\.com\/repos\/aalbertsberg-dotcom\/WorkoutBoard\/releases/);
+  assert.match(page, /apiRoot \+ '\/latest'/);
   assert.match(page, /releases\/download\//);
   assert.match(page, /sha256:/);
   assert.match(page, /WorkSet\.apk/);
