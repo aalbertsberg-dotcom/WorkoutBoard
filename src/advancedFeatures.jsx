@@ -1,5 +1,6 @@
 import {confirmWorkset,noticeWorkset} from './worksetDialogs'
 import {buildAccountBackup,mergeAccountBackup} from './accountBackup.js'
+import {encryptAccountBackup,openAccountBackup} from './encryptedBackup.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import {buildPersonalRecords,REP_PR_TARGETS} from './personalRecords'
@@ -439,49 +440,81 @@ export function AccountSecurityPanel({session,appUrl}) {
 export function BackupRestorePanel({session}) {
   const [busy,setBusy]=useState(false)
   const [message,setMessage]=useState('')
+  const [backupPassword,setBackupPassword]=useState('')
+  const [confirmation,setConfirmation]=useState('')
   const fileRef=useRef(null)
   const backup=async()=>{
     if(busy)return
-    setBusy(true)
     setMessage('')
+    if(backupPassword.length<12){
+      setMessage('Choose a backup password of at least 12 characters.')
+      return
+    }
+    if(backupPassword!==confirmation){
+      setMessage('Backup passwords do not match.')
+      return
+    }
+    setBusy(true)
     try{
       if(navigator.onLine===false)throw new Error('Connect to the internet before downloading a complete training backup.')
       const data=await buildAccountBackup(supabase,{
         userId:session?.user?.id,email:session?.user?.email
       })
-      download('WorkSet-training-backup-'+today()+'.json',JSON.stringify(data,null,2))
-      setMessage('Training backup downloaded successfully.')
+      // Encryption must succeed before a download is offered; never silently
+      // fall back to a readable JSON export if WebCrypto is unavailable.
+      const encrypted=await encryptAccountBackup(data,backupPassword)
+      download('WorkSet-training-backup-'+today()+'.workset',JSON.stringify(encrypted))
+      setMessage('Encrypted training backup downloaded. Keep its password safe; it cannot be recovered.')
     }catch(error){
-      setMessage('Backup NOT downloaded: '+(error?.message||'Could not read every table.'))
-    }finally{setBusy(false)}
+      setMessage('Backup NOT downloaded: '+(error?.message||'Could not encrypt and export every table.'))
+    }finally{
+      setBackupPassword('')
+      setConfirmation('')
+      setBusy(false)
+    }
   }
   const restore=async event=>{
     const file=event.target.files?.[0]
-    if(!file)return
+    if(!file||busy)return
+    setBusy(true)
+    setMessage('')
     try{
+      // Both encrypted .workset files and old unencrypted .json exports
+      // must open. Decrypt and validate before allowing any database writes.
+      const data=await openAccountBackup(JSON.parse(await file.text()),backupPassword)
       if(!await confirmWorkset('Merge this training backup into your current account? Existing matching records may be updated; nothing will be deleted.',{
         title:'Restore training backup',confirmLabel:'Merge backup',cancelLabel:'Keep current data',danger:false
       }))return
-      setBusy(true)
-      setMessage('')
-      const data=JSON.parse(await file.text())
       const result=await mergeAccountBackup(supabase,data,{userId:session?.user?.id})
       setMessage(result.imported+' training records merged. Reload WorkSet to view updated history.')
     }catch(error){
-      setMessage('Restore incomplete: '+(error?.message||'Unexpected error'))
+      setMessage('Restore incomplete: '+(error?.message||'Unexpected error')+'.')
     }finally{
+      setBackupPassword('')
+      setConfirmation('')
       setBusy(false)
       event.target.value=''
     }
   }
   return <section className="simple-card">
     <div className="section-heading"><div><span className="card-label">ACCOUNT RECOVERY</span>
-      <h3>Training data backup & restore</h3></div></div>
-    <p className="helper-text">Includes workouts, 1RMs, saved programs, measurements and board drawings. Does not include sign-in credentials, social connections or uploaded photo files. A download is only reported successful when every included table has been read.</p>
+      <h3>Training data backup &amp; restore</h3></div></div>
+    <p className="helper-text">Includes workouts, 1RMs, saved programs, measurements and board drawings, not sign-in credentials or photo files. New backups use AES-256-GCM encryption. Older unencrypted JSON backups can still be restored.</p>
+    <div className="backup-password-inputs">
+      <label>Backup password
+        <input type="password" autoComplete="new-password" value={backupPassword} onChange={event=>setBackupPassword(event.target.value)}
+          placeholder="12+ characters" minLength={12} disabled={busy} />
+      </label>
+      <label>Confirm password (new backups only)
+        <input type="password" autoComplete="new-password" value={confirmation} onChange={event=>setConfirmation(event.target.value)}
+          placeholder="Repeat password" disabled={busy} />
+      </label>
+    </div>
+    <p className="helper-text">Use a strong, unique backup password. It is never saved and cannot be recovered. For an encrypted restore, enter that backup's password above. Old JSON backups need no password.</p>
     <div className="backup-actions">
-      <button type="button" onClick={backup} disabled={busy}>{busy?'Working…':'Download training backup'}</button>
+      <button type="button" onClick={backup} disabled={busy}>{busy?'Working…':'Download encrypted backup'}</button>
       <button type="button" onClick={()=>fileRef.current?.click()} disabled={busy}>Restore training backup</button>
-      <input ref={fileRef} type="file" accept="application/json,.json" onChange={restore} hidden/>
+      <input ref={fileRef} type="file" accept="application/json,.json,.workset" onChange={restore} hidden/>
     </div>
     {message&&<div className="status-message" role="status">{message}</div>}
   </section>
