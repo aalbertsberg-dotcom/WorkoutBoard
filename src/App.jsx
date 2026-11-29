@@ -1308,6 +1308,7 @@ function App() {
   const [trackFocus,setTrackFocus] = useState(null)
   const [appNavDepth,setAppNavDepth] = useState(()=>Number(window.history.state?.worksetDepth||0))
   const androidBackHandlerRef=useRef(null)
+  const androidExitPromptOpenRef=useRef(false)
   const [completedTrainingSessions,setCompletedTrainingSessions] = useState([])
   const [programCompletionPrompt,setProgramCompletionPrompt] = useState(null)
   const [oneRmNotice,setOneRmNotice] = useState(null)
@@ -1391,8 +1392,22 @@ function App() {
       case 'go-today':
         navigateTo('today',{replace:true})
         break
+      case 'confirm-app-exit':
+        // Only the Today root may close the app. Nested screens, dialogs,
+        // in-progress workouts and secondary tabs retain their Back behavior.
+        if(androidExitPromptOpenRef.current)break
+        androidExitPromptOpenRef.current=true
+        void confirmWorkset('Are you sure you want to exit WorkSet?',{
+          title:'Exit WorkSet?',
+          confirmLabel:'Exit WorkSet',
+          cancelLabel:'Stay',
+          danger:false,
+        }).then(confirmed=>{
+          if(confirmed)return NativeApp.exitApp()
+        }).catch(()=>{}).finally(()=>{androidExitPromptOpenRef.current=false})
+        break
       default:
-        NativeApp.minimizeApp().catch(()=>{})
+        break
     }
   }
   useEffect(()=>{
