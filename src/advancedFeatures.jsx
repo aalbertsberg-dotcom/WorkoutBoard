@@ -1,4 +1,4 @@
-import {confirmWorkset,noticeWorkset} from './worksetDialogs'
+import {confirmWorkset,noticeWorkset,DialogPortal} from './worksetDialogs'
 import {buildAccountBackup,mergeAccountBackup} from './accountBackup.js'
 import {encryptAccountBackup,openAccountBackup} from './encryptedBackup.js'
 import './backupSecurity.css'
@@ -300,8 +300,8 @@ function monthCells(month){
   return Array.from({length:42},(_,i)=>{const d=new Date(start);d.setDate(start.getDate()+i);return d})
 }
 
-export function AdvancedProgressCenter({session}) {
-  const [tab,setTab]=useState('History')
+export function AdvancedProgressCenter({session,photoOnly=false}) {
+  const [tab,setTab]=useState(photoOnly?'Photos':'History')
   const [sessions,setSessions]=useState([])
   const [exerciseAliases,setExerciseAliases]=useState([])
   const [planned,setPlanned]=useState([])
@@ -309,6 +309,7 @@ export function AdvancedProgressCenter({session}) {
   const [subs,setSubs]=useState([])
   const [photos,setPhotos]=useState([])
   const [photoUrls,setPhotoUrls]=useState({})
+  const [previewPhoto,setPreviewPhoto]=useState(null)
   const [photoBusy,setPhotoBusy]=useState(false)
   const [month,setMonth]=useState(()=>new Date())
   const [message,setMessage]=useState('')
@@ -400,6 +401,7 @@ export function AdvancedProgressCenter({session}) {
         .eq('id',photo.id).eq('user_id',session.user.id).select('id')
       if(rowError)throw rowError
       if(!deleted?.length)throw new Error('Photo metadata removal could not be confirmed.')
+      if(previewPhoto?.id===photo.id)setPreviewPhoto(null)
       setMessage('Progress photo deleted.')
       await load()
     }catch(error){
@@ -409,7 +411,7 @@ export function AdvancedProgressCenter({session}) {
     }
   }
   return <section className="advanced-progress">
-    <div className="segmented advanced-tabs">{['History','Records','Month','Milestones','Equipment','Photos'].map(x=><button className={tab===x?'active':''} key={x} onClick={()=>setTab(x)}>{x}</button>)}</div>
+    {!photoOnly&&<div className="segmented advanced-tabs">{['History','Records','Month','Milestones','Equipment'].map(x=><button className={tab===x?'active':''} key={x} onClick={()=>setTab(x)}>{x}</button>)}</div>}
     {tab==='History'&&<CompletedWorkoutCenter session={session}/>}
     {tab==='Records'&&<section className="simple-card">
       <div className="section-heading"><div><span className="card-label">PERSONAL RECORDS</span><h3>Your strongest completed sets</h3></div></div>
@@ -424,7 +426,8 @@ export function AdvancedProgressCenter({session}) {
     {tab==='Month'&&<section className="simple-card"><div className="month-head"><button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}>‹</button><h3>{month.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h3><button onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}>›</button></div><div className="month-grid">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=><b key={x}>{x}</b>)}{cells.map(d=>{const key=d.toISOString().slice(0,10),done=doneByDate[key]?.length||0,pl=scheduleByDateSafe(scheduledByDate,key),same=d.getMonth()===month.getMonth();return <div className={(same?'':'muted')+(done?' has-done':'')+(pl?' has-plan':'')} key={key}><span>{d.getDate()}</span>{done>0&&<i>{done}✓</i>}{pl>0&&!done&&<i>{pl} plan</i>}</div>})}</div></section>}
     {tab==='Milestones'&&<section className="simple-card"><div className="section-heading"><div><span className="card-label">MILESTONES</span><h3>Earned from your actual training</h3></div></div><div className="milestone-grid">{achievements.map(x=><div key={x}>✓ {x}</div>)}</div>{!achievements.length&&<div className="empty-state">No milestones yet. Keep logging workouts and they will appear automatically.</div>}</section>}
     {tab==='Equipment'&&<section className="equipment-stack"><section className="simple-card"><div className="section-heading"><div><span className="card-label">EQUIPMENT PROFILES</span><h3>Home / commercial / travel</h3></div></div><div className="equipment-form"><input value={equipmentDraft.name} onChange={e=>setEquipmentDraft(v=>({...v,name:e.target.value}))}/><input value={equipmentDraft.equipment} onChange={e=>setEquipmentDraft(v=>({...v,equipment:e.target.value}))} placeholder="Equipment, comma separated"/><input value={equipmentDraft.plates} onChange={e=>setEquipmentDraft(v=>({...v,plates:e.target.value}))} placeholder="Plates"/><button onClick={saveEquipment}>Save profile</button></div><div className="equipment-list">{profiles.map(p=><div key={p.id}><div><strong>{p.name}</strong><span>{(p.equipment||[]).join(', ')}</span></div><button className={p.is_active?'active':''} onClick={()=>activate(p.id)}>{p.is_active?'Active':'Use'}</button></div>)}</div></section><section className="simple-card"><div className="section-heading"><div><span className="card-label">SUBSTITUTIONS</span><h3>Exercise swaps</h3></div></div><div className="sub-form"><input value={subDraft.exercise} onChange={e=>setSubDraft(v=>({...v,exercise:e.target.value}))}/><span>→</span><input value={subDraft.substitute} onChange={e=>setSubDraft(v=>({...v,substitute:e.target.value}))}/><input value={subDraft.reason} onChange={e=>setSubDraft(v=>({...v,reason:e.target.value}))} placeholder="Reason / equipment"/><button onClick={addSub}>Add</button></div>{subs.map(s=><div className="sub-row" key={s.id}><strong>{s.exercise}</strong><span>→ {s.substitute}</span><small>{s.reason}</small></div>)}</section></section>}
-    {tab==='Photos'&&<section className="simple-card"><div className="section-heading"><div><span className="card-label">PRIVATE PROGRESS PHOTOS</span><h3>Only your account can access these</h3></div><label className="photo-upload">{photoBusy?'Working…':'+ Add photo'}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={photoBusy} onChange={uploadPhoto}/></label></div><div className="photo-grid">{photos.map(p=><figure key={p.id}>{photoUrls[p.id]?<img src={photoUrls[p.id]} alt="Progress"/>:<div/>}<figcaption>{new Date(p.taken_on+'T12:00:00').toLocaleDateString()}</figcaption><button type="button" className="photo-delete" aria-label={'Delete progress photo from '+p.taken_on} disabled={photoBusy} onClick={()=>deletePhoto(p)}>Delete</button></figure>)}</div></section>}
+    {tab==='Photos'&&<section className="simple-card"><div className="section-heading"><div><span className="card-label">PRIVATE PROGRESS PHOTOS</span><h3>Photos</h3><p className="helper-text">Private to your account. Tap a photo to view it full size.</p></div><label className="photo-upload">{photoBusy?'Working…':'+ Add photo'}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={photoBusy} onChange={uploadPhoto}/></label></div><div className="photo-grid">{photos.map(p=><figure key={p.id}><button type="button" className="photo-thumbnail" aria-label={'Open progress photo from '+p.taken_on} disabled={!photoUrls[p.id]} onClick={()=>setPreviewPhoto(p)}>{photoUrls[p.id]?<img src={photoUrls[p.id]} alt="Progress photo thumbnail"/>:<span>Photo unavailable</span>}</button><figcaption>{new Date(p.taken_on+'T12:00:00').toLocaleDateString()}</figcaption><button type="button" className="photo-delete" aria-label={'Delete progress photo from '+p.taken_on} disabled={photoBusy} onClick={()=>deletePhoto(p)}>Delete photo</button></figure>)}</div>{photos.length===0&&<p className="helper-text">No photos yet. Add your first progress photo here.</p>}</section>}
+    {previewPhoto&&photoUrls[previewPhoto.id]&&<DialogPortal label="View progress photo" onDismiss={()=>setPreviewPhoto(null)}><div className="workset-photo-viewer"><div className="workset-photo-viewer-header"><strong>{new Date(previewPhoto.taken_on+'T12:00:00').toLocaleDateString()}</strong><button type="button" className="secondary-action" onClick={()=>setPreviewPhoto(null)}>Close</button></div><img src={photoUrls[previewPhoto.id]} alt={'Progress photo taken '+previewPhoto.taken_on}/></div></DialogPortal>}
     {message&&<div className="status-message">{message}</div>}
   </section>
 }
