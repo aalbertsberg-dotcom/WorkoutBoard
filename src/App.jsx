@@ -7,6 +7,7 @@ import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import LiveSessionRecaps from './LiveSessionRecaps.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
+import {screenCompromisedPassword} from './passwordExposure.js'
 import { PlatformProgress, PlanPage, AdminPanel, FeedbackPanel } from './platform'
 import { PlannedWorkoutRunner, ExerciseHistoryStrip, InstallAppButton, ExportDataButton, SharedTimer } from './productFeatures'
 import { WhiteboardPage } from './whiteboard'
@@ -1013,6 +1014,12 @@ function AuthScreen() {
     const cleanEmail = email.trim()
 
     if (mode === 'signup') {
+      const passwordScreen=await screenCompromisedPassword(password)
+      if(passwordScreen.status==='compromised'){
+        setMessage('This password has appeared in a known data breach. Choose a different password.')
+        setBusy(false)
+        return
+      }
       const {data,error} = await supabase.auth.signUp({
         email:cleanEmail,
         password,
@@ -1135,6 +1142,13 @@ function RecoveryScreen({onDone}) {
   const save = async e => {
     e.preventDefault()
     setBusy(true)
+    setMessage('')
+    const passwordScreen=await screenCompromisedPassword(password)
+    if(passwordScreen.status==='compromised'){
+      setMessage('This password has appeared in a known data breach. Choose a different password.')
+      setBusy(false)
+      return
+    }
     const {error} = await supabase.auth.updateUser({password})
     if (error) {
       setMessage(error.message)
