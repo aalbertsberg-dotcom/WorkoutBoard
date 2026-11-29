@@ -60,9 +60,10 @@ test('Marco’s Pizza excludes Pizza Hut, dessert pizza, and unrelated Marco che
    fatsecret:[{name:'Pepperoni Magnifico',brand:'Marco’s Pizza',source:'fatsecret',source_id:'98',can_log:false}]
  },"Marco's Pizza");
  assert.equal(records.length,2);
- assert.deepEqual(records.map(x=>x.source),['fatsecret','usda']);
+ assert.deepEqual(records.map(x=>x.source),['usda','fatsecret']);
  assert.ok(records.some(x=>x.name==='Marco’s Pizza, Pepperoni'));
- assert.equal(records[0].brand,'Marco’s Pizza');
+ assert.equal(records[0].name,'Marco’s Pizza, Pepperoni');
+ assert.equal(records[1].brand,'Marco’s Pizza');
 });
 test('Chicken breast matches relevant cuts only, burger still matches cheeseburger',()=>{
  const records=mergeFoodResults({usda:[
@@ -84,3 +85,13 @@ test('Two providers publish once after both finish, avoiding reordered cards',as
  assert.equal(notifications.length,1);
  assert.deepEqual(notifications[0],foods);
 });
+
+test('loggable restaurant results precede preview-only suggestions for the same menu intent',()=>{
+ const rows=mergeFoodResults({
+   usda:[{name:'Chick-fil-A, Chicken Sandwich',source:'usda',brand:'Chick-fil-A',can_log:true}],
+   fatsecret:[{name:'Chicken Sandwich',source:'fatsecret',brand:'Chick-fil-A',can_log:false,source_id:'preview'}]
+ },'Chick-fil-A chicken sandwich');
+ assert.equal(rows.length,2);
+ assert.equal(rows[0].can_log,true);
+ assert.equal(rows[1].can_log,false);
+})
