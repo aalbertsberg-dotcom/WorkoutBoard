@@ -3,7 +3,6 @@ package com.workset.mobile;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.AtomicFile;
-import android.util.Base64;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -67,9 +66,10 @@ public class WorksetSecureSessionPlugin extends Plugin {
         return generator.generateKey();
     }
 
-    private byte[] encrypt(String value) throws Exception {
+    private byte[] encrypt(String key, String value) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, keystoreKey());
+        cipher.updateAAD(key.getBytes(StandardCharsets.UTF_8));
         byte[] iv = cipher.getIV();
         if (iv.length != IV_BYTES) throw new IllegalStateException("Unsupported IV length");
         byte[] cipherText = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
@@ -79,13 +79,14 @@ public class WorksetSecureSessionPlugin extends Plugin {
         return output;
     }
 
-    private String decrypt(byte[] data) throws Exception {
+    private String decrypt(String key, byte[] data) throws Exception {
         if (data.length < IV_BYTES + TAG_BITS / 8)
             throw new IllegalArgumentException("Invalid encrypted session.");
         byte[] iv = Arrays.copyOfRange(data, 0, IV_BYTES);
         byte[] cipherText = Arrays.copyOfRange(data, IV_BYTES, data.length);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, keystoreKey(), new GCMParameterSpec(TAG_BITS, iv));
+        cipher.updateAAD(key.getBytes(StandardCharsets.UTF_8));
         return new String(cipher.doFinal(cipherText), StandardCharsets.UTF_8);
     }
 
@@ -100,12 +101,13 @@ public class WorksetSecureSessionPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void getItem(PluginCall call) {
+    public synchronized void getItem(PluginCall call) {
         try {
-            File path = pathFor(requestKey(call));
+            String key = requestKey(call);
+            File path = pathFor(key);
             JSObject result = new JSObject();
-            if (path.exists())
-                result.put("value", decrypt(readFile(new AtomicFile(path))));
+            if (path.exists() || new File(path.getPath() + ".bak").exists())
+                result.put("value", decrypt(key, readFile(new AtomicFile(path))));
             call.resolve(result);
         } catch (Exception error) {
             call.reject("Android secure session cannot be read. Sign in again if needed.");
@@ -113,13 +115,13 @@ public class WorksetSecureSessionPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void setItem(PluginCall call) {
+    public synchronized void setItem(PluginCall call) {
         try {
             String key = requestKey(call);
             String value = call.getString("value");
             if (value == null) throw new IllegalArgumentException("Invalid session value.");
             AtomicFile file = new AtomicFile(pathFor(key));
-            byte[] data = encrypt(value);
+            byte[] data = encrypt(key, value);
             FileOutputStream out = null;
             try {
                 out = file.startWrite();
@@ -136,7 +138,7 @@ public class WorksetSecureSessionPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void removeItem(PluginCall call) {
+    public synchronized void removeItem(PluginCall call) {
         try {
             new AtomicFile(pathFor(requestKey(call))).delete();
             call.resolve();
