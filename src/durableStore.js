@@ -76,7 +76,13 @@ export async function recoverWorkoutDraft(userId,plannedId,serverTimestamp=0){
     // Read old shared-key drafts only for their recorded owner. Ownerless
     // pre-upgrade drafts remain eligible for first-time recovery.
     const value=canReadLegacyDraft(userId,plannedId)?localStorage.getItem(legacyDraftKey(plannedId)):null
-    if(value)local={value:JSON.parse(value),savedAt:Number(localStorage.getItem(legacyDraftTime(plannedId))||0)}
+    if(value){
+      local={value:JSON.parse(value),savedAt:Number(localStorage.getItem(legacyDraftTime(plannedId))||0)}
+      // Claim a recoverable pre-upgrade ownerless draft on first use, so a
+      // later sign-in cannot read the same legacy mirror under another user.
+      if(!localStorage.getItem(legacyDraftOwner(plannedId)))
+        localStorage.setItem(legacyDraftOwner(plannedId),String(userId))
+    }
   }catch{}
   const persisted=await durableRead(draftKey(userId,plannedId))
   const choices=[scoped,local,persisted].filter(x=>x&&Number(x.savedAt)>Number(serverTimestamp||0))
