@@ -39,3 +39,13 @@ test('Exit confirmation is shown only for Android root Back, and leaving is expl
   for(const action of ['confirm-workout-exit','history-back','close-preview','close-overlay','go-today'])
     assert.match(backHandler,new RegExp("case '"+action+"':"))
 })
+
+test('Capacitor Android app Back plugin must be enabled in the packaged config',()=>{
+  const config=JSON.parse(readFileSync(new URL('../capacitor.config.json',import.meta.url),'utf8'))
+  assert.equal(config.plugins?.App?.disableBackButtonHandler,false,
+    'Native App backButton listener must be enabled; otherwise Android exits before the React confirmation')
+  const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8')
+  assert.match(app,/NativeApp\.addListener\('backButton'/)
+  assert.match(app,/case 'confirm-app-exit':/)
+  assert.match(app,/if\(confirmed\)return NativeApp\.exitApp\(\)/)
+})
