@@ -64,7 +64,7 @@ test('offline deduplication preserves different tables and retries an interrupte
  result=await syncOfflineQueue(client,userId)
  assert.equal(result.synced,2)
  assert.equal(result.pending,0)
- assert.deepEqual(sent.slice(-2).map(x=>x.table),['training_sessions','nutrition_entries'].sort().reverse().reverse().sort(),
+ assert.deepEqual(sent.slice(-2).map(x=>x.table),['nutrition_entries','training_sessions'],
    'Both different table updates were synced')
  assert.equal(sent.at(-1).payload.calories,250)
 })
