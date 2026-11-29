@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   dateKey,makeFoodEntry,makeWaterEntry,summarizeDay,multipliedNutrients,
-  normalizeOpenFoodFacts,recipePerServing,nutritionHistory,foodForPortion,needsNutritionReview,broaderFoodSearch
+  normalizeOpenFoodFacts,recipePerServing,nutritionHistory,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel
 } from '../src/nutritionModel.js';
 
 const userId='11111111-1111-4111-8111-111111111111', id='22222222-2222-4222-8222-222222222222';
@@ -71,3 +71,10 @@ test('Restaurant breakfast query offers shorter, clearer search',()=>{
  assert.equal(broaderFoodSearch('Chick-fil-A breakfast'),'Chick-fil-A');
  assert.equal(broaderFoodSearch("Marco's Pizza"),'');
 });
+
+test('100g USDA records explicitly disclose weight portions, not food item count',()=>{
+ assert.equal(servingAmountLabel({source:'usda',serving_label:'100 g'}),'Amount (100 g portions)');
+ assert.equal(servingAmountLabel({source:'usda',serving_label:'100g'}),'Amount (100 g portions)');
+ assert.equal(servingAmountLabel({source:'usda',serving_label:'6 nuggets'}),'Amount');
+ assert.equal(servingAmountLabel({source:'manual',serving_label:'100 g'}),'Amount');
+})
