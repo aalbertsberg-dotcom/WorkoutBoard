@@ -336,7 +336,7 @@ test('Progress tabs stay in one browser Back step and data entry is in Me',async
   const depth=await page.evaluate(()=>window.history.state?.worksetDepth)
   expect(depth).toBe(1)
   const tabs=page.locator('.progress-section-tabs')
-  for(const section of ['Strength','Cardio','Weight & Measurements','Overview','Strength']){
+  for(const section of ['Strength','Cardio','Body & Photos','Overview','Strength']){
     await tabs.getByRole('button',{name:section,exact:true}).click()
     await expect(tabs.getByRole('button',{name:section,exact:true})).toHaveAttribute('aria-current','page')
     expect(await page.evaluate(()=>window.history.state?.worksetDepth)).toBe(depth)
@@ -370,7 +370,7 @@ test('Weight & Measurements charts are view-only; Track contains a bodyweight in
   await signedIn(page)
   await page.getByRole('button',{name:'Me',exact:true}).click()
   await page.getByRole('button',{name:/Progress & Analytics/}).click()
-  await page.locator('.progress-section-tabs').getByRole('button',{name:'Weight & Measurements'}).click()
+  await page.locator('.progress-section-tabs').getByRole('button',{name:'Body & Photos'}).click()
   await expect(page.locator('.quick-weight-form')).toHaveCount(0)
   await expect(page.locator('.measurement-edit-card')).toHaveCount(0)
   await page.locator('.progress-weight-readonly').getByRole('button',{name:/Track weight/}).click()
