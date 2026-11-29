@@ -44,29 +44,58 @@ Downloading/installing the APK is public; accessing personal WorkSet
 training data still requires creating an account or signing in.
 Do not publish debug APKs or rotating debug signatures as the stable app.
 
-## Stable signed APK channel
+## Stable signed APK channel — one-time Windows setup
 
-Use the workflow **Publish WorkSet Android (signed release)**. Keep the same
-Android signing key forever; never place it in GitHub source or this chat.
+The private Android signing key **must be retained permanently** so future APKs
+can update in place. No GitHub connector here can create repository secrets,
+so this one-time setup runs on the **owner's Windows computer**.
 
-Configure these four repository Actions secrets:
-- `WORKSET_ANDROID_KEYSTORE_BASE64` — JKS keystore Base64
-- `WORKSET_ANDROID_KEYSTORE_PASSWORD` — keystore password
-- `WORKSET_ANDROID_KEY_ALIAS` — alias
-- `WORKSET_ANDROID_KEY_PASSWORD` — private key password
+**Prerequisites:** GitHub CLI (`gh`, signed into the account with repository
+Actions/secrets write access) and JDK 21 (`keytool`). Install with
+`winget install GitHub.cli` and `winget install Microsoft.OpenJDK.21` if missing,
+then reopen PowerShell. Check `gh auth status` and `keytool -help`.
 
-Generate a signing key on your own PC using Java's `keytool`:
+The safe one-time setup script is
+[`scripts/setup-android-signing.ps1`](../scripts/setup-android-signing.ps1).
+Download/review it locally and run:
 
-    keytool -genkeypair -v -keystore WorkSet-release.jks -alias workset -keyalg RSA -keysize 3072 -validity 10000
+```powershell
+iwr https://raw.githubusercontent.com/aalbertsberg-dotcom/WorkoutBoard/main/scripts/setup-android-signing.ps1 -OutFile "$env:TEMP\setup-android-signing.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\setup-android-signing.ps1"
+```
 
-Encode locally with PowerShell, then paste the output only into the GitHub
-secret input:
+The script:
+1. Uses an existing private `~/.workset-signing/WorkSet-release.p12` or creates
+   one **outside the repository**, never overwriting an existing key.
+2. Prompts locally for a strong password (no credentials in command-line flags,
+   Git commits, logs or chat), validates the keystore and securely supplies it
+   to `gh secret set` over standard input.
+3. Configures these four **GitHub Actions secrets**:
+   `WORKSET_ANDROID_KEYSTORE_BASE64`,
+   `WORKSET_ANDROID_KEYSTORE_PASSWORD`,
+   `WORKSET_ANDROID_KEY_ALIAS`, and
+   `WORKSET_ANDROID_KEY_PASSWORD`.
+4. Requires confirmation that the key **and its password** have been backed up
+   off the PC before starting `Publish WorkSet Android (signed release)`.
+   Use `-ConfigureOnly` to configure secrets without dispatching a release.
 
-    [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\Secure\WorkSet-release.jks"))
+The release workflow checks all secrets; runs tests and the native Android
+build, signs with PKCS12, verifies APK signature/package ID/version code,
+uploads exactly `WorkSet.apk`, publishes a **public official GitHub Release**
+and verifies its SHA-256 digest. It doesn't expose or commit the signing key.
+The WorkSet `/WorkoutBoard/android/` page automatically prefers this signed
+release over public previews. All users can download without a GitHub/WorkSet
+login; personal app data still needs a WorkSet account.
 
-Keep a secure backup of the original key and both passwords. The workflow
-refuses to publish unless all secrets are configured. It creates a signed,
-verified GitHub Release with exactly one APK asset: `WorkSet.apk`.
+**Never generate a new key after the first official release.** Losing it means
+you cannot install updates over previously signed WorkSet APKs.
+Keep a secure off-PC copy of the `.p12` and its password. The old
+debug-signed preview may require one-time uninstall/reinstall to switch to
+the stable certificate; sync workouts and back up first.
+
+A dedicated CI check also runs release packaging with a disposable CI test
+key **without publishing that APK**, so permanent signing mechanics can be
+tested before the owner's private key is configured.
 
 ## In-app Android updates
 
