@@ -2,6 +2,11 @@ name: Publish WorkSet Android (signed release)
 
 on:
   workflow_dispatch:
+  # A single intentional request file change triggers a signed APK update.
+  # Routine web commits do not release new Android builds.
+  push:
+    branches: [main]
+    paths: ['.github/android-release-request.txt']
 
 permissions:
   contents: write
