@@ -55,6 +55,7 @@ const enqueueDraftWrite=(key,action)=>{
 const legacyDraftKey=plannedId=>'wb-planned-draft-'+plannedId
 const legacyDraftTime=plannedId=>'wb-planned-draft-ts-'+plannedId
 const legacyDraftOwner=plannedId=>'wb-planned-draft-user-'+plannedId
+const scopedDraftLocalKey=(userId,plannedId)=>'workset-local-draft-v2:'+userId+':'+plannedId
 const canReadLegacyDraft=(userId,plannedId)=>{
   try{
     const owner=localStorage.getItem(legacyDraftOwner(plannedId))
@@ -66,13 +67,19 @@ const canReadLegacyDraft=(userId,plannedId)=>{
 
 export async function recoverWorkoutDraft(userId,plannedId,serverTimestamp=0){
   if(!userId||!plannedId)return null
-  let local=null
+  let local=null,scoped=null
   try{
+    const saved=localStorage.getItem(scopedDraftLocalKey(userId,plannedId))
+    if(saved)scoped=JSON.parse(saved)
+  }catch{}
+  try{
+    // Read old shared-key drafts only for their recorded owner. Ownerless
+    // pre-upgrade drafts remain eligible for first-time recovery.
     const value=canReadLegacyDraft(userId,plannedId)?localStorage.getItem(legacyDraftKey(plannedId)):null
     if(value)local={value:JSON.parse(value),savedAt:Number(localStorage.getItem(legacyDraftTime(plannedId))||0)}
   }catch{}
   const persisted=await durableRead(draftKey(userId,plannedId))
-  const choices=[local,persisted].filter(x=>x&&Number(x.savedAt)>Number(serverTimestamp||0))
+  const choices=[scoped,local,persisted].filter(x=>x&&Number(x.savedAt)>Number(serverTimestamp||0))
   choices.sort((a,b)=>b.savedAt-a.savedAt)
   return choices[0]||null
 }
@@ -81,9 +88,10 @@ export async function persistWorkoutDraft(userId,plannedId,workout){
   const savedAt=Date.now()
   let localOK=false
   try{
-    localStorage.setItem(legacyDraftOwner(plannedId),String(userId))
-    localStorage.setItem(legacyDraftKey(plannedId),JSON.stringify(workout))
-    localStorage.setItem(legacyDraftTime(plannedId),String(savedAt))
+    // One atomic, user-scoped localStorage write avoids racing another
+    // account's draft and keeps a full value+timestamp together.
+    localStorage.setItem(scopedDraftLocalKey(userId,plannedId),
+      JSON.stringify({savedAt,value:workout}))
     localOK=true
   }catch{}
   const key=draftKey(userId,plannedId)
@@ -93,6 +101,7 @@ export async function persistWorkoutDraft(userId,plannedId,workout){
 export async function clearWorkoutDraft(userId,plannedId){
   if(!userId||!plannedId)return
   try{
+    localStorage.removeItem(scopedDraftLocalKey(userId,plannedId))
     if(canReadLegacyDraft(userId,plannedId)){
       localStorage.removeItem(legacyDraftKey(plannedId))
       localStorage.removeItem(legacyDraftTime(plannedId))
