@@ -5,6 +5,9 @@ import {supabase} from './supabase'
 // Lightweight header preview. The complete inbox lives in Me, not in a modal.
 export default function InboxBell({session,onOpenInbox}){
   const userId=session?.user?.id
+  const activeUserRef=useRef(userId)
+  activeUserRef.current=userId
+  const requestVersion=useRef(0)
   const [open,setOpen]=useState(false)
   const [rows,setRows]=useState([])
   const [error,setError]=useState('')
@@ -17,9 +20,13 @@ export default function InboxBell({session,onOpenInbox}){
 
   const load=useCallback(async()=>{
     if(!userId)return
+    const version=++requestVersion.current
     const {data,error:loadError}=await supabase.from('workset_notifications')
       .select('id,kind,title,body,created_at,read_at,related_id')
       .eq('recipient_user_id',userId).order('created_at',{ascending:false}).limit(100)
+    // A slower request for account A must not reappear after sign-out or
+    // switching to account B on this device.
+    if(activeUserRef.current!==userId||version!==requestVersion.current)return
     if(loadError){setError('Could not load notifications');return}
     const incoming=data||[]
     if(initialized.current && typeof Notification!=='undefined' &&
@@ -34,6 +41,7 @@ export default function InboxBell({session,onOpenInbox}){
   },[userId])
 
   useEffect(()=>{
+    ++requestVersion.current
     initialized.current=false
     previouslySeen.current=new Set()
     setRows([])
