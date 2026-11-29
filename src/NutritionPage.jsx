@@ -3,7 +3,7 @@ import {BarcodeDetector as BarcodeDetectorPonyfill} from 'barcode-detector/ponyf
 import {supabase} from './supabase';
 import {confirmWorkset,promptWorkset} from './worksetDialogs';
 import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline} from './offline';
-import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch} from './nutritionModel';
+import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
 import {searchAllFoodCatalog,foodSourceLabel} from './nutritionMultiSearch';
 import {planFoodSearch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
@@ -308,6 +308,10 @@ export default function NutritionPage({session,onBack,initialView='log'}){
   };
   const addFood=async()=>{
     if(!selectedForLog||selectedForLog.can_log===false||busy)return;
+    if(needsNutritionReview(selectedForLog)){
+      setNotice('USDA nutrition values conflict with macros. Choose another result or enter a verified custom food.');
+      return;
+    }
     setBusy(true);
     try{
       const row=makeFoodEntry(selectedForLog,{id:editEntry?.id||offlineUuid(),userId,date,
@@ -614,6 +618,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
           fmt(selectedTotals.calories)+' kcal · P '+fmt(selectedTotals.protein_g)+' / C '+fmt(selectedTotals.carbs_g)+' / F '+fmt(selectedTotals.fat_g)+' g':
           'Enter a valid portion and amount to see nutrition.'}</p>
         {selectedFood.incomplete&&<p className="nutrition-caution">Some nutrients are missing from the public food record. Verify the package label.</p>}
+        {needsNutritionReview(selectedForLog||selectedFood)&&<p className="nutrition-caution" role="alert">Calories and macros for this USDA entry are inconsistent. Choose another result or verify a manual food entry before logging.</p>}
         {selectedFood.source==='usda'&&totalUsdaGrams>0&&<p className="nutrition-weight-note">
           {fmt(servings)} × {selectedForLog?.serving_label||selectedFood.serving_label} = {fmt(totalUsdaGrams)} g total.
           {(selectedForLog?.serving_label||'').trim().toLowerCase()==='100 g'&&
@@ -633,7 +638,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
         </label>}
         <div className="nutrition-serving-fields"><label>Meal<select value={selectedMeal} onChange={e=>setSelectedMeal(e.target.value)}>
           {MEALS.map(meal=><option key={meal}>{meal}</option>)}</select></label>
-          <label>Amount
+          <label>{servingAmountLabel(selectedForLog||selectedFood)}
             <div className="nutrition-quantity">
               <button type="button" aria-label="Decrease servings" onClick={()=>setServings(old=>String(Math.max(.25,Number((Number(old)-.25).toFixed(2))||.25)))}>−</button>
               <input type="number" inputMode="decimal" min="0.01" max="1000" step="0.25" aria-label="Servings"
@@ -642,7 +647,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
             </div>
           </label></div>
         <div className="nutrition-choice-actions nutrition-log-primary">
-          <button type="button" className="primary-action" disabled={busy||verifyingFood||!selectedTotals} onClick={addFood}>{busy?'Saving…':editEntry?'Save changes':'Log food'}</button>
+          <button type="button" className="primary-action" disabled={busy||verifyingFood||!selectedTotals||needsNutritionReview(selectedForLog||selectedFood)} onClick={addFood}>{busy?'Saving…':editEntry?'Save changes':'Log food'}</button>
         </div>
         <details className="nutrition-secondary-actions"><summary>More options</summary>
           <div>
