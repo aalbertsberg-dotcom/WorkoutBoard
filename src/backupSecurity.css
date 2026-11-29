@@ -1,0 +1,28 @@
+/* Small, scoped password controls in Me > Settings > App & Data. */
+.backup-password-inputs{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));
+  gap:10px;
+  margin:12px 0;
+}
+.backup-password-inputs label{
+  display:grid;
+  gap:6px;
+  color:var(--text-muted,#cbd5e1);
+  font-size:13px;
+  font-weight:650;
+}
+.backup-password-inputs input{
+  box-sizing:border-box;
+  width:100%;
+  min-height:42px;
+  border:1px solid var(--border, #44536c);
+  border-radius:10px;
+  background:var(--panel,#1a2435);
+  color:var(--text,#f8fafc);
+  padding:9px 12px;
+}
+.backup-password-inputs input:focus-visible{
+  outline:2px solid var(--accent,#85aaff);
+  outline-offset:2px;
+}
