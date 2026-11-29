@@ -1,5 +1,17 @@
 // Human-readable highlights maintained with user-facing changes.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2026-11-29-reliability',date:'2026-11-29',title:'Safer sync, more useful food results and easier Together',items:[
+    ['Fix','Queued offline food and workout edits no longer overwrite each other when their identifiers match; account-specific drafts and retries are more strongly protected.'],
+    ['Fix','Delayed notification and program-group updates are kept with the correct signed-in account.'],
+    ['Improvement','Verified restaurant foods appear ahead of preview-only suggestions; USDA entries based on 100 g are labeled as weight portions, not item counts.'],
+    ['Fix','Inconsistent USDA calories cannot be logged until you choose a verified alternative. Together leave/delete actions use clear WorkSet confirmations.']
+  ]},
+  {id:'2026-11-29-signed-android',date:'2026-11-29',title:'Stable Android APK and progress photos',items:[
+    ['New','WorkSet for Android has a single permanently signed APK download and an in-app update option.'],
+    ['Fix','Samsung Android Back now asks before exiting from Today; workouts and in-app dialogs retain their own Back behavior.'],
+    ['Improvement','Progress → Body & Photos has a private gallery with full-size viewing and separate Delete buttons.'],
+    ['Improvement','Android sign-in tokens are protected by device-held encryption; backups can be password-encrypted.']
+  ]},
   {id:'2026-11-28-web-apk-download',date:'2026-11-28',title:'Download Android from WorkSet',items:[
     ['New','Settings & Account can find and download a published signed Android APK, with a link to testing builds when no signed release is available.'],
     ['Fix','Corrected an automated test import that blocked the previous program-attribution deployment.']
