@@ -15,8 +15,16 @@ $signingDir=Join-Path $HOME '.workset-signing'
 $keystore=Join-Path $signingDir 'WorkSet-release.p12'
 
 function Get-Exe([string]$name){
-  $cmd=Get-Command $name -CommandType Application -ErrorAction SilentlyContinue
-  if($cmd){return $cmd.Source}
+  # Multiple Java installations can produce multiple Get-Command matches.
+  # Invoke only one executable path; prefer a Java 21 keytool for Android.
+  $commands=@(Get-Command $name -CommandType Application -ErrorAction SilentlyContinue)
+  if($commands.Count -gt 0){
+    if($name -eq 'keytool'){
+      $java21=@($commands | Where-Object { $_.Source -match '(?i)(jdk[-\\.]?21|jdk-21|jdk21)' })
+      if($java21.Count -gt 0){return [string]$java21[0].Source}
+    }
+    return [string]$commands[0].Source
+  }
   if($name -eq 'keytool' -and $env:JAVA_HOME){
     $candidate=Join-Path $env:JAVA_HOME 'bin\keytool.exe'
     if(Test-Path $candidate){return $candidate}
