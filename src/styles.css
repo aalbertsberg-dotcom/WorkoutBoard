@@ -9554,3 +9554,19 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .program-upload-fields .helper-text{font-size:12px;font-weight:400;line-height:1.4}
 
 .me-apk-download{display:grid;gap:8px;min-width:0;margin-top:4px}.me-apk-download>button,.me-apk-link{width:100%;min-height:44px;box-sizing:border-box}.me-apk-link{display:flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
+
+/* Progress photos: tap to view, consistent controls, and a responsive gallery. */
+.photo-grid { grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:12px; }
+.photo-grid figure { max-width:310px; }
+.photo-thumbnail { display:block; width:100%; padding:0; border:0; background:transparent; color:#d7e1ef; cursor:zoom-in; }
+.photo-thumbnail:focus-visible { outline:3px solid #a3e67b; outline-offset:-3px; }
+.photo-thumbnail img { width:100%; display:block; aspect-ratio:3/4; object-fit:cover; }
+.photo-grid figcaption { padding:8px 10px; color:#b5c4db; font-size:12px; }
+.photo-delete { display:inline-flex; align-items:center; justify-content:center; min-height:38px; margin:0 10px 10px; padding:6px 12px; border-radius:8px; border:1px solid #68526a; background:#261b2c; color:#f7d1d8; font-size:13px; font-weight:650; cursor:pointer; }
+.photo-delete:disabled { opacity:.55; cursor:not-allowed; }
+.workset-dialog-panel:has(.workset-photo-viewer) { width:min(100%,860px); max-width:860px; padding:12px; }
+.workset-photo-viewer { display:grid; gap:10px; min-width:0; }
+.workset-photo-viewer-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.workset-photo-viewer-header strong { font-size:14px; color:#d9e8fa; }
+.workset-photo-viewer-header button { min-height:44px; padding:8px 16px; }
+.workset-photo-viewer img { display:block; max-width:100%; width:auto; height:auto; max-height:calc(100dvh - 150px); object-fit:contain; margin:auto; border-radius:8px; }
