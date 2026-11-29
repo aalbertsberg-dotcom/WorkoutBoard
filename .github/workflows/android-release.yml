@@ -58,6 +58,8 @@ jobs:
         run: |
           npx cap add android
           npx cap sync android
+      - name: Verify native Android Back dispatch is enabled
+        run: node scripts/verify-android-back-config.mjs
       - name: Stage signing key and Android build number
         env:
           KEYSTORE_B64: ${{ secrets.WORKSET_ANDROID_KEYSTORE_BASE64 }}
