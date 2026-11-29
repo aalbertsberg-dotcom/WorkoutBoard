@@ -13,6 +13,7 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,11 +74,27 @@ jobs:
           WORKSET_ANDROID_KEY_ALIAS: ${{ secrets.WORKSET_ANDROID_KEY_ALIAS }}
           WORKSET_ANDROID_KEY_PASSWORD: ${{ secrets.WORKSET_ANDROID_KEY_PASSWORD }}
         run: bash ./gradlew --no-daemon assembleRelease
-      - name: Verify signed WorkSet.apk
+      - name: Verify signed WorkSet.apk and package identity
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk WorkSet.apk
           test -s WorkSet.apk
-          "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/$(ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" | sort -V | tail -1)/apksigner" verify --verbose --print-certs WorkSet.apk
+          SDK_BUILD_TOOLS="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/$(ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" | sort -V | tail -1)"
+          SIGNATURE=$("$SDK_BUILD_TOOLS/apksigner" verify --verbose --print-certs WorkSet.apk)
+          printf "%s\n" "$SIGNATURE"
+          if printf "%s\n" "$SIGNATURE" | grep -qi "Android Debug"; then
+            echo "::error::Refusing to publish a debug-signed APK as stable"
+            exit 1
+          fi
+          PACKAGE=$("$SDK_BUILD_TOOLS/aapt" dump badging WorkSet.apk | grep "^package:")
+          printf "%s\n" "$PACKAGE"
+          if ! printf "%s\n" "$PACKAGE" | grep -Fq "name='com.workset.mobile'"; then
+            echo "::error::Android package ID differs from existing WorkSet installs"
+            exit 1
+          fi
+          if ! printf "%s\n" "$PACKAGE" | grep -Fq "versionCode='${WORKSET_ANDROID_VERSION_CODE}'"; then
+            echo "::error::Android APK versionCode differs from release tag"
+            exit 1
+          fi
           sha256sum WorkSet.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -94,3 +111,16 @@ jobs:
           gh release create "$TAG" WorkSet.apk --latest \
             --title "WorkSet Android v${VERSION_NAME}" \
             --notes "Signed WorkSet.apk (Android build ${WORKSET_ANDROID_VERSION_CODE}). Existing signing key required for in-place upgrades. Android asks for installation approval."
+      - name: Verify published public release checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-v${WORKSET_ANDROID_VERSION_CODE}"
+          EXPECTED=$(sha256sum WorkSet.apk | awk '{print $1}')
+          REPORTED=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.assets[] | select(.name == "WorkSet.apk") | .digest')
+          if [ "$REPORTED" != "sha256:$EXPECTED" ]; then
+            echo "::error::Published APK checksum differs from the verified build"
+            exit 1
+          fi
+          echo "Public WorkSet.apk confirmed with matching SHA-256 checksum."
+
