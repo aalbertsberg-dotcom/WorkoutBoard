@@ -10,6 +10,7 @@ const manifestPath=path.join(android,'src','main','AndroidManifest.xml');
 const gradlePath=path.join(android,'build.gradle');
 const mainPath=path.join(android,'src','main','java','com','workset','mobile','MainActivity.java');
 const pluginPath=path.join(root,'native','android','WorksetUpdaterPlugin.java');
+const sessionPluginPath=path.join(root,'native','android','WorksetSecureSessionPlugin.java');
 const xmlPath=path.join(android,'src','main','res','xml','workset_update_paths.xml');
 const release=process.argv.includes('--release');
 const pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
@@ -17,7 +18,7 @@ const versionName=String(process.env.WORKSET_ANDROID_VERSION_NAME||pkg.version);
 const versionCode=release?Number(process.env.WORKSET_ANDROID_VERSION_CODE):1;
 if(!Number.isSafeInteger(versionCode)||versionCode<1||versionCode>2100000000)throw Error('Invalid Android version code');
 if(!/^\d+\.\d+\.\d+$/.test(versionName))throw Error('Invalid Android version name');
-if(!fs.existsSync(manifestPath)||!fs.existsSync(gradlePath)||!fs.existsSync(pluginPath))
+if(!fs.existsSync(manifestPath)||!fs.existsSync(gradlePath)||!fs.existsSync(pluginPath)||!fs.existsSync(sessionPluginPath))
   throw Error('Run npx cap add android and cap sync before preparing Android native source.');
 
 fs.mkdirSync(path.dirname(mainPath),{recursive:true});
@@ -31,6 +32,7 @@ fs.writeFileSync(mainPath,[
  'public class MainActivity extends BridgeActivity {',
  '    @Override public void onCreate(Bundle savedInstanceState) {',
  '        registerPlugin(WorksetUpdaterPlugin.class);',
+ '        registerPlugin(WorksetSecureSessionPlugin.class);',
  '        super.onCreate(savedInstanceState);',
  '        WindowCompat.setDecorFitsSystemWindows(getWindow(), true);',
  '        getWindow().setNavigationBarColor(Color.rgb(9,16,29));',
@@ -42,6 +44,7 @@ fs.writeFileSync(mainPath,[
  '}'
 ].join('\n')+'\n');
 fs.copyFileSync(pluginPath,path.join(path.dirname(mainPath),'WorksetUpdaterPlugin.java'));
+fs.copyFileSync(sessionPluginPath,path.join(path.dirname(mainPath),'WorksetSecureSessionPlugin.java'));
 
 let manifest=fs.readFileSync(manifestPath,'utf8');
 const permission='<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />';
