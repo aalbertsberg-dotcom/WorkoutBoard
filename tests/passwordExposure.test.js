@@ -20,7 +20,7 @@ test('compromised passwords are found without transmitting passwords or full has
   assert.equal(requests.length,1)
   assert.equal(requests[0].url,'https://api.pwnedpasswords.com/range/'+prefix)
   assert.equal(requests[0].options.headers['Add-Padding'],'true')
-  assert.doesNotMatch(JSON.stringify(requests),/password|5BAA61E4C9B9/i)
+  assert.doesNotMatch(JSON.stringify(requests),/\"password\"|5BAA61E4C9B9/i)
 })
 
 test('a zero-count padded match is not a compromise',async()=>{
