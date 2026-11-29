@@ -122,7 +122,10 @@ export function rankFoodMatch(food,query){
     if(!restaurantItemMatches(food,plan))return -1;
     let score=170;
     if(plan.itemTerms.length)score+=100;
-    if(food.source==='fatsecret')score+=8;
+    // Prefer a verified loggable match over a preview-only provider hit.
+    // FatSecret Basic results remain available to guide manual lookup,
+    // but cannot be logged under the provider's retention license.
+    if(food.can_log===false)score-=20;
     return score;
   }
   const queryWords=tokens(plan.normalized),nameWords=tokens(name),brandWords=tokens(brand);
