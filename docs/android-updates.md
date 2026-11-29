@@ -97,6 +97,27 @@ A dedicated CI check also runs release packaging with a disposable CI test
 key **without publishing that APK**, so permanent signing mechanics can be
 tested before the owner's private key is configured.
 
+## Requesting an official signed Android update
+
+After the first stable release, keep the existing private signing key and the
+four Actions secrets. **Do not generate a new key** for subsequent versions.
+
+The `Publish WorkSet Android (signed release)` workflow can be started from
+GitHub Actions → Run workflow, or by an intentional change to
+`.github/android-release-request.txt` on `main`. The request-file trigger
+publishes only when that file changes, not on ordinary web commits.
+
+Each signed release increments its Android build code, reuses the same signing
+certificate, and publishes exactly one official `WorkSet.apk`. The Android
+app's Settings → Check APK updates → Download & install updates in place,
+without uninstalling the stable APK. User approval is always required.
+
+**Android Back exit confirmation:** at Today root (no workout or modal
+active), Android system Back shows **Exit WorkSet?** with **Stay** and
+**Exit WorkSet**. Other tabs go to Today first, drill-in screens navigate
+back normally, and workout cancellation has its own protection. Back on
+the exit confirmation dismisses it; no data is changed by pressing Stay.
+
 ## In-app Android updates
 
 Me → Settings & Account → **Check APK updates** checks the latest published release. If its
