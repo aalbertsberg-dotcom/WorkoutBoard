@@ -95,6 +95,14 @@ export function recipePerServing(ingredients=[],servings=1){
 }
 
 
+/** Explicitly label 100 g reference weights; they are NOT counts of menu items. */
+export function servingAmountLabel(food){
+  const label=String(food?.serving_label||'').trim()
+  if(food?.source==='usda'&&/^100\s*(?:g|grams?)$/i.test(label))
+    return 'Amount (100 g portions)'
+  return 'Amount'
+}
+
 /** Gram-weight changes affect nutrient values per original serving, never labels alone. */
 export function foodForPortion(food,portion){
   if(!food||!portion)return food;
