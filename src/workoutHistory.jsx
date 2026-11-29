@@ -164,15 +164,25 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
     if(!selected||busy||!session?.user?.id)return
     setBusy(true);setMessage('')
     const sessionRow=selected
-    const {error}=await supabase.from('training_sessions').delete()
-      .eq('id',sessionRow.id).eq('user_id',session.user.id)
-    if(error){setMessage(error.message);setBusy(false);return}
-    if(sessionRow.planned_workout_id)await supabase.from('planned_workouts').delete()
-      .eq('id',sessionRow.planned_workout_id).eq('user_id',session.user.id)
+    const {data:deleted,error}=await supabase.from('training_sessions').delete()
+      .eq('id',sessionRow.id).eq('user_id',session.user.id).select('id')
+    if(error||!deleted?.some(row=>row.id===sessionRow.id)){
+      setMessage(error?.message||'Workout deletion could not be confirmed. Nothing was removed from your history.')
+      setBusy(false)
+      return
+    }
+    // A completed session may reference a separately planned workout. Report
+    // linked cleanup errors rather than incorrectly declaring full success.
+    let linkedCleanupError=null
+    if(sessionRow.planned_workout_id){
+      const {error:planError}=await supabase.from('planned_workouts').delete()
+        .eq('id',sessionRow.planned_workout_id).eq('user_id',session.user.id)
+      linkedCleanupError=planError
+    }
     setRows(prev=>prev.filter(row=>row.id!==sessionRow.id))
     setMonthRows(prev=>prev.filter(row=>row.id!==sessionRow.id))
     setDetailRow(null);openList();setDeleting(false);setBusy(false)
-    setMessage('Workout deleted.')
+    setMessage(linkedCleanupError?'Workout deleted; linked plan cleanup failed: '+linkedCleanupError.message:'Workout deleted.')
     onChanged?.()
   }
   const openList=()=>{
