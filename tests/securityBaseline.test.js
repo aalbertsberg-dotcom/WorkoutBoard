@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
-import {join} from 'node:path';
 
 const read = path => readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const filesIn = (dir) => readdirSync(new URL('../'+dir,import.meta.url),{withFileTypes:true})
   .flatMap(entry=>entry.isDirectory()
     ? filesIn(dir+entry.name+'/')
-    : /\\.(?:jsx?|tsx?)$/.test(entry.name)?[dir+entry.name]:[]);
+    : /\.(?:jsx?|tsx?)$/.test(entry.name)?[dir+entry.name]:[]);
 
 test('frontend uses a Supabase publishable key, never a privileged service-role key',()=>{
   const client=read('src/supabase.js');
