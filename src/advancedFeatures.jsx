@@ -1,6 +1,7 @@
 import {confirmWorkset,noticeWorkset} from './worksetDialogs'
 import {buildAccountBackup,mergeAccountBackup} from './accountBackup.js'
 import {encryptAccountBackup,openAccountBackup} from './encryptedBackup.js'
+import './backupSecurity.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import {buildPersonalRecords,REP_PR_TARGETS} from './personalRecords'
