@@ -10,7 +10,7 @@
   },
   "plugins": {
     "App": {
-      "disableBackButtonHandler": true
+      "disableBackButtonHandler": false
     }
   }
 }
