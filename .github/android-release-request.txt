@@ -1,0 +1,1 @@
+2026-11-29 — Official signed WorkSet Android update requested: confirm Exit WorkSet on Android system Back at Today root (Stay / Exit WorkSet), preserve nested page navigation, modal dismissal and active workout cancel prompts. Regression tests pass, reuse existing permanent PKCS12 signing key. Signed in-place update from android-v100011. Keep asset filename WorkSet.apk.
