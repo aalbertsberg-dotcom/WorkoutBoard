@@ -28,6 +28,10 @@ const emitOfflineChange=detail=>{
 }
 
 const queueRead=()=>current?.ops||localSnapshot().ops
+const assertQueueOwner=(userId,payload)=>{
+  if(payload?.user_id!=null&&String(payload.user_id)!==String(userId))
+    throw new Error('Offline update owner does not match the signed-in account. Nothing was saved or synced.')
+}
 
 export async function hydrateOfflineQueue(){
   if(ready)return ready
@@ -108,6 +112,7 @@ export function getPendingOfflineCount(userId=null){
 }
 export async function queueUpsert({userId,table,payload,onConflict='id',dedupeKey=null}){
   if(!userId||!table||!payload)throw new Error('Cannot queue an incomplete workout update')
+  assertQueueOwner(userId,payload)
   return exclusive(async()=>{
     await hydrateOfflineQueue()
     const key=dedupeKey||('upsert:'+table+':'+(payload.id||payload.measured_on||offlineUuid()))
@@ -115,7 +120,9 @@ export async function queueUpsert({userId,table,payload,onConflict='id',dedupeKe
       id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,
       dedupeKey:key,createdAt:new Date().toISOString()
     }
-    const queue=queueRead().filter(op=>!(op.userId===userId&&op.dedupeKey===key))
+    // A nutrition entry and workout may share an ID or custom dedupe key;
+    // updates must never silently discard an unrelated table's pending edit.
+    const queue=queueRead().filter(op=>!(op.userId===userId&&op.table===table&&op.dedupeKey===key))
     queue.push(next)
     await writeQueue(queue)
     return next
@@ -129,6 +136,7 @@ const queueNetworkFailure=async opts=>{
 }
 export async function upsertOfflineFirst(supabase,{userId,table,payload,onConflict='id',dedupeKey=null,select=false,single=false}){
   const opts={userId,table,payload,onConflict,dedupeKey}
+  try{assertQueueOwner(userId,payload)}catch(error){return {data:null,error,offline:false}}
   if(!isOnline())return queueNetworkFailure(opts)
   // Drain previous offline edits before sending a newer online edit. Otherwise
   // reconnects could write an old queued set over the latest set.
@@ -158,6 +166,7 @@ export function syncOfflineQueue(supabase,userId){
     for(const op of queueRead().filter(item=>item.userId===userId)){
       if(!isOnline())break
       try{
+        assertQueueOwner(userId,op.payload)
         const result=await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
         if(result.error){lastError=result.error;break}
         // Don't remove a newer edit that replaced the same dedupe key while
