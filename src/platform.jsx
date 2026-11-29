@@ -610,7 +610,7 @@ export function PlatformProgress({
           onClick={event=>{
             selectProgressSection(section)
             event.currentTarget.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})
-          }}>{section}</button>)}
+          }}>{section==='Weight & Measurements'?'Body & Photos':section}</button>)}
       </div>
 
       {progressSection==='Overview'&&<>
@@ -790,6 +790,8 @@ export function PlatformProgress({
           <p className="helper-text">This page shows your trends. Record or update weight and measurements in Me → Track &amp; Update.</p>
           {onTrackMeasurements&&<button type="button" className="wide-button" onClick={onTrackMeasurements}>Track weight &amp; measurements ›</button>}
         </section>
+
+        <AdvancedProgressCenter session={session} photoOnly/>
 
         <section className="body-trend-stack">
           <section className="simple-card analytics-chart-card body-trend-card">
