@@ -54,12 +54,21 @@ const enqueueDraftWrite=(key,action)=>{
 }
 const legacyDraftKey=plannedId=>'wb-planned-draft-'+plannedId
 const legacyDraftTime=plannedId=>'wb-planned-draft-ts-'+plannedId
+const legacyDraftOwner=plannedId=>'wb-planned-draft-user-'+plannedId
+const canReadLegacyDraft=(userId,plannedId)=>{
+  try{
+    const owner=localStorage.getItem(legacyDraftOwner(plannedId))
+    // Older ownerless drafts stay recoverable on the original device; every
+    // draft written from this version onward is scoped to its account.
+    return !owner||owner===String(userId)
+  }catch{return false}
+}
 
 export async function recoverWorkoutDraft(userId,plannedId,serverTimestamp=0){
   if(!userId||!plannedId)return null
   let local=null
   try{
-    const value=localStorage.getItem(legacyDraftKey(plannedId))
+    const value=canReadLegacyDraft(userId,plannedId)?localStorage.getItem(legacyDraftKey(plannedId)):null
     if(value)local={value:JSON.parse(value),savedAt:Number(localStorage.getItem(legacyDraftTime(plannedId))||0)}
   }catch{}
   const persisted=await durableRead(draftKey(userId,plannedId))
@@ -72,6 +81,7 @@ export async function persistWorkoutDraft(userId,plannedId,workout){
   const savedAt=Date.now()
   let localOK=false
   try{
+    localStorage.setItem(legacyDraftOwner(plannedId),String(userId))
     localStorage.setItem(legacyDraftKey(plannedId),JSON.stringify(workout))
     localStorage.setItem(legacyDraftTime(plannedId),String(savedAt))
     localOK=true
@@ -83,8 +93,11 @@ export async function persistWorkoutDraft(userId,plannedId,workout){
 export async function clearWorkoutDraft(userId,plannedId){
   if(!userId||!plannedId)return
   try{
-    localStorage.removeItem(legacyDraftKey(plannedId))
-    localStorage.removeItem(legacyDraftTime(plannedId))
+    if(canReadLegacyDraft(userId,plannedId)){
+      localStorage.removeItem(legacyDraftKey(plannedId))
+      localStorage.removeItem(legacyDraftTime(plannedId))
+      localStorage.removeItem(legacyDraftOwner(plannedId))
+    }
   }catch{}
   const key=draftKey(userId,plannedId)
   await enqueueDraftWrite(key,()=>durableDelete(key))
