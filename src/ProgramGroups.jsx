@@ -1,11 +1,17 @@
-import {useCallback,useEffect,useMemo,useState} from 'react'
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {attemptWorksetInviteEmail} from './inviteDelivery.js'
+import {confirmWorkset} from './worksetDialogs'
 
 // Program groups are private. Joining explicitly opts in to sharing completed
 // summaries with that group; members can switch it off and delete old summaries.
 export default function ProgramGroups({session,profile,friends=[],programOptions=[]}){
   const userId=session?.user?.id
+  const activeUserRef=useRef(userId)
+  const activeGroupRef=useRef('')
+  const groupRequestVersion=useRef(0)
+  const recapRequestVersion=useRef(0)
+  activeUserRef.current=userId
   const [groups,setGroups]=useState([])
   const [selectedId,setSelectedId]=useState('')
   const [members,setMembers]=useState([])
@@ -21,14 +27,17 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
   const [message,setMessage]=useState('')
   const [error,setError]=useState('')
   const selected=groups.find(group=>group.id===selectedId)
+  activeGroupRef.current=selectedId
   const me=members.find(member=>member.user_id===userId)
   const options=useMemo(()=>[...new Set(programOptions.map(choice=>choice.name).filter(Boolean))],[programOptions])
 
   const loadGroups=useCallback(async(preferId='')=>{
     if(!userId)return
+    const version=++groupRequestVersion.current
     const {data,error:loadError}=await supabase.from('program_groups')
       .select('id,owner_user_id,name,program_name,join_code,created_at')
       .order('created_at',{ascending:false})
+    if(activeUserRef.current!==userId||version!==groupRequestVersion.current)return
     if(loadError){setError('Could not load program groups: '+loadError.message);return}
     const next=data||[]
     setGroups(next)
@@ -40,12 +49,15 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
 
   const loadRecaps=useCallback(async()=>{
     if(!selectedId||!userId)return
+    const version=++recapRequestVersion.current
+    const isCurrent=()=>activeUserRef.current===userId&&activeGroupRef.current===selectedId&&version===recapRequestVersion.current
     const [{data:memberRows,error:memberError},{data:postRows,error:postError}]=await Promise.all([
       supabase.from('program_group_members').select('user_id,display_name,share_workouts,joined_at')
         .eq('group_id',selectedId).order('joined_at',{ascending:true}),
       supabase.from('program_group_posts').select('id,group_id,week,workout_key,title,first_completed_at,updated_at')
         .eq('group_id',selectedId).order('updated_at',{ascending:false}).limit(80)
     ])
+    if(!isCurrent())return
     if(memberError||postError){setError('Could not load group activity: '+(memberError||postError).message);return}
     const nextPosts=postRows||[]
     const ids=nextPosts.map(row=>row.id)
@@ -53,29 +65,38 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
     if(ids.length){
       const {data,error:resultError}=await supabase.from('program_group_results')
         .select('post_id,user_id,display_name,total_volume,estimated_1rm,completed_at').in('post_id',ids)
+      if(!isCurrent())return
       if(resultError){setError('Could not load group results: '+resultError.message);return}
       resultRows=data||[]
     }
+    if(!isCurrent())return
     setMembers(memberRows||[])
     setPosts(nextPosts)
     setResults(resultRows)
     setError('')
   },[selectedId,userId])
 
-  useEffect(()=>{if(userId)loadGroups()},[userId,loadGroups])
+  useEffect(()=>{
+    ++groupRequestVersion.current
+    ++recapRequestVersion.current
+    if(!userId){setGroups([]);setSelectedId('');setMembers([]);setPosts([]);setResults([]);return}
+    loadGroups()
+  },[userId,loadGroups])
   useEffect(()=>{
     const refresh=()=>loadGroups()
     window.addEventListener('workset:groups-updated',refresh)
     return()=>window.removeEventListener('workset:groups-updated',refresh)
   },[loadGroups])
   useEffect(()=>{
+    ++recapRequestVersion.current
     if(!userId||!selectedId){setMembers([]);setPosts([]);setResults([]);return}
+    setMembers([]);setPosts([]);setResults([])
     setLoading(true)
-    loadRecaps().finally(()=>setLoading(false))
+    loadRecaps().finally(()=>{if(activeUserRef.current===userId&&activeGroupRef.current===selectedId)setLoading(false)})
     const interval=setInterval(()=>{if(document.visibilityState!=='hidden')loadRecaps()},12000)
     const onFocus=()=>loadRecaps()
     window.addEventListener('focus',onFocus)
-    return()=>{clearInterval(interval);window.removeEventListener('focus',onFocus)}
+    return()=>{++recapRequestVersion.current;clearInterval(interval);window.removeEventListener('focus',onFocus)}
   },[userId,selectedId,loadRecaps])
 
   const execute=async(action,success,preferId='')=>{
@@ -134,12 +155,12 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
     await loadRecaps()
   }
   const leave=async()=>{
-    if(!selected||!window.confirm('Leave this group and remove your shared results?'))return
+    if(!selected||!await confirmWorkset('Leave this group and remove your shared results?',{title:'Leave program group?',confirmLabel:'Leave group',cancelLabel:'Stay'}))return
     await execute(()=>supabase.rpc('leave_program_group',{target_group:selected.id}),
       'You left the group.')
   }
   const deleteGroup=async()=>{
-    if(!selected||!window.confirm('Delete this group and its shared recaps for everyone?'))return
+    if(!selected||!await confirmWorkset('Delete this group and its shared recaps for everyone?',{title:'Delete program group?',confirmLabel:'Delete group',cancelLabel:'Keep group'}))return
     await execute(()=>supabase.rpc('delete_program_group',{target_group:selected.id}),
       'Group deleted.')
   }
