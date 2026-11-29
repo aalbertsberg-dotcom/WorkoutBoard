@@ -81,8 +81,8 @@ $two=$null
 $env:WORKSET_SIGNING_PASSWORD=$one
 try{
   if(-not (Test-Path $keystore)){
-    $args=@('-genkeypair','-keystore',$keystore,'-storetype','PKCS12','-alias',$alias,'-keyalg','RSA','-keysize','3072','-validity','10000','-dname','CN=WorkSet Android Signing, O=WorkSet','-storepass:env','WORKSET_SIGNING_PASSWORD','-keypass:env','WORKSET_SIGNING_PASSWORD','-noprompt')
-    & $keytoolExe @args
+    $keytoolArguments=@('-genkeypair','-keystore',$keystore,'-storetype','PKCS12','-alias',$alias,'-keyalg','RSA','-keysize','3072','-validity','10000','-dname','CN=WorkSet Android Signing, O=WorkSet','-storepass:env','WORKSET_SIGNING_PASSWORD','-keypass:env','WORKSET_SIGNING_PASSWORD','-noprompt')
+    & $keytoolExe @keytoolArguments
     if($LASTEXITCODE -ne 0 -or -not (Test-Path $keystore)){throw 'Could not create Android signing key.'}
   }
   & $keytoolExe -list -keystore $keystore -storetype PKCS12 -alias $alias -storepass:env WORKSET_SIGNING_PASSWORD 1>$null 2>$null
