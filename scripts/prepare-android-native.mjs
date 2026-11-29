@@ -112,6 +112,7 @@ if(release){
     'WORKSET_ANDROID_KEY_ALIAS','WORKSET_ANDROID_KEY_PASSWORD'];
   for(const name of required)if(!process.env[name])throw Error('Missing release signing setting: '+name);
   gradle+='\nandroid {\n  signingConfigs {\n    worksetRelease {\n'+
+    '      storeType "PKCS12"\n'+
     '      storeFile file(System.getenv("WORKSET_ANDROID_KEYSTORE_PATH"))\n'+
     '      storePassword System.getenv("WORKSET_ANDROID_KEYSTORE_PASSWORD")\n'+
     '      keyAlias System.getenv("WORKSET_ANDROID_KEY_ALIAS")\n'+
