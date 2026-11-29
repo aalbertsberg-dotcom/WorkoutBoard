@@ -52,11 +52,30 @@ function Set-Secret([string]$name,[string]$value){
 }
 $ghExe=Get-Exe 'gh'
 $keytoolExe=Get-Exe 'keytool'
-& $ghExe auth status -h github.com 1>$null 2>$null
-if($LASTEXITCODE -ne 0){
+# PowerShell 5.1 can promote native stderr from a failed gh auth status into
+# a terminating NativeCommandError. Inspect its exit code through Process instead.
+function Test-GitHubAuth {
+  $psi=New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName=$script:ghExe
+  $psi.Arguments='auth status -h github.com'
+  $psi.UseShellExecute=$false
+  $psi.CreateNoWindow=$true
+  $psi.RedirectStandardOutput=$true
+  $psi.RedirectStandardError=$true
+  $proc=[System.Diagnostics.Process]::Start($psi)
+  try{
+    $null=$proc.StandardOutput.ReadToEnd()
+    $null=$proc.StandardError.ReadToEnd()
+    $proc.WaitForExit()
+    return ($proc.ExitCode -eq 0)
+  }finally{$proc.Dispose()}
+}
+if(-not (Test-GitHubAuth)){
   Write-Host 'Sign in to GitHub CLI using your own GitHub account.'
-  & $ghExe auth login -h github.com
-  if($LASTEXITCODE -ne 0){throw 'GitHub authentication was not completed.'}
+  & $ghExe auth login -h github.com -w
+  if($LASTEXITCODE -ne 0 -or -not (Test-GitHubAuth)){
+    throw 'GitHub authentication was not completed.'
+  }
 }
 # Never silently regenerate the signer if a stable release already exists.
 $stableTag=''
