@@ -70,6 +70,7 @@ test('Release packaging demands persistent signing configuration',()=>{
   const gradle=fs.readFileSync(fixture.gradle,'utf8');
   assert.match(gradle,/versionCode 100005/);
   assert.match(gradle,/signingConfig signingConfigs\.worksetRelease/);
+  assert.match(gradle,/storeType "PKCS12"/);
   assert.doesNotMatch(gradle,/test-only-password/);
  }finally{fs.rmSync(fixture.root,{recursive:true,force:true});}
 });
