@@ -26,7 +26,10 @@ async function openHistory(page){
       requests.push(req.method())
       if(req.method()==='DELETE'){
         deleted=true
-        await route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*'}})
+        // Production deletion uses PostgREST return=representation to prove
+        // an owned row was actually deleted instead of silently matching 0.
+        await route.fulfill({status:200,contentType:'application/json',
+          headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify([row])})
         return
       }
       await route.fulfill({
