@@ -3,7 +3,10 @@ import {createPortal} from 'react-dom'
 import {supabase} from './supabase'
 
 // Lightweight header preview. The complete inbox lives in Me, not in a modal.
-export default function InboxBell({session,onOpenInbox}){
+export default function InboxBell(props){
+  return <AccountBell key={props.session?.user?.id||'signed-out'} {...props}/>
+}
+function AccountBell({session,onOpenInbox}){
   const userId=session?.user?.id
   const activeUserRef=useRef(userId)
   activeUserRef.current=userId
@@ -50,7 +53,7 @@ export default function InboxBell({session,onOpenInbox}){
     const interval=window.setInterval(load,12000)
     const focus=()=>load()
     window.addEventListener('focus',focus)
-    return()=>{window.clearInterval(interval);window.removeEventListener('focus',focus)}
+    return()=>{++requestVersion.current;window.clearInterval(interval);window.removeEventListener('focus',focus)}
   },[userId,load])
 
   useEffect(()=>{
