@@ -1741,10 +1741,12 @@ function App() {
       }
     }
     const onOnline=()=>sync()
+    const onManualRetry=()=>sync()
     const onOffline=()=>refreshStatus()
     const onQueue=()=>refreshStatus()
     const onVisible=()=>{if(document.visibilityState==='visible')sync()}
     window.addEventListener('online',onOnline)
+    window.addEventListener('workset:retry-offline-sync',onManualRetry)
     window.addEventListener('offline',onOffline)
     window.addEventListener('workset:offline-change',onQueue)
     window.addEventListener('focus',onVisible)
@@ -1755,6 +1757,7 @@ function App() {
       cancelled=true
       clearInterval(retry)
       window.removeEventListener('online',onOnline)
+      window.removeEventListener('workset:retry-offline-sync',onManualRetry)
       window.removeEventListener('offline',onOffline)
       window.removeEventListener('workset:offline-change',onQueue)
       window.removeEventListener('focus',onVisible)
@@ -4787,6 +4790,10 @@ function App() {
             : offlineStatus.error
               ? 'Sync needs attention: '+offlineStatus.error
               : offlineStatus.pending+' change'+(offlineStatus.pending===1?'':'s')+' waiting'}</span>
+        {offlineStatus.online&&!offlineStatus.syncing&&(offlineStatus.pending>0||offlineStatus.error)&&
+          <button type="button" className="offline-retry-button"
+            onClick={()=>window.dispatchEvent(new Event('workset:retry-offline-sync'))}
+            aria-label="Retry syncing saved WorkSet changes">Retry</button>}
       </div>}
 
       {releaseUpdate&&!updateBlocked&&<div className="release-update-toast" role="status">
