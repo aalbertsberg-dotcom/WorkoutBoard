@@ -1,4 +1,4 @@
-import { DialogPortal,OverlayPortal,confirmWorkset } from './worksetDialogs'
+import { DialogPortal,OverlayPortal,confirmWorkset,noticeWorkset } from './worksetDialogs'
 import MePage from './MePage'
 import NutritionPage from './NutritionPage'
 import ProgramGroups from './ProgramGroups.jsx'
@@ -17,7 +17,7 @@ import { archiveProgramById, makePlannedFromArchive } from './archivePrograms'
 import {importedProgramFromLibrary,makePlannedFromImported} from './importedPrograms.js'
 import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalChallengeCycle.js'
 import {classic531TrainingMaxOffset} from './classic531Cycles.js'
-import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst } from './offline'
+import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError } from './offline'
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
 import WorkoutHistory from './workoutHistory'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
@@ -1685,23 +1685,42 @@ function App() {
   },[workoutProgramId,week,lift])
 
   useEffect(() => {
+    let mounted=true
+    let authRevision=0
+    // A delayed getSession result must never restore a user who just signed
+    // out or switched accounts while the initial session read was in flight.
     supabase.auth.getSession().then(({data,error}) => {
+      if(!mounted||authRevision!==0)return
       let nextSession=data?.session||null
       if(nextSession)saveOfflineSession(nextSession)
-      else if((error||!navigator.onLine))nextSession=readOfflineSession()
+      else if(navigator.onLine===false||isOfflineError(error))nextSession=readOfflineSession()
       setSession(nextSession)
       setAuthLoading(false)
-    }).catch(()=>{
-      setSession(readOfflineSession())
+    }).catch(error=>{
+      if(!mounted||authRevision!==0)return
+      setSession(navigator.onLine===false||isOfflineError(error)?readOfflineSession():null)
       setAuthLoading(false)
     })
     const {data:listener} = supabase.auth.onAuthStateChange((event,nextSession) => {
+      if(!mounted)return
+      authRevision++
       if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true)
+      if(event==='SIGNED_OUT'){
+        // An explicit sign-out must not reauthenticate through the offline
+        // session mirror, even when Android has no network connection.
+        clearOfflineSession()
+        setSession(null)
+        setAuthLoading(false)
+        return
+      }
       if(nextSession)saveOfflineSession(nextSession)
-      if(event==='SIGNED_OUT'&&navigator.onLine)clearOfflineSession()
-      setSession(nextSession || (!navigator.onLine?readOfflineSession():null))
+      setSession(nextSession || (navigator.onLine===false?readOfflineSession():null))
+      setAuthLoading(false)
     })
-    return () => listener.subscription.unsubscribe()
+    return () => {
+      mounted=false
+      listener.subscription.unsubscribe()
+    }
   },[])
 
   useEffect(()=>{
@@ -4722,7 +4741,17 @@ function App() {
             shareInvite={shareInvite} inviteState={inviteState}
             isAdmin={isAdmin} feedbackUnread={feedbackUnread}
             onOpenAdmin={()=>{setFeedbackUnread(0);navigateTo('admin')}}
-            onSignOut={()=>supabase.auth.signOut()}
+            onSignOut={async()=>{
+              try{
+                // Sign out this device, not every other device's session.
+                const {error}=await supabase.auth.signOut({scope:'local'})
+                if(error)throw error
+                clearOfflineSession()
+                setSession(null)
+              }catch(error){
+                void noticeWorkset('Sign out could not finish. '+(error?.message||'Try again after reconnecting.'))
+              }
+            }}
             appUrl={appUrl()}
             onRefreshWorkset={refreshWorkset}
             refreshBlocked={updateBlocked}
