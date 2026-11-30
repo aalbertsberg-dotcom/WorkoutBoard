@@ -1,9 +1,14 @@
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
 
 // Web-first inbox. The badge polls while the tab is open; browser alerts are
 // optional and are never advertised as background push notifications.
-export default function WorksetInbox({
+export default function WorksetInbox(props){
+  // Remount all account-owned UI state before painting another user's inbox.
+  return <AccountInbox key={props.session?.user?.id||'signed-out'} {...props}/>
+}
+
+function AccountInbox({
   session,profile,setProfile,friends=[],onOpenTogether,onAcceptLive,
   initialView='notifications',initialChatId=null,initialProgramGroupId=null,openRequest=0
 }){
@@ -15,7 +20,9 @@ export default function WorksetInbox({
   const [activeChat,setActiveChat]=useState('')
   const [messages,setMessages]=useState([])
   const [groupNames,setGroupNames]=useState({})
-  const [draft,setDraft]=useState('')
+  const [drafts,setDrafts]=useState({})
+  const draft=drafts[activeChat]||''
+  const setDraft=value=>setDrafts(current=>({...current,[activeChat]:value}))
   const [newChat,setNewChat]=useState('')
   const [groupTitle,setGroupTitle]=useState('')
   const [groupFriends,setGroupFriends]=useState([])
@@ -26,6 +33,22 @@ export default function WorksetInbox({
   const initialized=useRef(false)
   const known=useRef(new Set())
   const activeChatRef=useRef('')
+  const mounted=useRef(false)
+  const notificationVersion=useRef(0)
+  const chatsVersion=useRef(0)
+  const messagesVersion=useRef(0)
+  const selectionVersion=useRef(0)
+  const sending=useRef(false)
+  const viewRef=useRef(view)
+  viewRef.current=view
+  useLayoutEffect(()=>{
+    mounted.current=true
+    return ()=>{
+      mounted.current=false
+      ++notificationVersion.current; ++chatsVersion.current
+      ++messagesVersion.current; ++selectionVersion.current
+    }
+  },[])
   const messagesEndRef=useRef(null)
   const unread=notifications.filter(n=>!n.read_at).length
   useEffect(()=>messagesEndRef.current?.scrollIntoView({block:'end'}),[activeChat,messages.length])
@@ -34,16 +57,18 @@ export default function WorksetInbox({
   const friendName=id=>friends.find(f=>f.user_id===id)?.display_name||'Member'
 
   const loadNotifications=useCallback(async()=>{
-    if(!userId)return
+    if(!userId||!mounted.current)return
+    const version=++notificationVersion.current
     const {data,error:loadError}=await supabase.from('workset_notifications')
       .select('id,actor_user_id,kind,title,body,related_id,created_at,read_at,resolved_at')
       .eq('recipient_user_id',userId).order('created_at',{ascending:false}).limit(100)
+    if(!mounted.current||version!==notificationVersion.current)return
     if(loadError){setError('Notifications: '+loadError.message);return}
     const rows=data||[]
     if(initialized.current && typeof Notification!=='undefined' &&
       Notification.permission==='granted' && document.visibilityState==='hidden'){
       const incoming=rows.filter(row=>!row.read_at&&!known.current.has(row.id))
-      incoming.slice(0,2).forEach(row=>new Notification(row.title,{body:row.body,tag:row.id}))
+      incoming.slice(0,2).forEach(row=>{try{new Notification(row.title,{body:row.body,tag:row.id})}catch{}})
     }
     known.current=new Set(rows.map(row=>row.id))
     initialized.current=true
@@ -51,9 +76,11 @@ export default function WorksetInbox({
   },[userId])
 
   const loadChats=useCallback(async()=>{
-    if(!userId)return
+    if(!userId||!mounted.current)return
+    const version=++chatsVersion.current
     const {data:joined,error:joinError}=await supabase.from('workset_chat_members')
       .select('chat_id,last_read_at').eq('user_id',userId).limit(100)
+    if(!mounted.current||version!==chatsVersion.current)return
     if(joinError){setError('Messages: '+joinError.message);return}
     const ids=(joined||[]).map(row=>row.chat_id)
     if(!ids.length){setChats([]);setChatMembers([]);return}
@@ -63,18 +90,22 @@ export default function WorksetInbox({
         .order('updated_at',{ascending:false}),
       supabase.from('workset_chat_members').select('chat_id,user_id,last_read_at').in('chat_id',ids)
     ])
+    if(!mounted.current||version!==chatsVersion.current)return
     if(found.error||allMembers.error){setError((found.error||allMembers.error).message);return}
     setChats(found.data||[])
     setChatMembers(allMembers.data||[])
   },[userId])
 
   const loadMessages=useCallback(async(id)=>{
-    if(!id||!userId)return
+    if(!id||!userId||!mounted.current)return
+    const version=++messagesVersion.current
     const {data,error:loadError}=await supabase.from('workset_chat_messages')
       .select('id,chat_id,sender_user_id,body,created_at').eq('chat_id',id)
       .order('created_at',{ascending:false}).limit(100)
-    if(loadError){setError('Messages: '+loadError.message);return}
-    if(activeChatRef.current===id)setMessages((data||[]).reverse())
+    if(!mounted.current||version!==messagesVersion.current||activeChatRef.current!==id)return false
+    if(loadError){setError('Messages: '+loadError.message);return false}
+    setMessages((data||[]).slice().reverse())
+    return true
   },[userId])
 
   useEffect(()=>{
@@ -89,12 +120,10 @@ export default function WorksetInbox({
   },[userId,loadNotifications])
 
   useEffect(()=>{
-    if(!userId)return
-    loadNotifications()
-    if(view==='messages')loadChats()
+    if(!userId||view!=='messages')return
+    loadChats()
     const interval=setInterval(()=>{
       if(document.visibilityState==='hidden')return
-      loadNotifications()
       if(view==='messages'){
         loadChats()
         if(activeChatRef.current)loadMessages(activeChatRef.current)
@@ -105,29 +134,55 @@ export default function WorksetInbox({
 
   const markRead=async id=>{
     const {error:saveError}=await supabase.rpc('mark_workset_notifications_read',{target_ids:id?[id]:null})
+    if(!mounted.current)return
     if(saveError)setError(saveError.message)
     else await loadNotifications()
   }
 
   const selectChat=async id=>{
-    if(!id)return
+    if(!id||!mounted.current)return
+    const selection=++selectionVersion.current
+    const current=()=>mounted.current&&selectionVersion.current===selection&&activeChatRef.current===id
     activeChatRef.current=id
-    setActiveChat(id);setMessages([]);setNewChat('');setView('messages')
-    await Promise.all([
-      loadMessages(id),
-      supabase.rpc('mark_workset_chat_read',{target_chat:id})
-    ])
-    await loadNotifications()
-    // Query the specific conversation so a newly created group chat resolves
-    // member names before the asynchronous conversation list has rendered.
+    setActiveChat(id);setMessages([]);setGroupNames({});setNewChat('');setView('messages')
+    const loaded=await loadMessages(id)
+    if(!current())return
+    if(loaded&&document.visibilityState!=='hidden'){
+      const {error:readError}=await supabase.rpc('mark_workset_chat_read',{target_chat:id})
+      if(!current())return
+      if(readError)setError(readError.message)
+      else await loadNotifications()
+    }
+    if(!current())return
     const {data:chat}=await supabase.from('workset_chats')
       .select('program_group_id').eq('id',id).maybeSingle()
+    if(!current())return
     if(chat?.program_group_id){
       const {data}=await supabase.from('program_group_members')
         .select('user_id,display_name').eq('group_id',chat.program_group_id)
-      setGroupNames(Object.fromEntries((data||[]).map(row=>[row.user_id,row.display_name])))
-    }else setGroupNames({})
+      if(current())setGroupNames(Object.fromEntries((data||[]).map(row=>[row.user_id,row.display_name])))
+    }
   }
+
+  // Unread messages received while a thread is visibly open should clear
+  // only after a successful load, never just because the notification arrived.
+  useEffect(()=>{
+    if(view!=='messages'||!activeChat||document.visibilityState==='hidden')return
+    const pending=notifications.some(row=>row.kind==='message'&&row.related_id===activeChat&&!row.read_at)
+    if(!pending)return
+    let cancelled=false
+    const id=activeChat
+    const selection=selectionVersion.current
+    const current=()=>!cancelled&&mounted.current&&selectionVersion.current===selection&&activeChatRef.current===id&&viewRef.current==='messages'&&document.visibilityState!=='hidden'
+    ;(async()=>{
+      if(!await loadMessages(id)||!current())return
+      const {error:readError}=await supabase.rpc('mark_workset_chat_read',{target_chat:id})
+      if(!current())return
+      if(readError)setError(readError.message)
+      else await loadNotifications()
+    })()
+    return()=>{cancelled=true}
+  },[view,activeChat,notifications,loadMessages,loadNotifications])
 
   const openFromNotification=async row=>{
     setError('');setStatus('')
@@ -137,6 +192,7 @@ export default function WorksetInbox({
       await selectChat(row.related_id)
     }else{
       await markRead(row.id)
+      if(!mounted.current)return
       onOpenTogether?.(row.kind==='program_invite'?'community':'live')
     }
   }
@@ -153,8 +209,10 @@ export default function WorksetInbox({
       else request=supabase.rpc('respond_workset_program_group_invite',
         {target_invite:row.related_id,response})
       const {data,error:actionError}=await request
+      if(!mounted.current)return
       if(actionError){setError(actionError.message);return}
       await markRead(row.id)
+      if(!mounted.current)return
       if(response==='accepted'){
         if(row.kind==='live_invite')await onAcceptLive?.(data?.[0]?.session_id)
         else {
@@ -170,6 +228,7 @@ export default function WorksetInbox({
     if(busy)return
     setBusy(true);setError('')
     const {data,error:chatError}=await supabase.rpc('start_workset_direct_chat',{friend_user_id:friend.user_id})
+    if(!mounted.current)return
     setBusy(false)
     if(chatError){setError(chatError.message);return}
     await loadChats()
@@ -182,6 +241,7 @@ export default function WorksetInbox({
     const {data,error:chatError}=await supabase.rpc('start_workset_group_chat',{
       group_title:groupTitle.trim(),friend_ids:groupFriends
     })
+    if(!mounted.current)return
     setBusy(false)
     if(chatError){setError(chatError.message);return}
     setGroupTitle('');setGroupFriends([])
@@ -190,16 +250,23 @@ export default function WorksetInbox({
 
   const send=async event=>{
     event?.preventDefault()
-    if(busy||!activeChat||!draft.trim())return
-    const content=draft.trim()
+    if(sending.current||busy||!activeChat||!draft.trim())return
+    const id=activeChat
+    const original=draft
+    sending.current=true
     setBusy(true);setError('')
-    const {error:sendError}=await supabase.rpc('send_workset_message',{
-      target_chat:activeChat,message_body:content
-    })
-    setBusy(false)
-    if(sendError){setError(sendError.message);return}
-    setDraft('')
-    await Promise.all([loadMessages(activeChat),loadChats()])
+    try{
+      const {error:sendError}=await supabase.rpc('send_workset_message',{
+        target_chat:id,message_body:original.trim()
+      })
+      if(!mounted.current)return
+      if(sendError){setError(sendError.message);return}
+      // Preserve edits made while the message was in flight and drafts in
+      // other conversations. A delayed send must never clear another draft.
+      setDrafts(current=>current[id]===original?({...current,[id]:''}):current)
+      await Promise.all([activeChatRef.current===id?loadMessages(id):null,loadChats()])
+    }catch(e){if(mounted.current)setError(e?.message||'Could not send message.')}
+    finally{sending.current=false;if(mounted.current)setBusy(false)}
   }
 
   const enableAlerts=async()=>{
@@ -213,6 +280,7 @@ export default function WorksetInbox({
     const next=!emailEnabled
     const {error:saveError}=await supabase.from('profiles')
       .update({workset_email_invites:next}).eq('id',userId)
+    if(!mounted.current)return
     if(saveError){setError(saveError.message);return}
     setEmailEnabled(next)
     setProfile?.(current=>({...current,workset_email_invites:next}))
@@ -297,7 +365,7 @@ export default function WorksetInbox({
         </div>
       </>:<>
         {activeChat?<div className="ws-chat-thread">
-          <div className="ws-chat-thread-head"><button type="button" onClick={()=>{activeChatRef.current='';setActiveChat('');setMessages([])}}>←</button><strong>{chatLabel(current)}</strong></div>
+          <div className="ws-chat-thread-head"><button type="button" onClick={()=>{++selectionVersion.current;++messagesVersion.current;activeChatRef.current='';setActiveChat('');setMessages([]);setGroupNames({})}}>←</button><strong>{chatLabel(current)}</strong></div>
           <div className="ws-chat-messages" aria-live="polite">
             {!messages.length&&<p className="ws-inbox-empty">Start the conversation.</p>}
             {messages.map(m=><div className={'ws-chat-bubble '+(m.sender_user_id===userId?'mine':'theirs')} key={m.id}>
