@@ -6488,6 +6488,22 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   color:#aebe9a;
   font-size:9px;
 }
+.offline-status-toast .offline-retry-button {
+  flex:0 0 auto;
+  min-height:32px;
+  padding:4px 11px;
+  border-radius:999px;
+  border:1px solid #799f51;
+  background:#344d2b;
+  color:#e9fbc7;
+  font-size:11px;
+  font-weight:800;
+  cursor:pointer;
+}
+.offline-status-toast .offline-retry-button:focus-visible {
+  outline:2px solid #c3e58a;
+  outline-offset:2px;
+}
 .offline-status-toast.offline {
   border-color:#7b6031;
   background:rgba(39,29,12,.97);
