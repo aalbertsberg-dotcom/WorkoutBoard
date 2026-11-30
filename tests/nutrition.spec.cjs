@@ -576,3 +576,45 @@ test('Manual calorie and macro goals remain editable without calculator fields',
  await expect(page.getByLabel('Calories (kcal)')).toHaveValue('2250');
  await expect(page.getByLabel('Protein (g)')).toHaveValue('180');
 });
+
+test('A delayed server refresh cannot erase an offline water entry saved after it began',async({page})=>{
+  let releaseReads
+  const blocked=new Promise(resolve=>{releaseReads=resolve})
+  let signalReads
+  const fourReads=new Promise(resolve=>{signalReads=resolve})
+  let reads=0
+  await page.route('https://example.supabase.co/rest/v1/**',async route=>{
+    const req=route.request()
+    const headers={'access-control-allow-origin':'*',
+      'access-control-allow-methods':'GET,POST,OPTIONS',
+      'access-control-allow-headers':'apikey,authorization,content-type,prefer,x-client-info'}
+    if(req.method()==='OPTIONS'){
+      await route.fulfill({status:204,headers})
+      return
+    }
+    if(req.method()!=='GET'){
+      await route.fulfill({status:503,contentType:'application/json',headers,body:'{}'})
+      return
+    }
+    reads++
+    if(reads>=4)signalReads()
+    await blocked
+    const isPrefs=req.url().includes('nutrition_preferences')
+    await route.fulfill({status:200,contentType:'application/json',headers,
+      body:isPrefs?'null':'[]'})
+  })
+  await page.goto('/tests/fixtures/nutrition.html')
+  await expect(page.getByRole('heading',{name:'Nutrition & hydration'})).toBeVisible()
+  await Promise.race([fourReads,new Promise((_,reject)=>
+    setTimeout(()=>reject(new Error('Nutrition initial requests not reached')),6500))])
+  await page.evaluate(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false}))
+  await page.getByRole('button',{name:'+ 8 oz'}).click()
+  await expect(page.locator('.nutrition-water-card')).toContainText('8 / 64 oz')
+  releaseReads()
+  await page.waitForTimeout(350)
+  await expect(page.locator('.nutrition-water-card')).toContainText('8 / 64 oz')
+  await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',
+    {configurable:true,get:()=>false}))
+  await page.reload()
+  await expect(page.locator('.nutrition-water-card')).toContainText('8 / 64 oz')
+})
