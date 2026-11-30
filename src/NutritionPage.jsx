@@ -215,6 +215,9 @@ export default function NutritionPage({session,onBack,initialView='log'}){
 
   const save=async(bucket,row)=>{
     if(!userId)return false;
+    // Invalidate server reads already in flight before an edit begins. A
+    // late snapshot must not replace newer locally saved food or water.
+    ++newest.current;
     const table=tables[bucket],id=bucket==='preferences'?'user_id':'id';
     const payload={...row,user_id:userId,updated_at:new Date().toISOString()};
     const response=await upsertOfflineFirst(supabase,{userId,table,payload,onConflict:id,
@@ -222,6 +225,9 @@ export default function NutritionPage({session,onBack,initialView='log'}){
     if(response.error){setNotice('Not saved: '+response.error.message);return false}
     lastOfflineSave.current=Boolean(response.offline);
     if(activeUser.current!==userId)return false;
+    // A refresh may have started during the save; invalidate it too before
+    // recording the latest confirmed or durably queued local edit.
+    ++newest.current;
     // Persist the complete updated state synchronously before announcing
     // success: users can switch screens/reload immediately after saving.
     // This also protects all nutrition edits, not just profile settings.
