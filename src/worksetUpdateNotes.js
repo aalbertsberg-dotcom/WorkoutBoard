@@ -1,5 +1,11 @@
 // Human-readable highlights maintained with user-facing changes.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2026-11-29-offline-recovery-2131',date:'2026-11-29',version:'2.13.1',title:'More dependable offline saves and account switching',items:[
+    ['Fix','A late Food & Water refresh no longer replaces a newer saved meal or water entry; offline entries remain available after reopening WorkSet.'],
+    ['Fix','Signing out clears the cached offline session, and delayed startup checks cannot sign in a previous account again.'],
+    ['Improvement','When an online sync needs attention, tap Retry in the small status bar instead of waiting for the next automatic attempt.'],
+    ['Improvement','Additional browser and recovery checks protect in-progress workouts and account data.']
+  ]},
   {id:'2026-11-29-reliability',date:'2026-11-29',title:'Safer sync, more useful food results and easier Together',items:[
     ['Fix','Queued offline food and workout edits no longer overwrite each other when their identifiers match; account-specific drafts and retries are more strongly protected.'],
     ['Fix','Delayed notification and program-group updates are kept with the correct signed-in account.'],
