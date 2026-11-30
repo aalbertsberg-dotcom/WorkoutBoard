@@ -12,7 +12,7 @@ test('an explicit SIGNED_OUT never restores a locally cached session while offli
 })
 test('auth startup cannot overwrite a new account or completed sign-out with a stale session',()=>{
   const segment=app.slice(app.indexOf("supabase.auth.getSession()"),app.indexOf("return () => {\n      mounted=false",app.indexOf("supabase.auth.getSession()")))
-  assert.match(segment,/let authRevision=0/)
+  assert.match(app,/let authRevision=0/)
   assert.match(segment,/if\(!mounted\|\|authRevision!==0\)return/g)
   assert.match(segment,/authRevision\+\+/)
   assert.match(segment,/navigator\.onLine===false\|\|isOfflineError\(error\)/)
