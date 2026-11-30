@@ -30,3 +30,12 @@ test('food and water refreshes cannot replace newer locally saved results',()=>{
   assert.match(save,/if\(activeUser\.current!==userId\)return false;[\s\S]*?\+\+newest\.current;[\s\S]*?writeOfflineState\(/)
   assert.match(nutrition,/sequence!==newest\.current\|\|activeUser\.current!==userId/)
 })
+
+test('visible online sync errors provide an accessible manual Retry without removing pending edits',()=>{
+  const css=readFileSync(new URL('../src/styles.css',import.meta.url),'utf8')
+  assert.match(app,/window\.addEventListener\('workset:retry-offline-sync',onManualRetry\)/)
+  assert.match(app,/window\.removeEventListener\('workset:retry-offline-sync',onManualRetry\)/)
+  assert.match(app,/offlineStatus\.online&&!offlineStatus\.syncing&&\(offlineStatus\.pending>0\|\|offlineStatus\.error\)/)
+  assert.match(app,/aria-label="Retry syncing saved WorkSet changes"/)
+  assert.match(css,/\.offline-status-toast \.offline-retry-button/)
+})
