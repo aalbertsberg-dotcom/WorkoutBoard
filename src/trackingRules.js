@@ -190,6 +190,15 @@ export function parseManualCardioDurationSeconds(value){
   return count&&!residue&&Number.isFinite(seconds)&&seconds>0?Math.round(seconds):0
 }
 
+// Use the persisted running-segment timestamp, not the number of UI ticks.
+export function quickCardioElapsedSeconds(workout={},nowMs=Date.now()){
+  const saved=Number(workout.quick_timer_elapsed_seconds||0)
+  const base=Number.isFinite(saved)?Math.max(0,saved):0
+  const start=workout.quick_timer_started_at?Date.parse(workout.quick_timer_started_at):NaN
+  const running=Number.isFinite(start)&&Number.isFinite(nowMs)?Math.max(0,(nowMs-start)/1000):0
+  return Math.round(base+running)
+}
+
 export function effectiveCardioDurationSeconds(workout={}){
   const timed=Number(workout?.quick_timer_elapsed_seconds||0)
   if(Number.isFinite(timed)&&timed>0)return timed

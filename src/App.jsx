@@ -3818,7 +3818,7 @@ function App() {
                         :'No GPS location was recorded. The workout time was saved; check Location permissions before your next outdoor activity.'}
                     </p>
                     :completionSummary.outdoor.distanceEstimated&&
-                      <p className="completion-gps-note">GPS distance is approximate; no verified route or pace was recorded.</p>}
+                      <p className="completion-gps-note">{completionSummary.outdoor.distanceNote||'GPS distance is approximate; pace may be unavailable.'}</p>}
                   <div className="completion-stats outdoor-completion-stats">
                     <div><span>Distance{completionSummary.outdoor.distanceEstimated?' (estimate)':''}</span><strong>{completionSummary.outdoor.distanceLabel||Number(completionSummary.outdoor.miles||0).toFixed(2)+' mi'}</strong></div>
                     <div><span>Time</span><strong>{formatOutdoorDuration(completionSummary.outdoor.elapsedSeconds)}</strong></div>
