@@ -173,7 +173,7 @@ export function RouteMap({points=[],compact=false,provisional=false}){
   return <div className={compact?'outdoor-route-map compact':'outdoor-route-map'} ref={elementRef}/>
 }
 
-export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,elapsedSeconds=0}){
+export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,elapsedSeconds=0,nativeSteps=null}){
   const current=outdoor&&typeof outdoor==='object'?outdoor:emptyOutdoorTrack(activity)
   const outdoorRef=useRef(current)
   const elapsedRef=useRef(elapsedSeconds)
@@ -260,7 +260,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
     const last=points.at(-1)
     // A cached/out-of-order browser fix is not a GPS outage. Ignore it rather
     // than falsely marking the saved route partial after a page resumes.
-    if(!isNewGpsFix(last,nextPoint))return
+    if(!isNewGpsFix(last,nextPoint)||!isNewGpsFix(lastGpsFixAtRef.current==null?null:{t:lastGpsFixAtRef.current},nextPoint))return
     const health=recordGpsHeartbeat({
       received:gpsHeartbeatRef.current.received+1,
       last_received_at:new Date(nextPoint.t).toISOString(),
@@ -352,7 +352,8 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
 
     let nextPoints=[...points,nextPoint]
     if(nextPoints.length>6000){
-      nextPoints=[nextPoints[0],...nextPoints.slice(1).filter((_,index)=>index%2===0)]
+      // Preserve both sides of discontinuities when reducing very long tracks.
+      nextPoints=nextPoints.filter((point,index,all)=>index===0||index===all.length-1||point.break_before||all[index+1]?.break_before||index%2===0)
     }
     const next={
       ...prev,
@@ -524,7 +525,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
   // Motion sensors are an optional, approximate step counter in supporting browsers.
   // They work only while the page can receive motion events (not reliably screen-off).
   useEffect(()=>{
-    if(!running||!motionSupported||motionPermission==='required'||motionPermission==='denied')return
+    if(nativeSteps||!running||!motionSupported||motionPermission==='required'||motionPermission==='denied')return
     let heardMotion=false
     const detector=createMotionStepCounter()
     setMotionFeedback('Listening for phone motion…')
@@ -556,7 +557,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
       }
     },6000)
     return()=>{window.removeEventListener('devicemotion',onMotion);clearTimeout(timeout)}
-  },[running,motionSupported,motionPermission,activity])
+  },[running,motionSupported,motionPermission,activity,Boolean(nativeSteps)])
 
   const enableMotion=async()=>{
     if(!motionSupported){setMotionFeedback('Motion sensor not supported · enter steps manually');return}
@@ -688,7 +689,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
 
     {liveFix
       ? <><RouteMap points={current.points} provisional={!credibleRoute}/>
-          {partialRoute&&<p className="outdoor-route-preview-note">GPS gap detected: unrecorded distance was not counted. Screen-off GPS requires the native WorkSet app.</p>}
+          {partialRoute&&<p className="outdoor-route-preview-note">GPS gap detected: unrecorded distance was not counted. No distance is invented across missing fixes.</p>}
            {!credibleRoute&&!partialRoute&&<p className="outdoor-route-preview-note">Live GPS preview · short distances are approximate. A longer, reliable route is needed to save the map.</p>}
         </>
       : <div className="outdoor-map-placeholder">
@@ -699,9 +700,10 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
     {(activity==='walk'||activity==='run')&&<section className="outdoor-steps-card">
       <div className="outdoor-steps-header">
         <div><span className="card-label">STEPS</span><strong>{effectiveSteps(current).toLocaleString()} steps</strong></div>
-        <small>{motionFeedback}</small>
+        <small>{nativeSteps?nativeSteps.status:motionFeedback}</small>
       </div>
-      {motionNeedsPermission&&motionPermission==='required'&&
+      {nativeSteps?.needsPermission&&<button type="button" className="secondary-action" onClick={nativeSteps.enable}>Enable step counting</button>}
+      {!nativeSteps&&motionNeedsPermission&&motionPermission==='required'&&
         <button type="button" className="secondary-action" onClick={enableMotion}>Enable phone motion</button>}
       <label className="outdoor-step-manual">
         <span>Manual steps <small>optional override</small></span>

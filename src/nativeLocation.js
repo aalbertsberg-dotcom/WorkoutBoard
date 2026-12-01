@@ -23,7 +23,8 @@ export async function startNativeLocationWatch(onPosition,onError){
     backgroundMessage:'Workout GPS recording active. Open WorkSet to pause or finish.',
     requestPermissions:true,
     stale:false,
-    distanceFilter:3,
+    // Receive stationary heartbeats on Android too; JS still filters distance.
+    distanceFilter:Capacitor.getPlatform()==='android'?0:3,
   },(loc,error)=>{
     if(error){onError?.(error);return}
     if(!loc||!Number.isFinite(Number(loc.latitude))||!Number.isFinite(Number(loc.longitude)))return
