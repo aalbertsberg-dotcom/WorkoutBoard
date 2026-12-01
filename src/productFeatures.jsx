@@ -14,7 +14,7 @@ import { effectiveSteps } from './stepTracking'
 import {partnerSetTarget,missingWorkoutOneRms} from './programSetTargets.js'
 import {explainProgramSetWeight,adjustedManualSetWeight} from './programWeightNotes.js'
 import {ORIGINAL_CHALLENGE_KEY,ORIGINAL_CHALLENGE_NAME,ORIGINAL_CHALLENGE_ID,ORIGINAL_CHALLENGE_LIFTS,isOriginalChallengeMaxTest,isOriginalChallengeTestSet,originalChallengeCompletedTest,originalChallengeWeek6Estimates,originalChallengeProgramMaxes} from './originalChallengeCycle.js'
-import { validWeightDraft,validRepsDraft,displayedSetWeight,recordedWeightValue,canFinishQuickCardio,withoutUnreliableRoute,outdoorDistancePresentation,workoutDistancePresentation,effectiveCardioDurationSeconds,autosaveDelayMs } from './trackingRules'
+import { validWeightDraft,validRepsDraft,displayedSetWeight,recordedWeightValue,canFinishQuickCardio,withoutUnreliableRoute,outdoorDistancePresentation,workoutDistancePresentation,effectiveCardioDurationSeconds,quickCardioElapsedSeconds,autosaveDelayMs } from './trackingRules'
 import {pendingWorkoutSet,unfinishedWorkoutSets,completeExerciseEarly,completeExerciseSet,reopenExerciseSet,deleteWorkoutSet,addDropSet,addDropStage,validateDropStage} from './workoutSetActions.js'
 import {exerciseHistoryKey,resolveExerciseHistoryKey,exerciseAliasLookup,exerciseHistoryNames,preferredExerciseNames,aggregateExerciseHistory} from './exerciseIdentity.js'
 import ExerciseNamePicker from './ExerciseNamePicker.jsx'
@@ -317,8 +317,15 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
   useEffect(()=>{
     if(!workout?.quick_cardio || !workout?.quick_timer_started_at)return
     setQuickClock(Date.now())
-    const id=setInterval(()=>setQuickClock(Date.now()),1000)
-    return()=>clearInterval(id)
+    const refresh=()=>setQuickClock(Date.now())
+    const id=setInterval(refresh,1000)
+    window.addEventListener('focus',refresh)
+    document.addEventListener('visibilitychange',refresh)
+    return()=>{
+      clearInterval(id)
+      window.removeEventListener('focus',refresh)
+      document.removeEventListener('visibilitychange',refresh)
+    }
   },[workout?.quick_cardio,workout?.quick_timer_started_at])
 
   useEffect(()=>{
@@ -535,11 +542,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
   const change=(key,value)=>{ setSaveState('Unsaved'); setWorkout(v=>({...v,[key]:value})) }
 
   const quickCardio=Boolean(workout.quick_cardio)
-  const quickStartedAt=workout.quick_timer_started_at ? new Date(workout.quick_timer_started_at).getTime() : 0
-  const quickElapsedSeconds=Math.max(0,Math.round(
-    Number(workout.quick_timer_elapsed_seconds||0) +
-    (quickStartedAt ? Math.max(0,(quickClock-quickStartedAt)/1000) : 0)
-  ))
+  const quickElapsedSeconds=quickCardioElapsedSeconds(workout,quickClock)
   const formatQuickTime=seconds=>{
     const total=Math.max(0,Math.round(Number(seconds)||0))
     const h=Math.floor(total/3600)
@@ -576,7 +579,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
   }
   const pauseQuickTimer=()=>{
     if(!workout.quick_timer_started_at)return
-    setQuickFields({quick_timer_started_at:null,quick_timer_elapsed_seconds:quickElapsedSeconds})
+    setQuickFields({quick_timer_started_at:null,quick_timer_elapsed_seconds:quickCardioElapsedSeconds(workout,Date.now())})
   }
   const resetQuickTimer=()=>setQuickFields({
     quick_timer_started_at:null,
@@ -793,7 +796,10 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
   },[workout])
 
   const finish=async()=>{
-    if (!planned?.id || finishing || (quickCardio&&!canFinishCardio)) return
+    // Freeze at the actual tap, including time while Android suspended UI ticks.
+    const finishedAtMs=Date.now()
+    const completedTimerSeconds=quickCardioElapsedSeconds(workout,finishedAtMs)
+    if (!planned?.id || finishing || (quickCardio&&!canFinishQuickCardio(completedTimerSeconds,workout.metcon?.duration))) return
     if(cyclePending){setSaveState('Waiting for Week 6 test results before finishing.');return}
     if(isOriginalChallengeMaxTest(planned)){
       const testSets=(workout.exercises||[]).flatMap(item=>
@@ -808,17 +814,15 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     }
     setFinishing(true)
     await inFlightSaveRef.current.catch(()=>{})
-    const now=new Date().toISOString()
-    const quickDurationText=quickCardio&&quickElapsedSeconds>0 ? formatQuickTime(quickElapsedSeconds) : ''
+    const now=new Date(finishedAtMs).toISOString()
+    const quickDurationText=quickCardio&&completedTimerSeconds>0 ? formatQuickTime(completedTimerSeconds) : ''
     const reliableOutdoor=quickOutdoorKind ? withoutUnreliableRoute(workout.outdoor||emptyOutdoorTrack(quickOutdoorKind)) : null
-    const quickOutdoorMetrics=quickOutdoorKind ? outdoorMetrics(reliableOutdoor,quickElapsedSeconds,quickOutdoorKind) : null
     const distanceDisplay=quickOutdoorKind?outdoorDistancePresentation(reliableOutdoor):null
     const quickStepCount=quickOutdoorKind==='walk'||quickOutdoorKind==='run'?effectiveSteps(reliableOutdoor):0
     const gpsDistanceText=distanceDisplay?.meters>0
       ? distanceDisplay.label+(distanceDisplay.estimated?' (GPS estimate)':'')
       : ''
     const manualDistance=String(workout.metcon?.distance||'').trim()
-    const reportedDurationSeconds=effectiveCardioDurationSeconds(workout)
     const challengeTestResults=isOriginalChallengeMaxTest(planned)?originalChallengeCompletedTest(workout):[]
     const challengeTestEstimate=challengeTestResults[0]?.estimated_1rm||null
     const finalWorkout={
@@ -826,12 +830,12 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       ...(challengeTestResults.length?{challenge_test_results:challengeTestResults}:{}),
       ...(quickCardio?{
         quick_timer_started_at:null,
-        quick_timer_elapsed_seconds:quickElapsedSeconds,
+        quick_timer_elapsed_seconds:completedTimerSeconds,
         ...(quickOutdoorKind?{
           outdoor:{
             ...reliableOutdoor,
             status:'completed',
-            elapsed_seconds:quickElapsedSeconds,
+            elapsed_seconds:completedTimerSeconds,
             completed_at:now,
             updated_at:now,
           }
@@ -845,6 +849,10 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       }:{}),
       complete:true,savedAt:now,baseline_results:baselineResults
     }
+    // The summary and history must read the same finalized workout, never the
+    // pre-finish timer accumulator (which is zero on an uninterrupted walk).
+    const reportedDurationSeconds=effectiveCardioDurationSeconds(finalWorkout)
+    const quickOutdoorMetrics=quickOutdoorKind?outdoorMetrics(finalWorkout.outdoor,reportedDurationSeconds,quickOutdoorKind):null
     const displayedDistance=quickOutdoorKind?workoutDistancePresentation(finalWorkout):null
     // Outdoor activities always get outdoor stats—even when GPS failed.
     // Showing strength "0 sets / 0 lb" for a 47-minute walk is misleading.

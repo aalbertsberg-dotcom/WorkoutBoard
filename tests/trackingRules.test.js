@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   validWeightDraft,validRepsDraft,displayedSetWeight,recordedWeightValue,
   canFinishQuickCardio,hasReliableOutdoorRoute,paceIsMeaningful,withoutUnreliableRoute,
-  hasLiveGpsFix,gpsJitterFloorMeters,outdoorDistancePresentation,shouldSplitGpsTrack,hasRecordingGaps,hasVerifiedOutdoorRoute,gpsMovementAssessment,autosaveDelayMs,isNewGpsFix,parseManualCardioDurationSeconds,effectiveCardioDurationSeconds,parseManualCardioDistance,workoutDistancePresentation
+  hasLiveGpsFix,gpsJitterFloorMeters,outdoorDistancePresentation,shouldSplitGpsTrack,hasRecordingGaps,hasVerifiedOutdoorRoute,gpsMovementAssessment,autosaveDelayMs,isNewGpsFix,parseManualCardioDurationSeconds,effectiveCardioDurationSeconds,quickCardioElapsedSeconds,parseManualCardioDistance,workoutDistancePresentation
 } from '../src/trackingRules.js'
 
 test('erasing 135 stays erased even when a previous set offers 135',()=>{
@@ -289,4 +289,19 @@ test('manual distances display in history without pretending GPS recorded a rout
   const override=workoutDistancePresentation({...entered,outdoor:{distance_m:200,points:[{lat:30,lng:-88},{lat:30.001,lng:-88}]}})
   assert.equal(override.manual,true)
   assert.equal(override.hasRoute,false)
+})
+
+
+test('running cardio uses wall time after screen sleep and freezes on pause or finish',()=>{
+  const now=Date.parse('2026-12-01T14:05:00Z')
+  const active={quick_timer_elapsed_seconds:0,quick_timer_started_at:'2026-12-01T13:40:00Z'}
+  assert.equal(quickCardioElapsedSeconds(active,now),1500)
+  const resumed={...active,quick_timer_elapsed_seconds:300}
+  assert.equal(quickCardioElapsedSeconds(resumed,now),1800)
+  const paused={quick_timer_elapsed_seconds:1800,quick_timer_started_at:null}
+  assert.equal(quickCardioElapsedSeconds(paused,now+3600000),1800)
+  assert.equal(quickCardioElapsedSeconds({quick_timer_started_at:'invalid'},now),0)
+  assert.equal(quickCardioElapsedSeconds({quick_timer_elapsed_seconds:30,quick_timer_started_at:'2026-12-01T14:10:00Z'},now),30)
+  const saved={...active,quick_timer_started_at:null,quick_timer_elapsed_seconds:quickCardioElapsedSeconds(active,now)}
+  assert.equal(effectiveCardioDurationSeconds(saved),1500)
 })

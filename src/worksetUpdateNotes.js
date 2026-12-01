@@ -1,5 +1,10 @@
 // Human-readable highlights maintained with user-facing changes.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2026-12-01-cardio-completion-time',date:'2026-12-01',version:'2.13.2',title:'Accurate activity time after finishing',items:[
+    ['Fix','Walking, running and cycling summaries now use the actual finalized timer rather than the pre-finish duration.'],
+    ['Fix','Pause and Finish calculate elapsed time from the saved timestamp, even if screen locking suspended the visible timer.'],
+    ['Improvement','Interrupted GPS routes are clearly labeled without changing recorded distance or inventing pace.']
+  ]},
   {id:'2026-11-29-offline-recovery-2131',date:'2026-11-29',version:'2.13.1',title:'More dependable offline saves and account switching',items:[
     ['Fix','A late Food & Water refresh no longer replaces a newer saved meal or water entry; offline entries remain available after reopening WorkSet.'],
     ['Fix','Signing out clears the cached offline session, and delayed startup checks cannot sign in a previous account again.'],

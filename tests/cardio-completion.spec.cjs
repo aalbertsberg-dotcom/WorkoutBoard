@@ -1,0 +1,25 @@
+const {test,expect}=require('@playwright/test')
+for(const kind of ['walk','run','bike']){
+ test(kind+' running timer is finalized consistently in saved workout and completion summary',async({page})=>{
+  await page.addInitScript(()=>{
+   Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false})
+   Object.defineProperty(navigator,'geolocation',{configurable:true,value:{watchPosition:()=>1,clearWatch:()=>{}}})
+  })
+  await page.route('https://*.tile.openstreetmap.org/**',route=>route.abort())
+  await page.goto('/tests/fixtures/cardio-completion.html?kind='+kind)
+  await expect(page.getByText('TIMING NOW',{exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'FINISH',exact:true})).toBeEnabled()
+  await page.getByRole('button',{name:'FINISH',exact:true}).click()
+  const result=page.getByTestId('finished-summary')
+  await expect(result).toBeVisible()
+  const summary=JSON.parse(await result.textContent())
+  expect(summary.offline).toBe(true)
+  expect(summary.workout.quick_timer_started_at).toBeNull()
+  expect(summary.outdoor.elapsedSeconds).toBeGreaterThanOrEqual(1500)
+  expect(summary.outdoor.elapsedSeconds).toBe(summary.workout.quick_timer_elapsed_seconds)
+  expect(summary.outdoor.elapsedSeconds).toBe(summary.workout.outdoor.elapsed_seconds)
+  expect(summary.outdoor.distanceM).toBe(2200)
+  expect(summary.outdoor.points).toHaveLength(2)
+  expect(summary.outdoor.avgPaceSecPerMile).toBe(0)
+ })
+}
