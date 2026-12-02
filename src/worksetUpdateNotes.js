@@ -1,5 +1,10 @@
 // Human-readable highlights maintained with user-facing changes.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2026-12-02-native-steps',date:'2026-12-02',version:'2.13.3',title:'Android step counting and GPS continuity',items:[
+    ['Improvement','Installed Android uses the phone’s hardware step counter during walks and runs when Physical activity permission is granted. It starts automatically on subsequent activities.'],
+    ['Improvement','GPS requests stationary location updates on Android and preserves route breaks rather than inventing missing distance.'],
+    ['Fix','Workout step totals remain separate by account and activity; manual overrides are preserved. Screen-locked sensor behavior still needs real-device verification.']
+  ]},
   {id:'2026-12-01-cardio-completion-time',date:'2026-12-01',version:'2.13.2',title:'Accurate activity time after finishing',items:[
     ['Fix','Walking, running and cycling summaries now use the actual finalized timer rather than the pre-finish duration.'],
     ['Fix','Pause and Finish calculate elapsed time from the saved timestamp, even if screen locking suspended the visible timer.'],
