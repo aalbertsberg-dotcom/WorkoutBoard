@@ -82,7 +82,7 @@ function AnalyticsLineChart({series=[],unit='lb',emptyText='Not enough data to d
   const y=value=>top+(1-(value-paddedMin)/Math.max(1,paddedMax-paddedMin))*(height-top-bottom)
   const dateLabel=value=>new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric'})
 
-  return <div className="analytics-line-chart">
+  return <div className={"analytics-line-chart"+(showPointLabels?" analytics-chart-point-labels":"")}>
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Training trend chart">
       {[0,.25,.5,.75,1].map(step=><line key={step} className="analytics-grid-line" x1={left} x2={width-right} y1={top+step*(height-top-bottom)} y2={top+step*(height-top-bottom)}/>)}
       {cleaned.map((item,index)=>{
@@ -140,6 +140,7 @@ export function PlatformProgress({
   const [measurements,setMeasurements] = useState([])
   const [oneRmHistory,setOneRmHistory] = useState([])
   const [oneRmHistoryError,setOneRmHistoryError] = useState('')
+  const savedMaxChanges=oneRmHistory.filter(row=>row.change_source!=='baseline')
   const [ready,setReady] = useState(null)
   const [message,setMessage] = useState('')
   const [progressSection,setProgressSection] = useState(initialSection)
@@ -685,17 +686,17 @@ export function PlatformProgress({
           <div className="progress-saved-max-grid">{lifts.map(name=><div key={name}><span>{name}</span><strong>{Number(oneRepMaxes?.[name])>0?Number(oneRepMaxes[name]).toFixed(2)+' lb':'Not set'}</strong></div>)}</div>
           {onTrackStrength&&<button type="button" className="wide-button" onClick={onTrackStrength}>Track / update saved 1RMs ›</button>}
           <details className="progress-saved-max-history">
-            <summary>Saved 1RM change history ({oneRmHistory.filter(row=>row.change_source!=='baseline').length})</summary>
-            <p className="helper-text">A history of saved max changes by the user or admin, separate from estimated strength from completed workouts. Tracking begins November 27, 2026.</p>
+            <summary><span>Saved 1RM change history</span><span className="saved-max-history-count">{savedMaxChanges.length}</span></summary>
+            <p className="helper-text">Changes to your saved training maxes by you or an admin. Estimated strength from workouts is shown separately.</p>
             {oneRmHistoryError?<p className="helper-text" role="status">History unavailable: {oneRmHistoryError}</p>:
-              oneRmHistory.length?<div className="recent-pr-list">
-                {oneRmHistory.slice(0,40).map(row=><div key={row.id}>
+              savedMaxChanges.length?<div className="recent-pr-list">
+                {savedMaxChanges.slice(0,40).map(row=><div key={row.id}>
                   <div>
                     <strong>{row.lift} · {row.new_value==null?'Cleared':Number(row.new_value).toFixed(2)+' lb'}</strong>
                     <span>{new Date(row.recorded_at).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}
-                      {' · '}{row.change_source==='baseline'?'Starting snapshot':row.change_source==='admin'?'Admin':row.change_source==='user'?'You':'Server-side change'}</span>
+                      {' · '}{row.change_source==='admin'?'Admin':row.change_source==='user'?'You':'Server-side change'}</span>
                   </div>
-                  <b>{row.change_source==='baseline'?'—':(row.old_value==null?'Not set':Number(row.old_value).toFixed(2))+' → '+(row.new_value==null?'—':Number(row.new_value).toFixed(2))}</b>
+                  <b>{(row.old_value==null?'Not set':Number(row.old_value).toFixed(2))+' → '+(row.new_value==null?'—':Number(row.new_value).toFixed(2))}</b>
                 </div>)}
               </div>:<p className="helper-text">No saved 1RM changes recorded yet.</p>}
           </details>

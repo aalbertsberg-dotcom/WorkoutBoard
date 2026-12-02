@@ -1099,3 +1099,28 @@ test('Workout summary opened from Today returns directly to Today, including aft
  await page.getByRole('button',{name:'← Today',exact:true}).click()
  await expect(page.getByRole('button',{name:/View latest workout summary/})).toBeVisible()
 })
+
+
+test('Shared screen layout keeps primary navigation and page content within the viewport',async({page})=>{
+ await signedIn(page)
+ const mobile=page.viewportSize().width<700
+ const nav=mobile?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
+ for(const [name,title] of [['Today','Today'],['Together','Together'],['Plan','Plan'],['Board','Whiteboard'],['Me','Me']]){
+   await nav.getByRole('button',{name,exact:true}).click()
+   await expect(page.locator('.app-header h1')).toHaveText(title)
+   const sizes=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,body:document.documentElement.scrollWidth,header:document.querySelector('.app-header').getBoundingClientRect().right}))
+   expect(sizes.body).toBeLessThanOrEqual(sizes.viewport+2)
+   expect(sizes.header).toBeLessThanOrEqual(sizes.viewport+2)
+ }
+ await page.getByRole('button',{name:/Progress & Analytics/}).click()
+ await expect(page.locator('.app-header h1')).toHaveText('Progress')
+ await page.locator('.progress-section-tabs').getByRole('button',{name:'Strength'}).click()
+ if(mobile){
+   await page.evaluate(()=>{document.documentElement.classList.add('workset-native-android');document.documentElement.style.setProperty('--workset-native-nav-inset','24px')})
+   const clearance=await page.evaluate(()=>{
+     const app=document.querySelector('.app'),nav=document.querySelector('.app-level-mobile-nav')
+     return {padding:parseFloat(getComputedStyle(app).paddingBottom),nav:nav.getBoundingClientRect().height,bottom:parseFloat(getComputedStyle(nav).bottom)}
+   })
+   expect(clearance.padding).toBeGreaterThanOrEqual(clearance.nav+clearance.bottom+12)
+ }
+})
