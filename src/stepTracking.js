@@ -64,3 +64,13 @@ export function gpsMarkerCount(pointCount,provisional=false) {
   if(pointCount<=0)return 0
   return provisional||pointCount===1?1:2
 }
+
+// Native snapshots are absolute workout totals, never additive callback deltas.
+// Keep manual overrides and refuse malformed counts or another session's data.
+export function mergeNativeStepSnapshot(outdoor={},key,snapshot){
+  if(!key||snapshot?.key!==key||!Number.isSafeInteger(snapshot.steps)||snapshot.steps<0)return outdoor
+  const old=outdoor.step_tracking||{}
+  const count=Math.max(Number(old.sensor_steps)||0,snapshot.steps)
+  if(old.sensor_steps===count&&old.source==='android-step-counter')return outdoor
+  return {...outdoor,step_tracking:{...old,sensor_steps:count,source:'android-step-counter'}}
+}

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createMotionStepCounter,effectiveSteps,readMotionMagnitude,initialMotionAccess,gpsMarkerCount} from '../src/stepTracking.js'
+import {createMotionStepCounter,effectiveSteps,readMotionMagnitude,initialMotionAccess,gpsMarkerCount,mergeNativeStepSnapshot} from '../src/stepTracking.js'
 
 const gravityPulse=m=>({accelerationIncludingGravity:{x:0,y:0,z:m}})
 test('motion steps are not inferred without sensor samples',()=>{
@@ -46,4 +46,16 @@ test('provisional GPS preview has one marker until there is a reliable route',()
   assert.equal(gpsMarkerCount(20,true),1)
   assert.equal(gpsMarkerCount(1,false),1)
   assert.equal(gpsMarkerCount(2,false),2)
+})
+
+test('native step snapshots never add duplicates or cross workout segments',()=>{
+ const original={distance_m:210,step_tracking:{sensor_steps:50,manual_steps:'60'}}
+ const next=mergeNativeStepSnapshot(original,'A',{key:'A',steps:80})
+ assert.equal(next.step_tracking.sensor_steps,80)
+ assert.equal(effectiveSteps(next),60)
+ assert.equal(next.distance_m,210)
+ assert.equal(mergeNativeStepSnapshot(next,'A',{key:'A',steps:80}),next)
+ assert.equal(mergeNativeStepSnapshot(next,'A',{key:'A',steps:79}),next)
+ assert.equal(mergeNativeStepSnapshot(next,'A',{key:'B',steps:999}),next)
+ assert.equal(mergeNativeStepSnapshot(next,'A',{key:'A',steps:-1}),next)
 })

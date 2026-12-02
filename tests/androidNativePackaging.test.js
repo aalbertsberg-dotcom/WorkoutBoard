@@ -13,6 +13,7 @@ function tempAndroid(){
  const gradle=path.join(root,'android/app/build.gradle');
  const plugin=path.join(root,'native/android/WorksetUpdaterPlugin.java');
  const sessionPlugin=path.join(root,'native/android/WorksetSecureSessionPlugin.java');
+ const stepsPlugin=path.join(root,'native/android/WorksetStepsPlugin.java');
  fs.mkdirSync(path.dirname(manifest),{recursive:true});
  fs.mkdirSync(path.dirname(plugin),{recursive:true});
  fs.writeFileSync(manifest,
@@ -22,6 +23,7 @@ function tempAndroid(){
  fs.writeFileSync(path.join(root,'package.json'),'{"version":"2.12.0"}');
  fs.copyFileSync(path.join(projectRoot,'native/android/WorksetUpdaterPlugin.java'),plugin);
  fs.copyFileSync(path.join(projectRoot,'native/android/WorksetSecureSessionPlugin.java'),sessionPlugin);
+ fs.copyFileSync(path.join(projectRoot,'native/android/WorksetStepsPlugin.java'),stepsPlugin);
  fs.mkdirSync(path.join(root,'public'),{recursive:true});
  fs.copyFileSync(path.join(projectRoot,'public/icon.svg'),path.join(root,'public/icon.svg'));
  return {root,manifest,gradle};
@@ -37,6 +39,9 @@ test('Native preparation registers APK update plugin and supplies Android system
    assert.match(main,/registerPlugin\(WorksetUpdaterPlugin.class\)/);
    assert.match(main,/registerPlugin\(WorksetSecureSessionPlugin.class\)/);
    assert.ok(fs.existsSync(path.join(fixture.root,'android/app/src/main/java/com/workset/mobile/WorksetSecureSessionPlugin.java')));
+   assert.match(main,/registerPlugin\(WorksetStepsPlugin.class\)/);
+   assert.match(manifest,/ACTIVITY_RECOGNITION/);
+   assert.ok(fs.existsSync(path.join(fixture.root,'android/app/src/main/java/com/workset/mobile/WorksetStepsPlugin.java')));
    assert.match(main,/setNavigationBarColor/);
    assert.match(manifest,/REQUEST_INSTALL_PACKAGES/);
    assert.match(manifest,/androidx\.core\.content\.FileProvider/);

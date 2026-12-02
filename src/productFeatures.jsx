@@ -10,7 +10,8 @@ import { OutdoorTracker, emptyOutdoorTrack, outdoorActivityKind, outdoorMetrics 
 import {describeOutdoorGps} from './gpsStatus.js'
 import GpsStatusBadge from './GpsStatusBadge.jsx'
 import BeatTimer from './BeatTimer.jsx'
-import { effectiveSteps } from './stepTracking'
+import { effectiveSteps,mergeNativeStepSnapshot } from './stepTracking'
+import {useAndroidWorkoutSteps,readNativeSteps} from './androidWorkoutSteps.js'
 import {partnerSetTarget,missingWorkoutOneRms} from './programSetTargets.js'
 import {explainProgramSetWeight,adjustedManualSetWeight} from './programWeightNotes.js'
 import {ORIGINAL_CHALLENGE_KEY,ORIGINAL_CHALLENGE_NAME,ORIGINAL_CHALLENGE_ID,ORIGINAL_CHALLENGE_LIFTS,isOriginalChallengeMaxTest,isOriginalChallengeTestSet,originalChallengeCompletedTest,originalChallengeWeek6Estimates,originalChallengeProgramMaxes} from './originalChallengeCycle.js'
@@ -559,6 +560,22 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     setWorkout(v=>({...v,conditioningEnabled:true,metcon:{...(v.metcon||{}),[key]:value}}))
   }
   const quickOutdoorKind=quickCardio ? outdoorActivityKind(workout.quick_cardio_kind||workout.metcon?.activity||planned?.title) : ''
+  const nativeStepKey=planned?.user_id&&planned?.id&&workout.quick_timer_started_at
+    ?[planned.user_id,planned.id,workout.quick_timer_started_at].join(':'):null
+  const nativeSteps=useAndroidWorkoutSteps({
+    key:nativeStepKey,enabled:quickOutdoorKind==='walk'||quickOutdoorKind==='run',
+    initialSteps:workout.outdoor?.step_tracking?.sensor_steps,
+    onSnapshot:(key,snapshot)=>{
+      setWorkout(v=>{
+        const currentKey=v.quick_timer_started_at?[planned.user_id,planned.id,v.quick_timer_started_at].join(':'):null
+        if(key!==currentKey)return v
+        const previous=v.outdoor||emptyOutdoorTrack(quickOutdoorKind)
+        const outdoor=mergeNativeStepSnapshot(previous,key,snapshot)
+        return outdoor===previous?v:{...v,outdoor}
+      })
+      setSaveState('Unsaved')
+    }
+  })
   const quickOutdoorGps=quickOutdoorKind
     ?describeOutdoorGps({
       outdoor:workout.outdoor||emptyOutdoorTrack(quickOutdoorKind),
@@ -568,7 +585,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
   const canFinishCardio=canFinishQuickCardio(quickElapsedSeconds,workout.metcon?.duration)
   const setQuickOutdoor=value=>{
     setSaveState('Unsaved')
-    setWorkout(v=>({...v,outdoor:value}))
+    setWorkout(v=>({...v,outdoor:nativeSteps&&v.outdoor?.step_tracking?.source==='android-step-counter'?{...value,step_tracking:{...value.step_tracking,sensor_steps:Math.max(Number(value.step_tracking?.sensor_steps)||0,Number(v.outdoor.step_tracking.sensor_steps)||0),source:'android-step-counter'}}:value}))
   }
   const startQuickTimer=()=>{
     if(workout.quick_timer_started_at)return
@@ -577,9 +594,15 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     setQuickFields(patch)
     setQuickClock(Date.now())
   }
-  const pauseQuickTimer=()=>{
-    if(!workout.quick_timer_started_at)return
-    setQuickFields({quick_timer_started_at:null,quick_timer_elapsed_seconds:quickCardioElapsedSeconds(workout,Date.now())})
+  const pauseQuickTimer=async()=>{
+    if(!workout.quick_timer_started_at||finishing)return
+    const elapsed=quickCardioElapsedSeconds(workout,Date.now())
+    const key=nativeStepKey
+    const started=workout.quick_timer_started_at
+    const snapshot=nativeSteps?await readNativeSteps(key,workout.outdoor||emptyOutdoorTrack(quickOutdoorKind)):null
+    setSaveState('Unsaved')
+    setWorkout(v=>v.quick_timer_started_at!==started?v:{...v,quick_timer_started_at:null,quick_timer_elapsed_seconds:elapsed,
+      ...(snapshot?{outdoor:mergeNativeStepSnapshot(v.outdoor||emptyOutdoorTrack(quickOutdoorKind),key,{key,steps:Number(snapshot.step_tracking?.sensor_steps)||0})}:{})})
   }
   const resetQuickTimer=()=>setQuickFields({
     quick_timer_started_at:null,
@@ -813,10 +836,11 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       }
     }
     setFinishing(true)
+    const finishedOutdoor=nativeSteps?await readNativeSteps(nativeStepKey,workout.outdoor||emptyOutdoorTrack(quickOutdoorKind)):workout.outdoor
     await inFlightSaveRef.current.catch(()=>{})
     const now=new Date(finishedAtMs).toISOString()
     const quickDurationText=quickCardio&&completedTimerSeconds>0 ? formatQuickTime(completedTimerSeconds) : ''
-    const reliableOutdoor=quickOutdoorKind ? withoutUnreliableRoute(workout.outdoor||emptyOutdoorTrack(quickOutdoorKind)) : null
+    const reliableOutdoor=quickOutdoorKind ? withoutUnreliableRoute(finishedOutdoor||emptyOutdoorTrack(quickOutdoorKind)) : null
     const distanceDisplay=quickOutdoorKind?outdoorDistancePresentation(reliableOutdoor):null
     const quickStepCount=quickOutdoorKind==='walk'||quickOutdoorKind==='run'?effectiveSteps(reliableOutdoor):0
     const gpsDistanceText=distanceDisplay?.meters>0
@@ -1121,6 +1145,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         onChange={setQuickOutdoor}
         running={Boolean(workout.quick_timer_started_at)}
         elapsedSeconds={quickElapsedSeconds}
+        nativeSteps={nativeSteps}
       />}
 
       {quickOutdoorKind&&<BeatTimer compact/>}
