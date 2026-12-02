@@ -26,7 +26,7 @@ function Fixture(){
     view="mine" progress={progress} lifts={['Squat','Bench','Deadlift','Press']}
     formatWeight={x=>Math.round(Number(x)||0).toLocaleString()}
     programs={{}} dbNameToProgram={{}}
-    initialSection="History"
+    initialSection="History" oneRepMaxes={{Bench:200,Deadlift:295,Press:112}} onTrackStrength={()=>{}}
     onOpenHistory={()=>{setWorkoutId(null);setActive('history')}}
     onOpenWorkout={id=>{setLinks(x=>[...x,id]);setWorkoutId(id);setActive('history')}}
     onSectionChange={()=>{}}/>

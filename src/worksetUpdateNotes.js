@@ -1,5 +1,10 @@
 // Human-readable highlights maintained with user-facing changes.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2026-12-02-layout',date:'2026-12-02',version:'2.13.4',title:'Cleaner spacing and consistent controls',items:[
+    ['Improvement','Saved 1RM history lists actual changes only; starting snapshots are retained privately in the underlying history.'],
+    ['Fix','Strength trend charts fit the screen, and the saved-max controls have consistent spacing and a larger history disclosure.'],
+    ['Improvement','Shared page spacing, button sizing, compact mobile header and bottom navigation clearance apply across web and native layouts.']
+  ]},
   {id:'2026-12-02-native-steps',date:'2026-12-02',version:'2.13.3',title:'Android step counting and GPS continuity',items:[
     ['Improvement','Installed Android uses the phone’s hardware step counter during walks and runs when Physical activity permission is granted. It starts automatically on subsequent activities.'],
     ['Improvement','GPS requests stationary location updates on Android and preserves route breaks rather than inventing missing distance.'],
