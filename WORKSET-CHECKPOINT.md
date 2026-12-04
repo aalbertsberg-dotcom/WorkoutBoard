@@ -182,3 +182,6 @@ Have a user check the public download link in a logged-out browser, install the 
 
 ## Together coaching separation — 2026-12-04
 - User confirmed My Team should not be on Together. Moved existing managed athlete controls into Admin, preserved explicit coaching session launch and all stored records. Added clear friend-to-program-groups shortcut, renamed tabs, styled coaching form and resolved archive program names in recent sessions. No database migration or calculation changes. Combined with unpublished 2.13.5 weight-basis changes after PR #86 CI passed and merged. Added admin navigation regression. Physical APK verification still needed.
+
+## My Team progress candidate — 2026-12-04
+- PR #87 merged after build/browser PASS. User wants My Team for friends on the same program, not admin coaching. Candidate separates Friends & Live, My Team and Community, retains managed athletes in Admin, shows existing shared completion summaries and opt-in current status with week/day/workout/counts. New narrow member-only RLS table with own-row insert/update/delete; no existing row changes, no automatic consent. Publisher updates only existing opt-in rows and verifies track ownership. Status explicitly last reported, not live location or private maxes. Migration and tests must pass before production deployment; actual two-account Samsung acceptance outstanding.

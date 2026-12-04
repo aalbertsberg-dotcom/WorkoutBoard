@@ -1145,8 +1145,8 @@ test('Admin coaching management lives in Admin, not Together',async({page})=>{
  const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
  await nav.getByRole('button',{name:'Together',exact:true}).click()
  await expect(page.locator('.my-team-card')).toHaveCount(0)
- await expect(page.getByRole('button',{name:'Follow friends in program groups ›'})).toBeVisible()
- await page.getByRole('button',{name:'Follow friends in program groups ›'}).click()
+ await expect(page.getByRole('button',{name:'My Team · Follow program progress ›'})).toBeVisible()
+ await page.getByRole('button',{name:'My Team · Follow program progress ›'}).click()
  await expect(page.getByRole('heading',{name:'Program groups',exact:true})).toBeVisible()
  await nav.getByRole('button',{name:'Me',exact:true}).click()
  await page.getByRole('button',{name:/Administration/}).click()
@@ -1157,4 +1157,26 @@ test('Admin coaching management lives in Admin, not Together',async({page})=>{
  await card.getByRole('button',{name:'Cancel',exact:true}).click()
  await nav.getByRole('button',{name:'Together',exact:true}).click()
  await expect(page.locator('.my-team-card')).toHaveCount(0)
+})
+
+
+test('My Team shows member-specific next workout and private fallback',async({page})=>{
+ await signedIn(page)
+ const team='00000000-0000-4000-8000-000000000061',friend='00000000-0000-4000-8000-000000000062',other='00000000-0000-4000-8000-000000000063'
+ const now=new Date().toISOString()
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}
+ const respond=(route,rows)=>route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(rows)})
+ await page.route('https://example.supabase.co/rest/v1/program_groups?*',route=>respond(route,[{id:team,owner_user_id:userId,name:'Training crew',program_name:'12 Week Hybrid',join_code:'ABCDEF123456'}]))
+ await page.route('https://example.supabase.co/rest/v1/program_group_members?*',route=>respond(route,[{user_id:userId,display_name:'Me',share_workouts:true},{user_id:friend,display_name:'Teammate',share_workouts:true},{user_id:other,display_name:'Private member',share_workouts:false}]))
+ await page.route('https://example.supabase.co/rest/v1/program_group_member_status?*',route=>respond(route,[{user_id:friend,group_id:team,activity:'next',week:4,day_number:2,workout_title:'Bench Day',completed_count:13,total_count:48,updated_at:now}]))
+ const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
+ await nav.getByRole('button',{name:'Together',exact:true}).click()
+ await page.getByRole('button',{name:'My Team',exact:true}).click()
+ const roster=page.getByRole('region',{name:'Team member progress'})
+ const mate=roster.locator('.team-progress-member').filter({hasText:'Teammate'})
+ await expect(mate).toContainText('Week 4 · Day 2')
+ await expect(mate).toContainText('Bench Day')
+ await expect(mate).toContainText('13 of 48 workouts complete')
+ await expect(roster.locator('.team-progress-member').filter({hasText:'Private member'})).toContainText('Current program status not shared')
+ await expect(roster.getByRole('button',{name:'Share status'})).toBeVisible()
 })

@@ -1,5 +1,6 @@
 // Human-readable highlights maintained with user-facing changes.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2026-12-04-my-team',date:'2026-12-04',version:'2.13.5',title:'My Team program progress',items:[['Improvement','Together now has My Team for private program groups, separate from live workouts and Community.'],['Improvement','See teammates’ last completed workout and opt-in current week, day, next workout and overall progress. No private strength maxes or workout notes are shared by this status feature.']]},
   {id:'2026-12-04-coaching-admin',date:'2026-12-04',version:'2.13.5',title:'Together is for friends',items:[['Improvement','Moved optional coaching and managed athletes to Administration. Together emphasizes friends, program groups and live sessions.'],['Fix','Friend card heading and coaching name input spacing; recent archive sessions display the program name rather than its internal identifier.']]},
   {id:'2026-12-04-weight-basis',date:'2026-12-04',version:'2.13.5',title:'Know how your program calculates weights',items:[
     ['Improvement','Plan cards and previews show training max, full saved 1RM, mixed, manual or unconfirmed calculation basis.'],

@@ -2,10 +2,11 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import {confirmWorkset} from './worksetDialogs'
+import {blankTeamStatus,teamStatusSnapshot,latestSharedTeamWorkout} from './teamProgress.js'
 
 // Program groups are private. Joining explicitly opts in to sharing completed
 // summaries with that group; members can switch it off and delete old summaries.
-export default function ProgramGroups({session,profile,friends=[],programOptions=[]}){
+export default function ProgramGroups({session,profile,friends=[],programOptions=[],tracks=[],planned=null}){
   const userId=session?.user?.id
   const activeUserRef=useRef(userId)
   const activeGroupRef=useRef('')
@@ -14,9 +15,16 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
   activeUserRef.current=userId
   const [groups,setGroups]=useState([])
   const [selectedId,setSelectedId]=useState('')
-  const [members,setMembers]=useState([])
-  const [posts,setPosts]=useState([])
-  const [results,setResults]=useState([])
+  const [memberRowsState,setMembers]=useState([])
+  const [postRowsState,setPosts]=useState([])
+  const [resultRowsState,setResults]=useState([])
+  const [statusRowsState,setStatuses]=useState([])
+  const [loadedGroup,setLoadedGroup]=useState('')
+  const [statusAvailable,setStatusAvailable]=useState(false)
+  const members=loadedGroup===selectedId?memberRowsState:[]
+  const posts=loadedGroup===selectedId?postRowsState:[]
+  const results=loadedGroup===selectedId?resultRowsState:[]
+  const statuses=loadedGroup===selectedId?statusRowsState:[]
   const [name,setName]=useState('')
   const [program,setProgram]=useState('')
   const [code,setCode]=useState('')
@@ -51,11 +59,12 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
     if(!selectedId||!userId)return
     const version=++recapRequestVersion.current
     const isCurrent=()=>activeUserRef.current===userId&&activeGroupRef.current===selectedId&&version===recapRequestVersion.current
-    const [{data:memberRows,error:memberError},{data:postRows,error:postError}]=await Promise.all([
+    const [{data:memberRows,error:memberError},{data:postRows,error:postError},statusResult]=await Promise.all([
       supabase.from('program_group_members').select('user_id,display_name,share_workouts,joined_at')
         .eq('group_id',selectedId).order('joined_at',{ascending:true}),
       supabase.from('program_group_posts').select('id,group_id,week,workout_key,title,first_completed_at,updated_at')
-        .eq('group_id',selectedId).order('updated_at',{ascending:false}).limit(80)
+        .eq('group_id',selectedId).order('updated_at',{ascending:false}).limit(80),
+      supabase.from('program_group_member_status').select('*').eq('group_id',selectedId)
     ])
     if(!isCurrent())return
     if(memberError||postError){setError('Could not load group activity: '+(memberError||postError).message);return}
@@ -73,6 +82,9 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
     setMembers(memberRows||[])
     setPosts(nextPosts)
     setResults(resultRows)
+    setStatuses(statusResult.error?[]:statusResult.data||[])
+    setStatusAvailable(!statusResult.error)
+    setLoadedGroup(selectedId)
     setError('')
   },[selectedId,userId])
 
@@ -90,6 +102,7 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
   useEffect(()=>{
     ++recapRequestVersion.current
     if(!userId||!selectedId){setMembers([]);setPosts([]);setResults([]);return}
+    setLoadedGroup('');setStatuses([]);setStatusAvailable(false)
     setMembers([]);setPosts([]);setResults([])
     setLoading(true)
     loadRecaps().finally(()=>{if(activeUserRef.current===userId&&activeGroupRef.current===selectedId)setLoading(false)})
@@ -154,6 +167,22 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
     }),me.share_workouts?'Sharing stopped. Your previously shared group results were removed.':'Sharing enabled for future completed workouts.',selected.id)
     await loadRecaps()
   }
+  const toggleStatusSharing=async()=>{
+    if(!selected||!me||busy||!statusAvailable||loadedGroup!==selectedId)return
+    const groupId=selected.id
+    const existing=statuses.some(row=>row.user_id===userId)
+    setBusy(true);setError('');setMessage('')
+    try{
+      const response=existing?await supabase.from('program_group_member_status').delete().eq('group_id',groupId).eq('user_id',userId):
+        await supabase.from('program_group_member_status').insert({group_id:groupId,user_id:userId,...(teamStatusSnapshot(userId,selected.program_name,tracks,planned)||blankTeamStatus())})
+      if(activeUserRef.current!==userId||activeGroupRef.current!==groupId)return
+      if(response.error){setError(response.error.message);return}
+      setMessage(existing?'Your current program status is now private.':'Current program status sharing enabled for this team.')
+      window.dispatchEvent(new Event('workset:team-sharing-updated'))
+      await loadRecaps()
+    }catch(e){setError(e?.message||'Could not update team sharing.')}
+    finally{setBusy(false)}
+  }
   const leave=async()=>{
     if(!selected||!await confirmWorkset('Leave this group and remove your shared results?',{title:'Leave program group?',confirmLabel:'Leave group',cancelLabel:'Stay'}))return
     await execute(()=>supabase.rpc('leave_program_group',{target_group:selected.id}),
@@ -166,7 +195,7 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
   }
   const shareCode=async()=>{
     if(!selected)return
-    const invitation='Join '+selected.name+' ('+selected.program_name+') in WorkSet Together → Community. Group code: '+selected.join_code
+    const invitation='Join '+selected.name+' ('+selected.program_name+') in WorkSet Together → My Team. Group code: '+selected.join_code
     try{
       if(navigator.share)await navigator.share({title:selected.name,text:invitation})
       else if(navigator.clipboard){await navigator.clipboard.writeText(invitation);setMessage('Invitation copied.')}
@@ -180,8 +209,8 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
     <div className="section-heading">
       <div><span className="card-label">TRAIN THE SAME PROGRAM</span><h3>Program groups</h3></div>
     </div>
-    <p className="helper-text">Join a private 12-week challenge or create your own. Everyone can train on their own schedule. A workout recap appears after the first finisher and updates as others finish.</p>
-    <p className="helper-text">Group sharing is visible only to group members. Your separate Together → Community sharing setting still controls posts to the wider WorkSet Community.</p>
+    <p className="helper-text">Train the same program on your own schedule. See your teammates’ last shared workout and, when they opt in, their current week, day and next or started workout.</p>
+    <p className="helper-text">Group sharing is visible only to group members. Current program status and completed workout summaries are separate private sharing choices. Community posts remain separate.</p>
     <div className="program-group-actions">
       <button type="button" className="secondary-action" onClick={()=>{setForm(form==='create'?'':'create');setError('')}}>+ Create group</button>
       <button type="button" className="secondary-action" onClick={()=>{setForm(form==='join'?'':'join');setError('')}}>Join by code</button>
@@ -204,7 +233,7 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
     {error&&<p className="status-message" role="alert">{error}</p>}
     {message&&<p className="status-message" role="status">{message}</p>}
     {groups.length>0&&<>
-      <label className="program-group-picker">My groups
+      <label className="program-group-picker">My teams
         <select value={selectedId} onChange={e=>setSelectedId(e.target.value)}>
           {groups.map(group=><option key={group.id} value={group.id}>{group.name} · {group.program_name}</option>)}
         </select>
@@ -220,10 +249,30 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
           </select>
           <button type="button" disabled={busy||!friendToInvite} onClick={inviteFriend}>Send invite</button>
         </div>}
-        <div className="program-group-members">
-          <strong>Members ({members.length})</strong>
-          <div>{members.map(member=><span key={member.user_id}>{member.display_name}{member.user_id===userId?' (You)':''}{!member.share_workouts?' · Private':''}</span>)}</div>
-        </div>
+        <section className="team-member-progress" aria-label="Team member progress">
+          <div className="program-group-feed-head"><strong>Team progress ({members.length})</strong><button type="button" className="mini-action" disabled={loading} onClick={loadRecaps}>Refresh</button></div>
+          {members.map(member=>{
+            const status=statuses.find(row=>row.user_id===member.user_id)
+            const last=member.share_workouts?latestSharedTeamWorkout(member,posts,results):null
+            return <article key={member.user_id} className="team-progress-member">
+              <strong>{member.display_name}{member.user_id===userId?' (You)':''}</strong>
+              {status?<div className="team-member-current">
+                <span>{status.activity==='started'?'Last reported: workout started':status.activity==='complete'?'Program complete':status.activity==='next'?'Next workout':'No active program reported'}</span>
+                {(status.week||status.day_number)&&<b>{[status.week&&'Week '+status.week,status.day_number&&'Day '+status.day_number].filter(Boolean).join(' · ')}</b>}
+                {status.workout_title&&<strong>{status.workout_title}</strong>}
+                {status.total_count>0&&<><small>{status.completed_count} of {status.total_count} workouts complete</small><progress value={status.completed_count} max={status.total_count}/></>}
+                <small>Updated {new Date(status.updated_at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</small>
+              </div>:<small>Current program status not shared.</small>}
+              {last&&<small>Last completed: Week {last.week} · {last.title} · {new Date(last.completed_at).toLocaleDateString([], {month:'short',day:'numeric'})}</small>}
+              {!last&&<small>{member.share_workouts?'No shared completed workout yet.':'Completed workouts private.'}</small>}
+            </article>
+          })}
+          <div className="program-group-privacy">
+            <span><strong>Share my current program status</strong><small>Week, day, workout title and progress only. Team members only.</small></span>
+            <button type="button" className="secondary-action" onClick={toggleStatusSharing} disabled={busy||!me||!statusAvailable||loadedGroup!==selectedId}>{statuses.some(row=>row.user_id===userId)?'Turn off status':'Share status'}</button>
+          </div>
+          {!statusAvailable&&!loading&&<small>Current status sharing is unavailable. Shared workout recaps still work.</small>}
+        </section>
         <div className="program-group-privacy">
           <span><strong>Share my completed workouts</strong><small>{me?.share_workouts?'On · Group members only':'Off · Previous group results removed'}</small></span>
           <button type="button" className="secondary-action" onClick={toggleSharing} disabled={busy||!me}>{me?.share_workouts?'Turn off':'Turn on'}</button>
