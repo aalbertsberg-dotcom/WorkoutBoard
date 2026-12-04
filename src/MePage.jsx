@@ -176,7 +176,7 @@ export default function MePage({
             <span className="card-label">SAVED STRENGTH</span>
             <h4>Your current 1RMs</h4>
           </div>
-          <p>Saved to two decimals. Training programs calculate working weights using these numbers.</p>
+          <p>Enter your full actual or estimated 1RM, not your training max. Programs using TM calculate 85% automatically; other programs use the full saved 1RM. See each program's weight calculation in Plan.</p>
           <MeOneRmEditor lifts={lifts} values={oneRepMaxes} onSave={onSaveOneRm}/>
         </section>
 

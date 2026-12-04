@@ -62,3 +62,53 @@ export function programWeightNotes(preview){
   }
   return null
 }
+
+// Summarize the actual executable set metadata, not the program's title or
+// marketing description. Archive builders are injected by the caller so the
+// same rules used when scheduling are used for classification.
+export function programCalculationBasis(program,buildArchive){
+  const result=(kind,label,description)=>({kind,label,description})
+  const unknown=()=>result('unknown','Not confirmed','The calculation basis is not confirmed for this program. Check the original prescription before selecting weights.')
+  const manual=()=>result('manual','Manual / fixed weights','WorkSet does not automatically calculate percentage-based loads for this program. Follow its prescribed weights, effort or other targets.')
+  if(!program)return unknown()
+  if(program.kind==='classic'){
+    if(program.weightBasis==='tm')return result('tm','Training max (85% of 1RM)','Percentage-based sets use 85% of your saved 1RM, plus any prescribed training-max adjustments.')
+    if(program.weightBasis==='e1rm')return result('e1rm','Full saved 1RM (100%)','Percentage-based sets use your full saved actual or estimated 1RM, not a reduced training max.')
+    return unknown()
+  }
+  // Shared snapshots are not directly runnable with the original formula
+  // engine until imported as a reviewed program.
+  if(program.kind==='shared'||!program.getWeek||!Number.isInteger(Number(program.weeksCount))||Number(program.weeksCount)<1)return unknown()
+  if(program.kind==='custom'&&!program.reviewed)return unknown()
+  const bases=new Set()
+  try{
+    for(let week=1;week<=Number(program.weeksCount);week++){
+      const days=program.getWeek(week)
+      if(!Array.isArray(days))return unknown()
+      for(let i=0;i<days.length;i++){
+        if(program.kind==='custom'){
+          for(const exercise of days[i].exercises||[]){
+            const a=exercise.imported
+            if(a?.pct!=null&&a.pct!==''){
+              if(!['tm','e1rm'].includes(a.basis))return unknown()
+              bases.add(a.basis)
+            }
+          }
+        }else if(program.kind==='archive'&&buildArchive){
+          const workout=buildArchive(program,week,i,'2000-01-01',{}).workout
+          for(const exercise of workout.exercises||[]){
+            for(const set of exercise.setProgress||[]){
+              if(set.pct==null)continue
+              if(!['tm','e1rm'].includes(set.weight_basis))return unknown()
+              bases.add(set.weight_basis)
+            }
+          }
+        }else return unknown()
+      }
+    }
+  }catch{return unknown()}
+  if(bases.size===2)return result('mixed','Mixed TM + full 1RM','Some percentage-based sets use 85% training max and others use your full saved 1RM. Follow the basis shown for each set.')
+  if(bases.has('tm'))return result('tm','Training max (85% of 1RM)','Percentage-based sets use 85% of your saved 1RM, plus any prescribed training-max adjustments.')
+  if(bases.has('e1rm'))return result('e1rm','Full saved 1RM (100%)','Percentage-based sets use your full saved actual or estimated 1RM, not a reduced training max.')
+  return manual()
+}

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {explainProgramSetWeight,adjustedManualSetWeight,programWeightNotes} from '../src/programWeightNotes.js'
+import {explainProgramSetWeight,adjustedManualSetWeight,programWeightNotes,programCalculationBasis} from '../src/programWeightNotes.js'
 import {partnerSetTarget} from '../src/programSetTargets.js'
 
 const tm={weight_lift:'Squat',weight_basis:'tm',pct:35,tm_offset:10}
@@ -77,4 +77,20 @@ test('Today notes, optional set-only controls and reset are wired without changi
   assert.match(runner,/weight_edited:false/)
   assert.match(platform,/programWeightNotes\(preview\)/)
   assert.match(platform,/weightBasis:p.basis/)
+})
+
+test('calculation labels use actual basis rather than a program name',()=>{
+ assert.equal(programCalculationBasis({kind:'classic',weightBasis:'tm'}).kind,'tm')
+ assert.equal(programCalculationBasis({kind:'classic',weightBasis:'e1rm'}).kind,'e1rm')
+ assert.equal(programCalculationBasis({kind:'classic',name:'5/3/1'}).kind,'unknown')
+ assert.equal(programCalculationBasis({kind:'shared',reviewed:true}).kind,'unknown')
+ const imported={kind:'custom',reviewed:true,weeksCount:2,getWeek:w=>[{exercises:[{imported:{pct:70,basis:w===1?'tm':'e1rm'}}]}]}
+ assert.equal(programCalculationBasis(imported).kind,'mixed')
+ assert.equal(programCalculationBasis({...imported,reviewed:false}).kind,'unknown')
+ assert.equal(programCalculationBasis({...imported,getWeek:()=>[{exercises:[{imported:{weight:100,pct:null}}]}]}).kind,'manual')
+ const archive={kind:'archive',weeksCount:2,getWeek:()=>[{exercises:[]}]}
+ const builder=(p,w)=>({workout:{exercises:[{setProgress:[{pct:75,weight_basis:w===1?'tm':'e1rm'}]}]}})
+ assert.equal(programCalculationBasis(archive,builder).kind,'mixed')
+ assert.equal(programCalculationBasis(archive,()=>({workout:{exercises:[]}})).kind,'manual')
+ assert.equal(programCalculationBasis(archive,()=>{throw Error('bad')}).kind,'unknown')
 })
