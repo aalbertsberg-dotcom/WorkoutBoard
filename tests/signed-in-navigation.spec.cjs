@@ -1138,3 +1138,23 @@ test('Plan shows full 1RM versus training max on program cards and preview',asyn
  await reset.getByRole('button',{name:'Preview',exact:true}).click()
  await expect(page.getByRole('region',{name:'Weight calculation basis'})).toContainText('Training max (85% of 1RM)')
 })
+
+
+test('Admin coaching management lives in Admin, not Together',async({page})=>{
+ await signedIn(page,{withAdmin:true})
+ const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
+ await nav.getByRole('button',{name:'Together',exact:true}).click()
+ await expect(page.locator('.my-team-card')).toHaveCount(0)
+ await expect(page.getByRole('button',{name:'Follow friends in program groups ›'})).toBeVisible()
+ await page.getByRole('button',{name:'Follow friends in program groups ›'}).click()
+ await expect(page.getByRole('heading',{name:'Program groups',exact:true})).toBeVisible()
+ await nav.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Administration/}).click()
+ const card=page.locator('.admin-coaching-card')
+ await expect(card).toBeVisible()
+ await card.getByRole('button',{name:'+ Add person',exact:true}).click()
+ await expect(card.getByPlaceholder('Team member name')).toBeVisible()
+ await card.getByRole('button',{name:'Cancel',exact:true}).click()
+ await nav.getByRole('button',{name:'Together',exact:true}).click()
+ await expect(page.locator('.my-team-card')).toHaveCount(0)
+})

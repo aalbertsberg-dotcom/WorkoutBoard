@@ -179,3 +179,6 @@ Have a user check the public download link in a logged-out browser, install the 
 
 ## Program calculation visibility candidate — 2026-12-04
 - User requested clear program TM versus true 1RM indication. Candidate 2.13.5 adds read-only basis to Plan library/active/paused cards and previews, with Me guidance. Classic metadata, reviewed imported rows and existing archive workout generator are used for classifications; shared unconfirmed snapshots not labeled as verified. Mixed and manual/fixed cases supported. Existing 85% formula, cycle offsets, user values, and original challenge calculations unchanged. Unit/browser tests added; web-first verification and signed APK remain release gates. Prior stable 2.13.4 confirmed published.
+
+## Together coaching separation — 2026-12-04
+- User confirmed My Team should not be on Together. Moved existing managed athlete controls into Admin, preserved explicit coaching session launch and all stored records. Added clear friend-to-program-groups shortcut, renamed tabs, styled coaching form and resolved archive program names in recent sessions. No database migration or calculation changes. Combined with unpublished 2.13.5 weight-basis changes after PR #86 CI passed and merged. Added admin navigation regression. Physical APK verification still needed.
