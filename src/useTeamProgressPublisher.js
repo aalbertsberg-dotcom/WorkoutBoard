@@ -22,6 +22,7 @@ export function useTeamProgressPublisher({userId,ready,tracks,planned}){
         const groups=await supabase.from('program_groups').select('id,program_name').in('id',ids)
         if(!valid()||groups.error)return
         for(const row of own.data){
+          if(row.user_id!==userId)continue
           if(!valid())return
           const group=(groups.data||[]).find(g=>g.id===row.group_id)
           if(!group)continue

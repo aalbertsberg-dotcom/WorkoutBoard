@@ -43,3 +43,16 @@ test('community includes both joinable groups and live participant recaps',()=>{
   assert.match(live,/from\('session_participants'\)/)
   assert.match(live,/from\('session_results'\)/)
 })
+
+
+test('current team status is explicit opt-in and only group members can read it',()=>{
+ const sql=read('supabase/migrations/20261204_program_group_member_status.sql')
+ const publisher=read('src/useTeamProgressPublisher.js')
+ assert.match(sql,/alter table public\.program_group_member_status enable row level security/)
+ assert.match(sql,/using \(public\.is_program_group_member\(group_id\)\)/)
+ assert.match(sql,/with check \(\(select auth\.uid\(\)\)=user_id and public\.is_program_group_member\(group_id\)\)/)
+ assert.match(sql,/foreign key\(group_id,user_id\) references public\.program_group_members\(group_id,user_id\) on delete cascade/)
+ assert.match(publisher,/\.update\(/)
+ assert.doesNotMatch(publisher,/\.upsert\(|\.insert\(/)
+ assert.match(groups,/Share my current program status/)
+})

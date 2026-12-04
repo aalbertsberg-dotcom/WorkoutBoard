@@ -4363,7 +4363,7 @@ function App() {
               <button className={togetherView==='feed'?'active':''} onClick={()=>setTogetherView('feed')}>Community</button>
             </div>
             {togetherView==='community' ? (
-              <ProgramGroups key={session.user.id} session={session} profile={profile} friends={friends} programOptions={togetherProgramOptions} tracks={trackedProgramsInfo} planned={plannedToday}/>
+              <ProgramGroups session={session} key={session.user.id} profile={profile} friends={friends} programOptions={togetherProgramOptions} tracks={trackedProgramsInfo} planned={plannedToday}/>
             ) : togetherView==='feed' ? (
               <>
               <LiveSessionRecaps session={session}/>
