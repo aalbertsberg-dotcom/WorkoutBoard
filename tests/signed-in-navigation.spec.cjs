@@ -1124,3 +1124,17 @@ test('Shared screen layout keeps primary navigation and page content within the 
    expect(clearance.padding).toBeGreaterThanOrEqual(clearance.nav+clearance.bottom+12)
  }
 })
+
+test('Plan shows full 1RM versus training max on program cards and preview',async({page})=>{
+ await signedIn(page)
+ const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
+ await nav.getByRole('button',{name:'Plan',exact:true}).click()
+ const power=page.locator('article.archive-card').filter({has:page.getByRole('heading',{name:'8 Week Powerbuilding',exact:true})})
+ await expect(power.locator('.program-calculation-basis')).toContainText('Full saved 1RM (100%)')
+ await power.getByRole('button',{name:'Preview',exact:true}).click()
+ await expect(page.getByRole('region',{name:'Weight calculation basis'})).toContainText('Full saved 1RM (100%)')
+ const reset=page.locator('article.archive-card').filter({has:page.getByRole('heading',{name:'4 Week Reset',exact:true})})
+ await expect(reset.locator('.program-calculation-basis')).toContainText('Training max (85% of 1RM)')
+ await reset.getByRole('button',{name:'Preview',exact:true}).click()
+ await expect(page.getByRole('region',{name:'Weight calculation basis'})).toContainText('Training max (85% of 1RM)')
+})

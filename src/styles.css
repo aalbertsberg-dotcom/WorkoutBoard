@@ -9644,3 +9644,10 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   .app-header > div:first-child:has(.app-history-back) { grid-template-columns:minmax(0,1fr); }
   .app-header .app-history-back { grid-column:1; grid-row:3; }
 }
+
+/* Read-only weight basis, consistent across program cards and native/web previews. */
+.program-calculation-basis { display:block; color:#b7c9df; font-size:12px; line-height:1.4; overflow-wrap:anywhere; margin:4px 0 6px; }
+.program-weight-preview-note { display:grid; gap:7px; min-width:0; }
+.program-weight-preview-note p,.program-weight-preview-note small { margin:0; line-height:1.45; overflow-wrap:anywhere; }
+.program-weight-preview-note small { color:#a8b9cf; font-size:12px; }
+.program-weight-preview-note details summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:700; }

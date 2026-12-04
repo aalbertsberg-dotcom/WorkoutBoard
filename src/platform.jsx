@@ -7,7 +7,7 @@ import { allArchivePrograms, archiveProgramById, makePlannedFromArchive } from '
 import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalChallengeCycle.js'
 import ProgramUpload from './ProgramUpload.jsx'
 import {importedProgramFromLibrary,importedProgramKey,makePlannedFromImported,validateReviewedProgram,normalizeReviewedProgram,normalizeProgramAuthor} from './importedPrograms.js'
-import {programWeightNotes} from './programWeightNotes.js'
+import {programWeightNotes,programCalculationBasis} from './programWeightNotes.js'
 import ProgramCommunity from './ProgramCommunity.jsx'
 import { ProgressToolbox, WorkoutTemplates } from './trainingTools'
 import { AdvancedProgressCenter, PlannedWorkoutTools, ShareImportPanel, AdminDashboardSummary } from './advancedFeatures'
@@ -980,6 +980,8 @@ export function PlanPage({
     [classicCatalog,archiveCatalog,importedCatalog])
   const programByKey = useMemo(() => Object.fromEntries(allPrograms.map(p=>[p.key,p])),[allPrograms])
   const preview = sharedPreview || programByKey[previewKey] || allPrograms[0]
+  const calculationByKey=useMemo(()=>Object.fromEntries(allPrograms.map(p=>[p.key,programCalculationBasis(p,makePlannedFromArchive)])),[allPrograms])
+  const previewCalculation=sharedPreview?programCalculationBasis(sharedPreview):calculationByKey[preview?.key]||programCalculationBasis(preview,makePlannedFromArchive)
   const previewRunnable = Boolean(preview?.getWeek)
   const previewDays = previewRunnable ? preview.getWeek(previewWeek) : []
 
@@ -1569,6 +1571,7 @@ export function PlanPage({
         <button className={'favorite-button '+(favorites.includes(p.key)?'active':'')} onClick={()=>toggleFavorite(p.key)} title="Favorite">{favorites.includes(p.key)?'★':'☆'}</button>
       </div>
       <h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}
+            <small className="program-calculation-basis">Weight basis: {calculationByKey[p.key]?.label||"Not confirmed"}</small>
       <div className="program-meta"><span>{p.category}</span></div>
       <button className="wide-button" onClick={()=>openPreview(p.key)}>Preview</button>
     </article>
@@ -1614,6 +1617,7 @@ export function PlanPage({
           return <article className="archive-card tracked-program-card" key={track.id}>
             <div className="archive-card-head"><span className="program-length">Run {track.run_number}</span><span className="tracking-badge">CURRENT</span></div>
             <h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}
+            <small className="program-calculation-basis">Weight basis: {calculationByKey[p.key]?.label||"Not confirmed"}</small>
             <div className="program-progress-track"><div style={{width:(expected ? Math.min(100,done/expected*100) : 0)+'%'}} /></div>
             <small>{done} of {expected||'—'} workouts</small>
             <div className="program-card-actions tracked-program-actions"><button className="wide-button" onClick={()=>openPreview(p.key)}>Preview</button><button className="secondary-action" onClick={()=>pauseTracking(track)}>Pause</button><button className="secondary-action" onClick={()=>markComplete(track)}>Complete</button></div>
@@ -1631,6 +1635,7 @@ export function PlanPage({
           return <article className="archive-card paused-program-card" key={track.id}>
             <div className="archive-card-head"><span className="program-length">Run {track.run_number}</span><span className="paused-badge">PAUSED</span></div>
             <h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}
+            <small className="program-calculation-basis">Weight basis: {calculationByKey[p.key]?.label||"Not confirmed"}</small>
             <div className="program-progress-track"><div style={{width:(expected ? Math.min(100,done/expected*100) : 0)+'%'}} /></div>
             <small>{done} of {expected||'—'} workouts · progress saved</small>
             <div className="program-card-actions paused-program-actions"><button className="wide-button" onClick={()=>openPreview(p.key)}>Preview</button><button className="primary-action" disabled={tracked.length>=activeProgramLimit} onClick={()=>resumeTracking(track)}>{tracked.length>=activeProgramLimit?'3 active · pause one first':'Resume'}</button><button className="secondary-action stop-tracking-button" onClick={()=>cancelTracking(track)}>Stop tracking</button></div>
@@ -1701,11 +1706,13 @@ export function PlanPage({
           <div><span>Frequency</span><strong>{preview.frequencyLabel||preview.daysPerWeek+' days/week'}</strong></div>
         </div>
         <div className="source-pill">Source: {preview.source}</div>
-        {programWeightNotes(preview)&&<section className="program-weight-preview-note">
-          <strong>{programWeightNotes(preview).heading}</strong>
-          <p>{programWeightNotes(preview).summary}</p>
-          <details><summary>Calculation details</summary><p>{programWeightNotes(preview).detail}</p></details>
-        </section>}
+        <section className="program-weight-preview-note" aria-label="Weight calculation basis">
+          <span className="card-label">WEIGHT CALCULATION</span>
+          <strong>{previewCalculation.label}</strong>
+          <p>{previewCalculation.description}</p>
+          {programWeightNotes(preview)&&<details><summary>Program-specific calculation details</summary><p>{programWeightNotes(preview).detail}</p></details>}
+          <small>Enter your actual or estimated full 1RM in Me. Do not reduce it to a training max yourself. Manual/accessory sets may use other targets.</small>
+        </section>
         <div className="builder-two preview-controls">
           <label>Week<select value={previewWeek} onChange={e=>{setPreviewWeek(Number(e.target.value));setPreviewDay(0)}}>{Array.from({length:preview.weeksCount},(_,i)=>i+1).map(n=><option key={n} value={n}>Week {n}</option>)}</select></label>
           <label>Workout<select aria-label="Workout" value={previewDay} onChange={e=>setPreviewDay(Number(e.target.value))}>{previewDays.map((d,i)=><option key={i} value={i}>{d.title}</option>)}</select></label>
@@ -1771,12 +1778,14 @@ export function PlanPage({
 
       {cancelled.length>0&&<details className="completed-programs stopped-programs">
         <summary><span><b>Stopped programs</b><small>{cancelled.length} previous run{cancelled.length===1?'':'s'}</small></span></summary>
-        <div className="archive-grid">{cancelled.map(track=>{const p=programByKey[track.program_key];if(!p)return null;return <article className="archive-card completed-program-card" key={track.id}><h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}<p>Stopped · completed workouts remain in history</p><button className="wide-button" onClick={()=>startTracking(p)}>{tracked.length>=activeProgramLimit?'3 active · choose one to pause':'Track again from beginning'}</button></article>})}</div>
+        <div className="archive-grid">{cancelled.map(track=>{const p=programByKey[track.program_key];if(!p)return null;return <article className="archive-card completed-program-card" key={track.id}><h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}
+            <small className="program-calculation-basis">Weight basis: {calculationByKey[p.key]?.label||"Not confirmed"}</small><p>Stopped · completed workouts remain in history</p><button className="wide-button" onClick={()=>startTracking(p)}>{tracked.length>=activeProgramLimit?'3 active · choose one to pause':'Track again from beginning'}</button></article>})}</div>
       </details>}
 
       {completed.length>0&&<details className="completed-programs">
         <summary><span><b>Completed programs</b><small>{completed.length} run{completed.length===1?'':'s'}</small></span></summary>
-        <div className="archive-grid">{completed.map(track=>{const p=programByKey[track.program_key];if(!p)return null;return <article className="archive-card completed-program-card" key={track.id}><h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}<p>{track.completed_at?'Completed '+new Date(track.completed_at).toLocaleDateString():'Completed'}</p><button className="wide-button" onClick={()=>startTracking(p)}>{tracked.length>=activeProgramLimit?'3 active · choose one to pause':'Track again'}</button></article>})}</div>
+        <div className="archive-grid">{completed.map(track=>{const p=programByKey[track.program_key];if(!p)return null;return <article className="archive-card completed-program-card" key={track.id}><h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}
+            <small className="program-calculation-basis">Weight basis: {calculationByKey[p.key]?.label||"Not confirmed"}</small><p>{track.completed_at?'Completed '+new Date(track.completed_at).toLocaleDateString():'Completed'}</p><button className="wide-button" onClick={()=>startTracking(p)}>{tracked.length>=activeProgramLimit?'3 active · choose one to pause':'Track again'}</button></article>})}</div>
       </details>}
     </>:<>
       <section className="simple-card weekly-schedule-card">

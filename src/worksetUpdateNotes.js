@@ -1,5 +1,9 @@
 // Human-readable highlights maintained with user-facing changes.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2026-12-04-weight-basis',date:'2026-12-04',version:'2.13.5',title:'Know how your program calculates weights',items:[
+    ['Improvement','Plan cards and previews show training max, full saved 1RM, mixed, manual or unconfirmed calculation basis.'],
+    ['Improvement','Me clarifies that you enter your full actual or estimated 1RM, not an already reduced training max. No program weight formula changed.']
+  ]},
   {id:'2026-12-02-layout',date:'2026-12-02',version:'2.13.4',title:'Cleaner spacing and consistent controls',items:[
     ['Improvement','Saved 1RM history lists actual changes only; starting snapshots are retained privately in the underlying history.'],
     ['Fix','Strength trend charts fit the screen, and the saved-max controls have consistent spacing and a larger history disclosure.'],
