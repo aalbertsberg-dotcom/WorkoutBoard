@@ -1245,6 +1245,7 @@ function App() {
   const [managedAthletes,setManagedAthletes] = useState([])
   const [selectedManagedAthleteIds,setSelectedManagedAthleteIds] = useState([])
   const [managedAthleteEditorOpen,setManagedAthleteEditorOpen] = useState(false)
+  const [managedAthleteMessage,setManagedAthleteMessage] = useState('')
   const [managedAthleteDraft,setManagedAthleteDraft] = useState({id:null,display_name:'',Squat:'',Bench:'',Deadlift:'',Press:''})
   const [joinCode,setJoinCode] = useState('')
   const [togetherMessage,setTogetherMessage] = useState('')
@@ -2734,6 +2735,8 @@ function App() {
     if(!session?.user||!isAdmin){
       setManagedAthletes([])
       setSelectedManagedAthleteIds([])
+      setManagedAthleteEditorOpen(false)
+      setManagedAthleteMessage('')
       return
     }
     refreshManagedAthletes()
@@ -2741,6 +2744,7 @@ function App() {
 
   const openManagedAthleteEditor = athlete => {
     if(!isAdmin)return
+    setManagedAthleteMessage('')
     setManagedAthleteDraft(athlete ? {...athlete} : {id:null,display_name:'',Squat:'',Bench:'',Deadlift:'',Press:''})
     setManagedAthleteEditorOpen(true)
   }
@@ -2748,7 +2752,7 @@ function App() {
   const saveManagedAthlete = async () => {
     if(!session?.user||!isAdmin)return
     const name=String(managedAthleteDraft.display_name||'').trim()
-    if(!name){setTogetherMessage('Team member name is required.');return}
+    if(!name){setManagedAthleteMessage('Team member name is required.');return}
     const num=value=>value===''?null:round2(Math.max(0,Number(value)||0))
     const payload={
       owner_user_id:session.user.id,
@@ -2763,10 +2767,10 @@ function App() {
       ? supabase.from('managed_athletes').update(payload).eq('id',managedAthleteDraft.id).eq('owner_user_id',session.user.id)
       : supabase.from('managed_athletes').insert(payload)
     const {error}=await query
-    if(error){setTogetherMessage(error.message);return}
+    if(error){setManagedAthleteMessage(error.message);return}
     setManagedAthleteEditorOpen(false)
     setManagedAthleteDraft({id:null,display_name:'',Squat:'',Bench:'',Deadlift:'',Press:''})
-    setTogetherMessage(name+' saved.')
+    setManagedAthleteMessage(name+' saved.')
     await refreshManagedAthletes()
   }
 
@@ -2775,9 +2779,9 @@ function App() {
     if(!await confirmWorkset('Remove '+athlete.display_name+' from My Team?'))return
     const {error}=await supabase.from('managed_athletes').delete()
       .eq('id',athlete.id).eq('owner_user_id',session.user.id)
-    if(error){setTogetherMessage(error.message);return}
+    if(error){setManagedAthleteMessage(error.message);return}
     setSelectedManagedAthleteIds(ids=>ids.filter(id=>id!==athlete.id))
-    setTogetherMessage(athlete.display_name+' removed.')
+    setManagedAthleteMessage(athlete.display_name+' removed.')
     await refreshManagedAthletes()
   }
 
@@ -4352,8 +4356,8 @@ function App() {
         ) : activeTab === 'together' ? (
           <section className="page-section">
             <div className="segmented together-view-tabs">
-              <button className={togetherView==='live'?'active':''} onClick={()=>setTogetherView('live')}>Live</button>
-              <button className={togetherView==='community'?'active':''} onClick={()=>setTogetherView('community')}>Community</button>
+              <button className={togetherView==='live'?'active':''} onClick={()=>setTogetherView('live')}>Friends &amp; Live</button>
+              <button className={togetherView==='community'?'active':''} onClick={()=>setTogetherView('community')}>Program Groups</button>
             </div>
             {togetherView==='community' ? (
               <>
@@ -4440,6 +4444,7 @@ function App() {
                   {friendManageOpen&&friends.length>0&&<div className="together-partner-manage-list">
                     {friends.map(friend=><div key={friend.user_id}><span>{friend.display_name}</span><div><button type="button" className="danger-lite" onClick={()=>removeWorksetFriend(friend)}>Remove</button></div></div>)}
                   </div>}
+                  <button type="button" className="wide-button together-groups-link" onClick={()=>setTogetherView('community')}>Follow friends in program groups ›</button>
                 </section>
 
                 <section className="together-lobby-hero">
@@ -4447,42 +4452,14 @@ function App() {
                   <h2>{selectedFriendIds.length||selectedManagedAthleteIds.length?'Ready to train together?':'Start or join a workout'}</h2>
                   <p>{selectedFriendIds.length
                     ? 'Your selected friends will receive a Workset invite when you start.'
-                    : isAdmin
-                      ? 'Choose friends above, add someone from My Team, or start and share a code / QR.'
-                      : 'Choose friends above, or start and share a code / QR.'}</p>
+                    : 'Choose friends above, or start and share a code / QR.'}</p>
                   <div className="together-primary-actions">
                     <button type="button" className={togetherAction==='start'?'primary-action active':'primary-action'} onClick={()=>setTogetherAction(v=>v==='start'?'':'start')}>Start together</button>
                     <button type="button" className={togetherAction==='join'?'secondary-action active':'secondary-action'} onClick={()=>setTogetherAction(v=>v==='join'?'':'join')}>Join session</button>
                   </div>
                 </section>
 
-                {isAdmin&&<section className="simple-card together-partners-card managed-partners-compact my-team-card">
-                  <div className="section-heading">
-                    <div><span className="card-label">MY TEAM</span><h3>People</h3></div>
-                    <button type="button" className="secondary-action compact-action" onClick={()=>openManagedAthleteEditor(null)}>+ Add person</button>
-                  </div>
-                  <p className="helper-text">For coaching or leading a group when someone does not have their own Workset account. You maintain their training targets here.</p>
-                  {managedAthletes.length>0?<div className="together-partner-chips">
-                    {managedAthletes.map(athlete=><button
-                      type="button"
-                      key={athlete.id}
-                      className={selectedManagedAthleteIds.includes(athlete.id)?'selected':''}
-                      onClick={()=>setSelectedManagedAthleteIds(ids=>ids.includes(athlete.id)?ids.filter(id=>id!==athlete.id):[...ids,athlete.id])}
-                    ><strong>{athlete.display_name}</strong><span>{selectedManagedAthleteIds.includes(athlete.id)?'Training today':'Team member'}</span></button>)}
-                  </div>:<div className="my-team-empty"><strong>No team members yet</strong><span>Add someone you are coaching or tracking for.</span></div>}
-                  {managedAthletes.length>0&&<button type="button" className="together-manage-link" onClick={()=>{setManagedAthleteEditorOpen(v=>!v);setManagedAthleteDraft({id:null,display_name:'',Squat:'',Bench:'',Deadlift:'',Press:''})}}>{managedAthleteEditorOpen?'Close team management':'Manage My Team'}</button>}
-                  {managedAthleteEditorOpen&&managedAthletes.length>0&&<div className="together-partner-manage-list">
-                    {managedAthletes.map(athlete=><div key={athlete.id}><span>{athlete.display_name}</span><div><button type="button" onClick={()=>openManagedAthleteEditor(athlete)}>Edit</button><button type="button" onClick={()=>deleteManagedAthlete(athlete)}>×</button></div></div>)}
-                  </div>}
-                  {managedAthleteEditorOpen&&<div className="managed-athlete-editor">
-                    <label><span>Name</span><input value={managedAthleteDraft.display_name} onChange={e=>setManagedAthleteDraft(v=>({...v,display_name:e.target.value}))} placeholder="Team member name"/></label>
-                    <div className="managed-athlete-max-grid">
-                      {lifts.map(lift=><label key={lift}><span>{lift}</span><div className="input-with-unit"><input type="number" inputMode="decimal" value={managedAthleteDraft[lift]} onChange={e=>setManagedAthleteDraft(v=>({...v,[lift]:e.target.value===''?'':Math.max(0,Number(e.target.value)||0)}))} placeholder="0"/><b>lb</b></div></label>)}
-                    </div>
-                    <div className="managed-athlete-editor-actions"><button type="button" className="secondary-action" onClick={()=>setManagedAthleteEditorOpen(false)}>Cancel</button><button type="button" className="primary-action" onClick={saveManagedAthlete}>Save team member</button></div>
-                    {managedAthleteDraft.id&&<button type="button" className="danger-lite" onClick={()=>deleteManagedAthlete(managedAthleteDraft)}>Remove from My Team</button>}
-                  </div>}
-                </section>}
+
 
                 {togetherAction==='start'&&<section className="together-flow-card">
                   <div className="section-heading"><div><span className="card-label">START TOGETHER</span><h3>Choose the workout</h3></div><button type="button" className="icon-close" onClick={()=>setTogetherAction('')}>×</button></div>
@@ -4515,7 +4492,7 @@ function App() {
                   <div className="section-heading"><div><span className="card-label">RECENT</span><h3>Recent sessions</h3></div></div>
                   <div className="together-recent-list">
                     {recentTogetherSessions.map(row=><div key={row.id}>
-                      <div><strong>{row.program||'Shared workout'}</strong><span>Week {row.week} · {row.lift}</span></div>
+                      <div><strong>{String(row.program||'').startsWith('archive:')?(archiveProgramById[String(row.program).slice(8)]?.name||'Archived program'):String(row.program||'').startsWith('classic:')?(programs[String(row.program).slice(8)]?.name||'Strength program'):row.program||'Shared workout'}</strong><span>Week {row.week}{String(row.program||'').startsWith('archive:')?'':row.lift?' · '+row.lift:''}</span></div>
                       <b>{row.status==='open'?'Live':'Finished'}</b>
                     </div>)}
                   </div>
@@ -4716,7 +4693,38 @@ function App() {
             />
           </section>
         ) : activeTab === 'admin' ? (
-          <AdminPanel programs={programs} />
+          <section className="page-section">
+                {isAdmin&&<section className="simple-card admin-coaching-card my-team-card">
+                  <div className="section-heading">
+                    <div><span className="card-label">ADMIN · OPTIONAL COACHING</span><h3>My Team</h3></div>
+                    <button type="button" className="secondary-action compact-action" onClick={()=>openManagedAthleteEditor(null)}>+ Add person</button>
+                  </div>
+                  <p className="helper-text">Manage people without WorkSet accounts. Friends with accounts manage their own workouts and 1RMs in Together.</p>
+                  {managedAthletes.length>0?<div className="together-partner-chips">
+                    {managedAthletes.map(athlete=><button
+                      type="button"
+                      key={athlete.id}
+                      className={selectedManagedAthleteIds.includes(athlete.id)?'selected':''}
+                      onClick={()=>setSelectedManagedAthleteIds(ids=>ids.includes(athlete.id)?ids.filter(id=>id!==athlete.id):[...ids,athlete.id])}
+                    ><strong>{athlete.display_name}</strong><span>{selectedManagedAthleteIds.includes(athlete.id)?'Selected for coaching session':'Team member'}</span></button>)}
+                  </div>:<div className="my-team-empty"><strong>No team members yet</strong><span>Add someone you are coaching or tracking for.</span></div>}
+                  {managedAthletes.length>0&&<button type="button" className="together-manage-link" onClick={()=>{setManagedAthleteEditorOpen(v=>!v);setManagedAthleteDraft({id:null,display_name:'',Squat:'',Bench:'',Deadlift:'',Press:''})}}>{managedAthleteEditorOpen?'Close team management':'Manage My Team'}</button>}
+                  {managedAthleteEditorOpen&&managedAthletes.length>0&&<div className="together-partner-manage-list">
+                    {managedAthletes.map(athlete=><div key={athlete.id}><span>{athlete.display_name}</span><div><button type="button" onClick={()=>openManagedAthleteEditor(athlete)}>Edit</button><button type="button" onClick={()=>deleteManagedAthlete(athlete)}>×</button></div></div>)}
+                  </div>}
+                  {managedAthleteEditorOpen&&<div className="managed-athlete-editor">
+                    <label><span>Name</span><input className="text-input" value={managedAthleteDraft.display_name} onChange={e=>setManagedAthleteDraft(v=>({...v,display_name:e.target.value}))} placeholder="Team member name"/></label>
+                    <div className="managed-athlete-max-grid">
+                      {lifts.map(lift=><label key={lift}><span>{lift}</span><div className="input-with-unit"><input type="number" inputMode="decimal" value={managedAthleteDraft[lift]} onChange={e=>setManagedAthleteDraft(v=>({...v,[lift]:e.target.value===''?'':Math.max(0,Number(e.target.value)||0)}))} placeholder="0"/><b>lb</b></div></label>)}
+                    </div>
+                    <div className="managed-athlete-editor-actions"><button type="button" className="secondary-action" onClick={()=>setManagedAthleteEditorOpen(false)}>Cancel</button><button type="button" className="primary-action" onClick={saveManagedAthlete}>Save team member</button></div>
+                    {managedAthleteDraft.id&&<button type="button" className="danger-lite" onClick={()=>deleteManagedAthlete(managedAthleteDraft)}>Remove from My Team</button>}
+                  </div>}
+                  {selectedManagedAthleteIds.length>0&&<button type="button" className="wide-button" onClick={()=>{setTogetherView('live');setTogetherAction('start');navigateTo('together')}}>Start selected coaching session</button>}
+                  {managedAthleteMessage&&<p className="status-message" role="status">{managedAthleteMessage}</p>}
+                </section>}
+            <AdminPanel programs={programs} />
+          </section>
         ) : (
           <MePage
             session={session}

@@ -9651,3 +9651,13 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .program-weight-preview-note p,.program-weight-preview-note small { margin:0; line-height:1.45; overflow-wrap:anywhere; }
 .program-weight-preview-note small { color:#a8b9cf; font-size:12px; }
 .program-weight-preview-note details summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:700; }
+
+/* Coaching management is an Admin screen; normal Together remains friend-first. */
+.admin-coaching-card { display:grid; gap:12px; min-width:0; }
+.admin-coaching-card .section-heading,.together-friends-card .section-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px; }
+.admin-coaching-card .section-heading button,.together-friends-card .section-heading button { width:auto; min-width:0; max-width:100%; min-height:44px; margin:0; padding:8px 12px; white-space:normal; }
+.admin-coaching-card .managed-athlete-editor > label > input { width:100%; min-width:0; min-height:44px; border:1px solid #40536e; border-radius:9px; padding:10px; background:#0d1928; color:#eef5ff; font-size:16px; }
+.admin-coaching-card .managed-athlete-editor { margin:0; }
+.admin-coaching-card .managed-athlete-editor-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.together-groups-link { margin-top:8px; }
+@media(max-width:355px){.admin-coaching-card .section-heading,.together-friends-card .section-heading{grid-template-columns:minmax(0,1fr)} }
