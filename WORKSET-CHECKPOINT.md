@@ -188,3 +188,6 @@ Have a user check the public download link in a logged-out browser, install the 
 
 ## Welcome tour and Help & Tips — 2026-12-04
 - User approved five-screen signup tour and permanent Me help with Skip/Back/Next, no automatic tour for existing accounts. Added signup-only metadata marker, confirmed-session gate, per-account local dismissal and auth metadata completion sync; manual replay for everyone. No schema change for onboarding. Added UI/unit regressions. Fixed previous My Team candidate's outdated community-route assertion (actual Community now feed); release requires combined CI and pending team migration/security validation. No physical device verification claimed.
+
+## Browser regression correction — 2026-12-04
+- Latest combined candidate ac486c4e: build/unit tests passed; browser suite 208 passed, 10 failed. All failing tests expected exactly five Me submenu buttons, but approved Help & Tips adds a sixth. Updated only obsolete count assertions and explicitly check the new Help & Tips entry; five primary navigation destinations unchanged. Re-run full browser suite before merging PR #88. Production web 2.13.5 (51cc7a56) build/browser/deploy passed; latest signed APK 2.13.4/100018. My Team migration/security verification still pending.
