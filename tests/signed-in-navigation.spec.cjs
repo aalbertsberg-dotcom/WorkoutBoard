@@ -1253,13 +1253,17 @@ test('Completed account metadata suppresses automatic tour on a fresh device',as
 })
 
 
-test('iPhone regression: populated notification thread opens and sends without app reload',async({page})=>{
- const errors=[];page.on('pageerror',e=>errors.push(e.message))
+test('iPhone regression: populated notification thread opens and sends without app reload',async({page,browserName})=>{
+ const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log('Browser exception:',e.message)})
+ page.on('console',msg=>{if(msg.type()==='error')console.log('Browser console:',msg.text())})
+ const activate=locator=>browserName==='webkit'?locator.tap():locator.click()
  await signedIn(page,{withChat:true})
  const bell=page.getByRole('button',{name:/1 unread WorkSet notifications/})
  await expect(bell).toBeVisible()
- await bell.click()
- await page.getByRole('region',{name:'Recent notifications'}).getByRole('button',{name:/New message/}).click()
+ await activate(bell)
+ await activate(page.getByRole('region',{name:'Recent notifications'}).getByRole('button',{name:/New message/}))
+ await expect(page.locator('.app-header h1')).toHaveText('Me')
+ await expect(page.locator('.me-view-inbox')).toBeVisible()
  await expect(page.locator('.ws-chat-thread')).toBeVisible()
  await expect(page.locator('.ws-chat-messages')).toContainText('Hello from your teammate')
  await page.getByPlaceholder('Write a message…').fill('Reply from browser')
@@ -1274,9 +1278,13 @@ test('iPhone regression: populated notification thread opens and sends without a
  await expect(page.locator('.ws-chat-messages')).toContainText('Reply from browser')
  expect(errors).toEqual([])
 })
-test('iPhone regression: recovered summary shows fifteen sets and readable exercise labels',async({page})=>{
+test('iPhone regression: recovered summary shows fifteen sets and readable exercise labels',async({page,browserName})=>{
+ page.on('pageerror',e=>console.log('Browser exception:',e.message))
+ page.on('console',msg=>{if(msg.type()==='error')console.log('Browser console:',msg.text())})
  await signedIn(page,{withRecoveredSession:true})
- await page.locator('.today-completed-entry').filter({hasText:'Recovered free workout'}).click()
+ const entry=page.locator('.today-completed-entry').filter({hasText:'Recovered free workout'})
+ if(browserName==='webkit')await entry.tap();else await entry.click()
+ await expect(page.locator('.app-header h1')).toHaveText('History')
  const detail=page.locator('.history-detail')
  await expect(detail).toContainText('18,720 lb')
  await expect(detail.locator('.history-detail-kpis').getByText('15',{exact:true})).toBeVisible()

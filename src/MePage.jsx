@@ -61,7 +61,7 @@ export default function MePage({
     }
     setMeView(view)
     if(!track)setTrackTarget(null)
-    window.scrollTo({top:0,behavior:'instant'})
+    window.scrollTo({top:0,behavior:'auto'})
   }
   useEffect(()=>{
     const restore=event=>{
@@ -69,7 +69,7 @@ export default function MePage({
       setMeView(event.state.meView||'home')
       setTrackTarget(event.state.meTrack||null)
       if(event.state.meTrack)setTrackRequest(n=>n+1)
-      window.scrollTo({top:0,behavior:'instant'})
+      window.scrollTo({top:0,behavior:'auto'})
     }
     window.addEventListener('popstate',restore)
     return()=>window.removeEventListener('popstate',restore)

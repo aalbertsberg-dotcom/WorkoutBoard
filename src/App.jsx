@@ -1285,7 +1285,7 @@ function App() {
   const [togetherView,setTogetherView] = useState('live')
   const [conditioningOpen,setConditioningOpen] = useState(false)
   const [completionSummary,setCompletionSummary] = useState(null)
-  useEffect(()=>{if(completionSummary&&activeTab==='today')window.scrollTo({top:0,behavior:'instant'})},[completionSummary,activeTab])
+  useEffect(()=>{if(completionSummary&&activeTab==='today')window.scrollTo({top:0,behavior:'auto'})},[completionSummary,activeTab])
   const [baselineFinishReview,setBaselineFinishReview] = useState(null)
   const [extraWorkoutOpen,setExtraWorkoutOpen] = useState(false)
   const extraWorkoutOpenRef=useRef(false)
@@ -3876,7 +3876,7 @@ function App() {
                   <small className="baseline-history-note">The actual test sets stay in workout history so you can always see where each estimate came from.</small>
                 </section>}
                 <div className="completion-review-actions">
-                  <button type="button" className="primary-action" onClick={()=>{const together=completionSummary.returnToTogether;setCompletionSummary(null);setBaselineFinishReview(null);if(together){navigateTo('together',{replace:true})}else{window.scrollTo({top:0,behavior:'instant'})}}}>{completionSummary.returnToTogether?'Return to Together':'Done · back to Today'}</button>
+                  <button type="button" className="primary-action" onClick={()=>{const together=completionSummary.returnToTogether;setCompletionSummary(null);setBaselineFinishReview(null);if(together){navigateTo('together',{replace:true})}else{window.scrollTo({top:0,behavior:'auto'})}}}>{completionSummary.returnToTogether?'Return to Together':'Done · back to Today'}</button>
                   {completionSummary.trainingSessionId&&!completionSummary.offline&&<button type="button" className="secondary-action" onClick={()=>openHistory(completionSummary.trainingSessionId,true,true)}>Edit workout</button>}
                   {completionSummary.offline&&<><p className="helper-text">Your completed workout is saved on this device and is visible in Workout History while waiting to sync.</p><button type="button" className="secondary-action" onClick={()=>window.dispatchEvent(new Event('workset:retry-offline-sync'))}>Retry sync</button></>}
                   {completionSummary.trainingSessionId&&<button type="button" className="secondary-action" onClick={()=>openHistory(completionSummary.trainingSessionId,false,true)}>View saved workout</button>}

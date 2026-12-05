@@ -60,14 +60,11 @@ function AccountBell({session,onOpenInbox}){
     if(!open)return
     const outside=event=>{if(root.current&&!root.current.contains(event.target)&&!popoverRef.current?.contains(event.target))setOpen(false)}
     const escape=event=>{if(event.key==='Escape')setOpen(false)}
-    const escapeScroll=()=>setOpen(false)
     document.addEventListener('pointerdown',outside)
     document.addEventListener('keydown',escape)
-    window.addEventListener('scroll',escapeScroll,{passive:true})
     return()=>{
       document.removeEventListener('pointerdown',outside)
       document.removeEventListener('keydown',escape)
-      window.removeEventListener('scroll',escapeScroll)
     }
   },[open])
 

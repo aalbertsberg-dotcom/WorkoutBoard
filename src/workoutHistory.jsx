@@ -120,8 +120,8 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
         setDay(view.day||localDay());setQuery(view.query||'');setCategoryFilter(view.categoryFilter||'All')
       }
       setEditing(false);setDeleting(false)
-      if(view?.selectedId)window.scrollTo({top:0,behavior:'instant'})
-      else requestAnimationFrame(()=>window.scrollTo({top:event.state.historyScrollY||0,behavior:'instant'}))
+      if(view?.selectedId)window.scrollTo({top:0,behavior:'auto'})
+      else requestAnimationFrame(()=>window.scrollTo({top:event.state.historyScrollY||0,behavior:'auto'}))
     }
     window.addEventListener('popstate',restore)
     return()=>window.removeEventListener('popstate',restore)
@@ -172,7 +172,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
     }
     if(window.history.state?.historyReview)window.history.replaceState({...window.history.state,historyReview:false},'',window.location.href)
     setSelectedId(row.id);setEditing(false);setDeleting(false);setMessage('')
-    window.scrollTo({top:0,behavior:'instant'})
+    window.scrollTo({top:0,behavior:'auto'})
   }
 
   const deleteSelected=async()=>{
@@ -291,10 +291,10 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
         </details>}
       </article>
       {editing&&!selected.__pendingSync&&workout.recovered_summary?.exact_set_details_available!==false&&<EditableWorkout key={selected.id} sessionRow={selected}
-        onCancel={()=>{editMode(false);window.scrollTo({top:0,behavior:'instant'})}} onSaved={async row=>{
+        onCancel={()=>{editMode(false);window.scrollTo({top:0,behavior:'auto'})}} onSaved={async row=>{
           setRows(prev=>prev.map(x=>x.id===row.id?row:x))
           setMonthRows(prev=>prev.map(x=>x.id===row.id?row:x))
-          setDetailRow(row);editMode(false);setMessage('Workout saved and synced.');window.scrollTo({top:0,behavior:'instant'})
+          setDetailRow(row);editMode(false);setMessage('Workout saved and synced.');window.scrollTo({top:0,behavior:'auto'})
           if(window.history.state?.tab==='history')window.history.replaceState({...window.history.state,historyReview:false},'',window.location.href)
           await onChanged?.(row)
         }}/>} 

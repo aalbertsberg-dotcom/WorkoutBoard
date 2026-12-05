@@ -37,3 +37,17 @@ jobs:
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_workset_smoke_test_only
         run: npx playwright test --config tests/playwright.config.cjs
+
+      - name: Print browser failure context
+        if: failure()
+        run: |
+          if [ -d test-results ]; then
+            find test-results -name error-context.md -print -exec cat {} \\;
+          fi
+      - name: Retain failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-regression-diagnostics
+          path: test-results/
+          retention-days: 7
