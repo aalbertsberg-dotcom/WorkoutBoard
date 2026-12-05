@@ -31,7 +31,7 @@ import {createQueuedPatchSaver} from './reliableSaves.js'
 import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
 import { androidBackAction } from './androidNavigation'
-import { navigationTransition } from './navigationHistory'
+import { navigationTransition,clearNavigationMirror } from './navigationHistory'
 import { emailRedirectUrl } from './nativeAuth'
 import {validFriendEmail,friendInviteMailto} from './inviteLinks'
 import { getActiveWorkoutId,setActiveWorkoutId,clearActiveWorkoutId,cancelledWorkoutIds,getWorkoutCancellationBarrier,rememberWorkoutCancellation,isOpenWorkout,selectWorkoutToRestore,isOvernightCardioToResume } from './workoutLifecycle'
@@ -1715,6 +1715,7 @@ function App() {
         // An explicit sign-out must not reauthenticate through the offline
         // session mirror, even when Android has no network connection.
         writeMessageDrafts(readOfflineSession()?.user?.id,{})
+        clearNavigationMirror()
         clearOfflineSession()
         setSession(null)
         setAuthLoading(false)
@@ -4773,6 +4774,7 @@ function App() {
                 const {error}=await supabase.auth.signOut({scope:'local'})
                 if(error)throw error
                 writeMessageDrafts(session.user.id,{})
+                clearNavigationMirror()
                 clearOfflineSession()
                 setSession(null)
               }catch(error){
