@@ -130,6 +130,10 @@ export async function queueUpserts(operations){
   })
 }
 export async function queueUpsert(operation){return (await queueUpserts([operation]))[0]}
+export function pendingUpsertsForTable(userId,table){
+  if(!userId||!table)return []
+  return queueRead().filter(op=>op.userId===userId&&op.table===table&&op.payload?.user_id===userId).map(op=>({...op.payload}))
+}
 export function pendingCompletedWorkouts(userId){
   if(!userId)return []
   return queueRead().filter(op=>op.userId===userId&&op.table==='training_sessions'&&

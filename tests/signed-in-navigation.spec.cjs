@@ -13,7 +13,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       })
     }
     const expires=Math.floor(Date.now()/1000)+86400*365
-    localStorage.setItem(location.port==='4174'?'sb-127-auth-token':'sb-example-auth-token',JSON.stringify({
+    localStorage.setItem(['4174','4175'].includes(location.port)?'sb-127-auth-token':'sb-example-auth-token',JSON.stringify({
       access_token:'e2e.mock.access.token',
       refresh_token:'e2e-mock-refresh',
       expires_at:expires,
@@ -33,7 +33,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   const peerId='00000000-0000-4000-8000-000000000302'
   const chatMessages=[{id:'message-1',chat_id:chatId,sender_user_id:peerId,body:'Hello from your teammate',created_at:new Date().toISOString()}]
   // The WebKit test server uses a same-origin mock API, avoiding external DNS and CORS preflight differences. Chromium retains its existing mock endpoint.
-  await page.route(/^https:\/\/example\.supabase\.co\/|^http:\/\/127\.0\.0\.1:4174\/(?:auth|rest|storage|functions)\/v1\//,async route=>{
+  await page.route(/^https:\/\/example\.supabase\.co\/|^http:\/\/127\.0\.0\.1:417[45]\/(?:auth|rest|storage|functions)\/v1\//,async route=>{
     const req=route.request(),url=req.url(),method=req.method()
     const headers={
       'Access-Control-Allow-Origin':'*',
@@ -1313,4 +1313,37 @@ test('iPhone regression: recovered summary shows fifteen sets and readable exerc
  await row.locator('summary').click()
  await expect(row).toContainText('Individual weights and reps were not available')
  await expect(detail.getByRole('button',{name:'Edit',exact:true})).toHaveCount(0)
+})
+
+
+test('Production offline shell opens deferred screens without caching account APIs',async({page,context})=>{
+  test.setTimeout(60000)
+  await signedIn(page)
+  await expect(page.locator('.app-header h1')).toHaveText('Today')
+  await expect(page.locator('.loading-card')).toHaveCount(0)
+  await page.evaluate(()=>navigator.serviceWorker.ready)
+  await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:20000}).toBe(true)
+  const cached=await page.evaluate(async()=>{
+    const manifest=await (await fetch('/offline-assets.json',{cache:'no-store'})).json()
+    const cache=await caches.open('workset-offline-v2-'+manifest.buildId.slice(0,48))
+    const urls=(await cache.keys()).map(r=>new URL(r.url).pathname)
+    return {assets:manifest.assets,all:manifest.assets.every(name=>urls.includes('/'+name)),private:urls.filter(path=>/\/(?:rest|auth|functions|storage)\/v1\/|version\.json$/.test(path))}
+  })
+  expect(cached.assets.some(name=>name.includes('NutritionPage'))).toBe(true)
+  expect(cached.assets.some(name=>name.includes('MePage'))).toBe(true)
+  expect(cached.all).toBe(true)
+  expect(cached.private).toEqual([])
+  await context.setOffline(true)
+  await page.reload()
+  const nav=page.getByRole('navigation',{name:'Workset mobile navigation'})
+  await expect(nav).toBeVisible()
+  await nav.getByRole('button',{name:'Me',exact:true}).click()
+  await expect(page.getByRole('button',{name:/Food & Water/})).toBeVisible()
+  await page.getByRole('button',{name:/Food & Water/}).click()
+  await expect(page.locator('.nutrition-page')).toBeVisible()
+  await nav.getByRole('button',{name:'Board',exact:true}).click()
+  await expect(page.locator('.app-header h1')).toHaveText('Whiteboard')
+  await expect(page.locator('.loading-card')).toHaveCount(0)
+  await expect(page.locator('.workset-crash-screen')).toHaveCount(0)
+  await context.setOffline(false)
 })

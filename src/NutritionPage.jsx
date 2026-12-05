@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabase';
 import {confirmWorkset,promptWorkset} from './worksetDialogs';
-import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts} from './offline';
+import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,hydrateOfflineQueue,pendingUpsertsForTable} from './offline';
 import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
 import {searchAllFoodCatalog,foodSourceLabel} from './nutritionMultiSearch';
@@ -16,8 +16,18 @@ const tables={preferences:'nutrition_preferences',foods:'nutrition_foods',entrie
 const fmt=value=>round1(value).toLocaleString(undefined,{maximumFractionDigits:1});
 const validNumber=(value,max=100000)=>Number.isFinite(Number(value))&&Number(value)>=0&&Number(value)<=max;
 const dayShift=(date,days)=>{const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+days);return dateKey(d)};
-const cacheFor=id=>id?{...makeState(),...(readOfflineState(id,CACHE_KEY)||{})}:makeState();
+const cacheFor=id=>id?mergePendingNutrition({...makeState(),...(readOfflineState(id,CACHE_KEY)||{})},id):makeState();
 const updated=(rows,row)=>[row,...(rows||[]).filter(item=>item.id!==row.id)];
+function mergePendingNutrition(state,userId){
+  if(!userId)return state
+  let next=state
+  for(const [bucket,table] of Object.entries(tables)){
+    const queued=pendingUpsertsForTable(userId,table)
+    if(!queued.length)continue
+    next={...next,[bucket]:bucket==='preferences'?{...next.preferences,...queued.at(-1)}:queued.reduce((rows,row)=>updated(rows,row),next[bucket])}
+  }
+  return next
+}
 const emptyFields=()=>({name:'',brand:'',serving_label:'1 serving',calories:'',protein_g:'',carbs_g:'',fat_g:''});
 const cleanFood=(food,userId,id=offlineUuid())=>({
   id,user_id:userId,name:String(food.name||'').trim().slice(0,180),brand:String(food.brand||'').slice(0,120),
@@ -28,7 +38,7 @@ const cleanFood=(food,userId,id=offlineUuid())=>({
   is_recipe:Boolean(food.is_recipe),is_favorite:true,ingredients:food.ingredients||[],
   deleted_at:null,created_at:new Date().toISOString(),updated_at:new Date().toISOString()
 });
-const asFood=row=>({...row,can_log:!needsNutritionReview(row),validation_warning:needsNutritionReview(row)?'Previously logged USDA calories are inconsistent; verify against a reliable source.':'',...Object.fromEntries(['calories','protein_g','carbs_g','fat_g'].map(field=>[field,round1(nonnegative(row[field])/Math.max(0.001,Number(row.quantity)||1))]))});
+const asFood=row=>({...row,can_log:!needsNutritionReview(row),validation_warning:needsNutritionReview(row)?'Previously logged USDA calories are inconsistent; verify against a reliable source.':'',...Object.fromEntries(['calories','protein_g','carbs_g','fat_g'].map(field=>[field,nonnegative(row[field])/Math.max(0.001,Number(row.quantity)||1)]))});
 const validCustom=fields=>String(fields.name||'').trim()&&['calories','protein_g','carbs_g','fat_g'].every(key=>validNumber(fields[key],50000));
 
 function ProgressMetric({label,value,goal,unit='',primary=false}){
@@ -151,7 +161,11 @@ export default function NutritionPage({session,onBack,initialView='log'}){
     if(!userId)return;
     let cancelled=false;
     const sync=async()=>{
-      if(!isOnline()||activeUser.current!==userId)return;
+      await hydrateOfflineQueue();
+      if(cancelled||activeUser.current!==userId)return;
+      const pending=mergePendingNutrition(dataRef.current,userId);
+      if(pending!==dataRef.current){dataRef.current=pending;setData(pending);setGoals({...NUTRITION_DEFAULTS,...pending.preferences})}
+      if(!isOnline())return;
       const sequence=++newest.current;
       setLoading(true);
       try{
@@ -426,7 +440,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
   const saveFavorite=async(food)=>{
     if(!food||!food.name||food.can_log===false)return;
     const previous=data.foods.find(row=>!row.deleted_at&&row.name===food.name&&row.brand===(food.brand||'')&&
-      row.source===String(food.source||'manual')&&row.source_id===String(food.source_id||''));
+      row.source===String(food.source||'manual')&&row.source_id===String(food.source_id||'')&&row.serving_label===food.serving_label);
     if(previous){setNotice('This food is already in your favorites.');return}
     await save('foods',cleanFood(food,userId));
   };

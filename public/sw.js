@@ -20,10 +20,12 @@ self.addEventListener('install', event => {
     let deferred=[]
     const manifest=await fetch(scopedUrl('./offline-assets.json'),{cache:'no-store'})
     if(manifest.ok&&manifest.headers.get('content-type')?.includes('json')){
-      const list=await manifest.json()
+      const data=await manifest.json()
+      if(data.buildId!==release)throw new Error('Offline manifest does not match this release')
+      const list=data.assets
       if(!Array.isArray(list)||list.some(name=>typeof name!=='string'||!/^assets\/[a-zA-Z0-9_./-]+\.(?:js|css|wasm)$/.test(name)||name.includes('..')))throw new Error('Invalid offline asset list')
       deferred=list.map(name=>scopedUrl('./'+name))
-    }
+    }else if(!release.startsWith('dev-')&&release!=='legacy')throw new Error('Offline asset manifest unavailable')
     await cache.addAll([...new Set([scopedUrl('./manifest.webmanifest'),scopedUrl('./icon.svg'),...assets,...deferred])])
     await self.skipWaiting()
   })())
@@ -32,7 +34,12 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(key => key !== CACHE && /^(workset-|workoutboard-)/i.test(key)).map(key => caches.delete(key))))
+      .then(keys=>{
+        // An existing tab may still need a deferred chunk from the preceding
+        // release. Keep one prior immutable asset cache until the next update.
+        const previous=keys.filter(key=>key!==CACHE&&key.startsWith('workset-offline-v2-')).slice(-1)
+        return Promise.all(keys.filter(key=>key!==CACHE&&!previous.includes(key)&&/^(workset-|workoutboard-)/i.test(key)).map(key=>caches.delete(key)))
+      })
       .then(() => self.clients.claim())
   )
 })
@@ -40,7 +47,11 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || new URL(event.request.url).origin !== self.location.origin) return
 
-  if (event.request.mode === 'navigate') {
+  const url=new URL(event.request.url)
+  const scope=new URL(self.registration.scope)
+  if(!url.pathname.startsWith(scope.pathname))return
+  const relative=url.pathname.slice(scope.pathname.length)
+  if (event.request.mode === 'navigate' && (relative===''||relative==='index.html')) {
     event.respondWith(
       fetch(event.request)
         .then(response => {
@@ -48,22 +59,18 @@ self.addEventListener('fetch', event => {
           if(response.ok)caches.open(CACHE).then(cache=>cache.put(scopedUrl('./'),copy))
           return response
         })
-        .catch(() => caches.match(scopedUrl('./')))
+        .catch(async()=> (await (await caches.open(CACHE)).match(scopedUrl('./')))||Response.error())
     )
     return
   }
 
-  const url=new URL(event.request.url)
-  const scope=new URL(self.registration.scope)
-  if(!url.pathname.startsWith(scope.pathname))return
-  const relative=url.pathname.slice(scope.pathname.length)
   // Never cache REST/API replies, account data, query results or version.json.
   if(!/^(?:assets\/[a-zA-Z0-9_./-]+\.(?:js|css|wasm)|manifest\.webmanifest|icon\.svg|workset-icon-v1-[a-zA-Z0-9-]+\.png)$/.test(relative))return
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE)
     // Hashed build assets are immutable. No repeated radio/network work.
     if(relative.startsWith('assets/')){
-      const hit=await cache.match(event.request)
+      const hit=(await cache.match(event.request))||(await caches.match(event.request))
       if(hit)return hit
     }
     try{

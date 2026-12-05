@@ -9725,5 +9725,5 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   html{scroll-behavior:auto!important}
   .app *,.app-level-mobile-nav *{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
-.ws-chat-unread{font-weight:700;color:#bef264;font-size:11px}
+.ws-chat-list-row .ws-chat-unread{font-weight:700;color:#bef264;font-size:11px;display:inline}
 .ws-chat-retry{min-height:44px}

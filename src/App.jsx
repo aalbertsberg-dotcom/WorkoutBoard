@@ -8,6 +8,8 @@ import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import LiveSessionRecaps from './LiveSessionRecaps.jsx'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {syncPresentation} from './syncPresentation.js'
+import {writeMessageDrafts} from './messagePresentation.js'
+import {recordDiagnostic} from './diagnostics.js'
 import { supabase } from './supabase'
 import {screenCompromisedPassword} from './passwordExposure.js'
 import { PlatformProgress, PlanPage, AdminPanel, FeedbackPanel } from './platform'
@@ -1712,6 +1714,7 @@ function App() {
       if(event==='SIGNED_OUT'){
         // An explicit sign-out must not reauthenticate through the offline
         // session mirror, even when Android has no network connection.
+        writeMessageDrafts(readOfflineSession()?.user?.id,{})
         clearOfflineSession()
         setSession(null)
         setAuthLoading(false)
@@ -1739,7 +1742,7 @@ function App() {
       setOfflineStatus(v=>({...v,online:true,syncing:true,pending:getPendingOfflineCount(userId)}))
       try{
         const result=await syncOfflineQueue(supabase,userId)
-        if(!cancelled)setOfflineStatus({online:true,syncing:false,pending:result.pending||0,error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})
+        if(!cancelled){if(result.error)recordDiagnostic('sync',result.error?.name);setOfflineStatus({online:true,syncing:false,pending:result.pending||0,error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})}
       }catch(error){
         if(!cancelled)setOfflineStatus(v=>({...v,syncing:false,error:error?.message||'Sync unavailable'}))
       }
@@ -3646,9 +3649,12 @@ function App() {
     const start=async()=>{
       try{
         const Detector=window.BarcodeDetector||(await import('barcode-detector/ponyfill')).BarcodeDetector
+        if(stopped)return
         const detector=new Detector({formats:['qr_code']})
         stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})
+        if(stopped){stop();return}
         await new Promise(resolve=>setTimeout(resolve,50))
+        if(stopped){stop();return}
         const video=qrVideoRef.current
         if(!video){stop();return}
         video.srcObject=stream
@@ -4766,6 +4772,7 @@ function App() {
                 // Sign out this device, not every other device's session.
                 const {error}=await supabase.auth.signOut({scope:'local'})
                 if(error)throw error
+                writeMessageDrafts(session.user.id,{})
                 clearOfflineSession()
                 setSession(null)
               }catch(error){
