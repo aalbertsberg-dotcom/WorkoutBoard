@@ -5,7 +5,11 @@ import {findExerciseNameSuggestions} from './exerciseIdentity.js'
 // Screen/keyboard-aware placement, also used in browser regressions.
 export function suggestionPosition(rect,viewport,results=5){
   const top=Number(viewport?.top)||0
-  const bottom=top+(Number(viewport?.height)||window.innerHeight)
+  const viewportBottom=top+(Number(viewport?.height)||window.innerHeight)
+  // Fixed mobile navigation is outside the document scroll area. Reserve its
+  // actual occupied space so a suggestion cannot sit behind a tab button.
+  const navTop=viewport?.navigationTop
+  const bottom=Number.isFinite(navTop)&&navTop>top+60?Math.min(viewportBottom,navTop):viewportBottom
   const width=Math.min(Math.max(180,rect.width),Math.max(180,window.innerWidth-24))
   const left=Math.min(Math.max(12,rect.left),Math.max(12,window.innerWidth-width-12))
   const desired=Math.min(268,37+Math.min(5,results)*44)
@@ -13,10 +17,11 @@ export function suggestionPosition(rect,viewport,results=5){
   const spaceAbove=Math.max(0,rect.top-top-10)
   const above=(spaceBelow<Math.min(160,desired)&&spaceAbove>spaceBelow)
   const room=above?spaceAbove:spaceBelow
-  const maxHeight=Math.max(36,Math.min(desired,room))
+  const maxHeight=Math.min(Math.max(36,Math.min(desired,room)),Math.max(36,bottom-top-10))
   const listTop=above?rect.top-maxHeight-6:rect.bottom+6
-  return {position:'fixed',zIndex:3600,left,top:Math.max(top+5,listTop),width,
-    maxHeight:Math.min(maxHeight,Math.max(36,bottom-top-10)),overflowY:'auto'}
+  const safeTop=Math.max(top+5,Math.min(listTop,bottom-maxHeight-5))
+  return {position:'fixed',zIndex:3600,left,top:safeTop,width,
+    maxHeight,overflowY:'auto',boxSizing:'border-box'}
 }
 
 // Bounded suggestions. Always allow new free-text names.
@@ -51,8 +56,12 @@ export default function ExerciseNamePicker({
         const rect=root.current?.querySelector('input')?.getBoundingClientRect()
         if(!rect)return
         const vv=window.visualViewport
+        const nav=document.querySelector('.app-level-mobile-nav')
+        const navRect=nav?.getBoundingClientRect()
+        const navigationTop=navRect?.height>0&&getComputedStyle(nav).position==='fixed'
+          ?navRect.top:undefined
         setPlacement(suggestionPosition(rect,{
-          top:vv?.offsetTop||0,height:vv?.height||window.innerHeight
+          top:vv?.offsetTop||0,height:vv?.height||window.innerHeight,navigationTop
         },matches.length))
       })
     }

@@ -197,3 +197,6 @@ Have a user check the public download link in a logged-out browser, install the 
 
 ## Me navigation flow — 2026-12-05
 - Reviewed actual Me, subpage navigation and UI tests. Prior d1d57b19 build/browser checks passed. Candidate groups the existing six Me destinations, promotes calculator/estimated maxes/baseline tests to direct strength tools, groups Settings by purpose, makes app-update controls expandable, keeps What's New a direct link, and compacts Back/title layout. Pinned bodyweight shortcut opens measurements directly; existing Progress deep links and Back routes preserved. Added tests for direct access and update discovery. No data changes. Combined release remains gated on CI and team-status database validation; physical APK verification pending.
+
+## Mobile exercise-name suggestion regression — 2026-12-05
+- Me flow candidate 490b6547 build passed, browser 219 passed/1 failed on Android-sized exercise history matching. Logs confirmed fixed bottom Plan tab intercepted suggestion clicks; not a stale test assertion. Fixed dropdown placement using measured mobile nav top and clamped bounds; regression explicitly checks no overlap and still performs real click, link and unlink. No history data changed. Re-run CI before release.
