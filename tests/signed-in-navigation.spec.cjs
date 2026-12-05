@@ -1290,6 +1290,9 @@ test('iPhone regression: populated notification thread opens and sends without a
  await page.getByRole('button',{name:'Open messages'}).click()
  await page.locator('.ws-chat-list-row').first().click()
  await expect(page.locator('.ws-chat-messages')).toContainText('Reply from browser')
+ await page.reload()
+ await expect(page.locator('.ws-chat-thread')).toBeVisible()
+ await expect(page.locator('.ws-chat-messages')).toContainText('Reply from browser')
  expect(errors).toEqual([])
 })
 test('iPhone regression: recovered summary shows fifteen sets and readable exercise labels',async({page,browserName})=>{

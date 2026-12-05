@@ -3,7 +3,7 @@ import {InstallAppButton,AppUpdateControls,ExportDataButton} from './productFeat
 import {AccountSecurityPanel,BackupRestorePanel,WorkoutSettingsPanel} from './advancedFeatures'
 import {MeSection,MeDisplayNameEditor,MeOneRmEditor} from './MeSections'
 import {ProgressToolbox} from './trainingTools'
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {isNativeAndroid} from './androidUpdates.js'
 import WorksetInbox from './WorksetInbox.jsx'
 import {ScreenErrorBoundary} from './WorksetErrorBoundary.jsx'
@@ -28,6 +28,14 @@ export default function MePage({
 }){
   const savedNav=()=>window.history.state?.tab==='me'?window.history.state:null
   const [meView,setMeView]=useState(()=>savedNav()?.meView||'home')
+  const handledHomeRequest=useRef(homeRequest)
+  const savedInbox=()=>{const value=savedNav()?.meInbox;return value?.userId===session?.user?.id?value:null}
+  const rememberInbox=(view,chatId=null)=>{
+    const state=savedNav()
+    if(state?.meView==='inbox'&&session?.user?.id)window.history.replaceState({...state,meInbox:{userId:session.user.id,requestId:inboxRequest?.id||0,view,chatId,groupId:null}},'',window.location.href)
+  }
+  const inboxStart=savedInbox()
+  const useSavedInbox=Boolean(inboxStart&&(!inboxRequest?.id||inboxStart.requestId===inboxRequest.id))
   const shortcutKey='workset:me-shortcuts:'+session?.user?.id
   const [shortcuts,setShortcuts]=useState(()=>{try{const x=JSON.parse(localStorage.getItem(shortcutKey)||'[]');return Array.isArray(x)?x:[]}catch{return []}})
   const [shortcutNotice,setShortcutNotice]=useState('')
@@ -93,13 +101,16 @@ export default function MePage({
   useEffect(()=>{if(autoOpenSection)jumpToTrack(autoOpenSection)},[autoOpenSection])
   useEffect(()=>{
     if(!inboxRequest?.id)return
+    if(savedNav()?.meView==='inbox'&&savedInbox()?.requestId===inboxRequest.id)return
     openMeView('inbox')
     const state=savedNav()
-    if(state)window.history.replaceState({...state,meInbox:{view:inboxRequest.view,chatId:inboxRequest.chatId,groupId:inboxRequest.groupId}},'',window.location.href)
+    if(state)window.history.replaceState({...state,meInbox:{userId:session?.user?.id,requestId:inboxRequest.id,view:inboxRequest.view,chatId:inboxRequest.chatId,groupId:inboxRequest.groupId}},'',window.location.href)
   },[inboxRequest?.id])
   useEffect(()=>{
     // Progress deep links to edit a specific field take precedence over the
     // header's previous "Me home" request.
+    if(homeRequest===handledHomeRequest.current)return
+    handledHomeRequest.current=homeRequest
     if(homeRequest>0&&!inboxRequest?.id&&!autoOpenSection)openMeView('home',{replace:Boolean(savedNav()?.meFromProgress)})
   },[homeRequest])
   return <section className={'page-section me-page me-view-'+meView} aria-label="Me">
@@ -172,9 +183,10 @@ export default function MePage({
     </div>
       <ScreenErrorBoundary key={session?.user?.id||'signed-out'} label="Messages" onExit={()=>openMeView('home')}>
       <WorksetInbox session={session} profile={profile} setProfile={setProfile} friends={friends}
-        initialView={(inboxRequest?.id?inboxRequest.view:savedNav()?.meInbox?.view)||'notifications'}
-        initialChatId={(inboxRequest?.id?inboxRequest.chatId:savedNav()?.meInbox?.chatId)||null}
-        initialProgramGroupId={(inboxRequest?.id?inboxRequest.groupId:savedNav()?.meInbox?.groupId)||null}
+        initialView={(useSavedInbox?inboxStart.view:inboxRequest?.id?inboxRequest.view:null)||'notifications'}
+        initialChatId={(useSavedInbox?inboxStart.chatId:inboxRequest?.id?inboxRequest.chatId:null)||null}
+        initialProgramGroupId={(useSavedInbox?inboxStart.groupId:inboxRequest?.id?inboxRequest.groupId:null)||null}
+        onNavigation={rememberInbox}
         openRequest={inboxRequest?.id||0}
         onOpenTogether={onInboxOpenTogether} onAcceptLive={onInboxAcceptLive}/>
       </ScreenErrorBoundary>

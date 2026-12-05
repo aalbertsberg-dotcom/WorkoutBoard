@@ -10,12 +10,14 @@ export default function WorksetInbox(props){
 
 function AccountInbox({
   session,profile,setProfile,friends=[],onOpenTogether,onAcceptLive,
-  initialView='notifications',initialChatId=null,initialProgramGroupId=null,openRequest=0
+  initialView='notifications',initialChatId=null,initialProgramGroupId=null,openRequest=0,onNavigation
 }){
   const userId=session?.user?.id
   const [view,setView]=useState('notifications')
   const [notifications,setNotifications]=useState([])
   const [chats,setChats]=useState([])
+  const [chatsLoaded,setChatsLoaded]=useState(false)
+  const [messagesLoaded,setMessagesLoaded]=useState(false)
   const [chatMembers,setChatMembers]=useState([])
   const [activeChat,setActiveChat]=useState('')
   const [messages,setMessages]=useState([])
@@ -86,7 +88,7 @@ function AccountInbox({
     if(!mounted.current||version!==chatsVersion.current)return
     if(joinError){setError('Messages: '+joinError.message);return}
     const ids=Array.isArray(joined)?joined.filter(row=>row&&typeof row.chat_id==='string').map(row=>row.chat_id):[]
-    if(!ids.length){setChats([]);setChatMembers([]);return}
+    if(!ids.length){setChats([]);setChatMembers([]);setChatsLoaded(true);return}
     const [found,allMembers]=await Promise.all([
       supabase.from('workset_chats')
         .select('id,kind,title,created_by,program_group_id,updated_at').in('id',ids)
@@ -97,6 +99,7 @@ function AccountInbox({
     if(found.error||allMembers.error){setError((found.error||allMembers.error).message);return}
     setChats(Array.isArray(found.data)?found.data.filter(row=>row&&typeof row.id==='string'):[])
     setChatMembers(Array.isArray(allMembers.data)?allMembers.data.filter(row=>row&&typeof row.chat_id==='string'):[])
+    setChatsLoaded(true)
   },[userId])
 
   const loadMessages=useCallback(async(id)=>{
@@ -108,6 +111,7 @@ function AccountInbox({
     if(!mounted.current||version!==messagesVersion.current||activeChatRef.current!==id)return false
     if(loadError){setError('Messages: '+loadError.message);return false}
     setMessages(Array.isArray(data)?data.filter(row=>row&&typeof row.id==='string'&&typeof row.body==='string').slice().reverse():[])
+    setMessagesLoaded(true)
     return true
   },[userId])
 
@@ -147,6 +151,8 @@ function AccountInbox({
     const selection=++selectionVersion.current
     const current=()=>mounted.current&&selectionVersion.current===selection&&activeChatRef.current===id
     activeChatRef.current=id
+    onNavigation?.('messages',id)
+    setMessagesLoaded(false)
     setActiveChat(id);setMessages([]);setGroupNames({});setNewChat('');setView('messages')
     const loaded=await loadMessages(id)
     if(!current())return
@@ -338,8 +344,8 @@ function AccountInbox({
     <div className="ws-inbox-panel ws-inbox-inline">
       <div className="ws-inbox-top"><strong>Inbox &amp; messages</strong></div>
       <div className="ws-inbox-tabs">
-        <button type="button" className={view==='notifications'?'selected':''} onClick={()=>setView('notifications')}>Notifications{unread>0?' ('+unread+')':''}</button>
-        <button type="button" className={view==='messages'?'selected':''} onClick={()=>{setView('messages');loadChats()}}>Messages</button>
+        <button type="button" className={view==='notifications'?'selected':''} onClick={()=>{setView('notifications');onNavigation?.('notifications')}}>Notifications{unread>0?' ('+unread+')':''}</button>
+        <button type="button" className={view==='messages'?'selected':''} onClick={()=>{setView('messages');onNavigation?.('messages',activeChatRef.current||null);loadChats()}}>Messages</button>
       </div>
       {error&&<p className="ws-inbox-error" role="alert">{error}</p>}
       {status&&<p className="ws-inbox-status" role="status">{status}</p>}
@@ -369,9 +375,9 @@ function AccountInbox({
         </div>
       </>:<>
         {activeChat?<div className="ws-chat-thread">
-          <div className="ws-chat-thread-head"><button type="button" onClick={()=>{++selectionVersion.current;++messagesVersion.current;activeChatRef.current='';setActiveChat('');setMessages([]);setGroupNames({})}}>←</button><strong>{chatLabel(current)}</strong></div>
+          <div className="ws-chat-thread-head"><button type="button" onClick={()=>{++selectionVersion.current;++messagesVersion.current;activeChatRef.current='';onNavigation?.('messages');setActiveChat('');setMessages([]);setMessagesLoaded(false);setGroupNames({})}}>←</button><strong>{chatLabel(current)}</strong></div>
           <div className="ws-chat-messages" aria-live="polite">
-            {!messages.length&&<p className="ws-inbox-empty">Start the conversation.</p>}
+            {!messages.length&&<p className="ws-inbox-empty" role="status">{messagesLoaded?'Start the conversation.':error?'Messages could not load.':'Loading messages…'}</p>}
             {messages.map(m=><div className={'ws-chat-bubble '+(m.sender_user_id===userId?'mine':'theirs')} key={m.id}>
               <small>{displaySender(m.sender_user_id)} · {formatTime(m.created_at)}</small>
               <div>{m.body}</div>
@@ -380,7 +386,7 @@ function AccountInbox({
           </div>
           <form className="ws-chat-composer" onSubmit={send}>
             <textarea value={draft} onChange={e=>setDraft(e.target.value)} maxLength={2000} rows={2} placeholder="Write a message…"/>
-            <button type="submit" disabled={busy||!draft.trim()}>Send</button>
+            <button type="button" onClick={send} disabled={busy||!draft.trim()}>Send</button>
           </form>
         </div>:<div className="ws-inbox-scroll">
           <div className="ws-inbox-toolbar"><strong>Conversations</strong><button type="button" onClick={()=>setNewChat(v=>v?'':'choose')}>+ New</button></div>
@@ -398,7 +404,7 @@ function AccountInbox({
             <input value={groupTitle} onChange={e=>setGroupTitle(e.target.value)} maxLength={80} placeholder="Group conversation name"/>
             <button type="button" onClick={startGroup} disabled={busy||groupFriends.length<2||groupTitle.trim().length<2}>Create group chat ({groupFriends.length})</button>
           </div>}
-          {!chats.length&&<p className="ws-inbox-empty">No conversations yet. Start with a friend or a program group.</p>}
+          {!chats.length&&<p className="ws-inbox-empty" role="status">{chatsLoaded?'No conversations yet. Start with a friend or a program group.':error?'Conversations could not load.':'Loading conversations…'}</p>}
           {chats.map(chat=><button type="button" className="ws-chat-list-row" key={chat.id} onClick={()=>selectChat(chat.id)}>
             <strong>{chatLabel(chat)}</strong><span>{chat.kind==='direct'?'Private message':chat.kind==='program'?'Program group':'Group chat'}</span>
             <small>{formatTime(chat.updated_at)}</small>
