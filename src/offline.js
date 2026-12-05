@@ -110,23 +110,35 @@ export function getPendingOfflineCount(userId=null){
   const queue=queueRead()
   return userId?queue.filter(op=>op.userId===userId).length:queue.length
 }
-export async function queueUpsert({userId,table,payload,onConflict='id',dedupeKey=null}){
-  if(!userId||!table||!payload)throw new Error('Cannot queue an incomplete workout update')
-  assertQueueOwner(userId,payload)
+export async function queueUpserts(operations){
+  for(const {userId,table,payload} of operations){
+    if(!userId||!table||!payload)throw new Error('Cannot queue an incomplete workout update')
+    assertQueueOwner(userId,payload)
+  }
   return exclusive(async()=>{
     await hydrateOfflineQueue()
-    const key=dedupeKey||('upsert:'+table+':'+(payload.id||payload.measured_on||offlineUuid()))
-    const next={
-      id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,
-      dedupeKey:key,createdAt:new Date().toISOString()
+    let queue=[...queueRead()]
+    const added=[]
+    for(const {userId,table,payload,onConflict='id',dedupeKey=null} of operations){
+      const key=dedupeKey||('upsert:'+table+':'+(payload.id||payload.measured_on||offlineUuid()))
+      const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString()}
+      queue=queue.filter(op=>!(op.userId===userId&&op.table===table&&op.dedupeKey===key))
+      queue.push(next);added.push(next)
     }
-    // A nutrition entry and workout may share an ID or custom dedupe key;
-    // updates must never silently discard an unrelated table's pending edit.
-    const queue=queueRead().filter(op=>!(op.userId===userId&&op.table===table&&op.dedupeKey===key))
-    queue.push(next)
     await writeQueue(queue)
-    return next
+    return added
   })
+}
+export async function queueUpsert(operation){return (await queueUpserts([operation]))[0]}
+export function pendingCompletedWorkouts(userId){
+  if(!userId)return []
+  return queueRead().filter(op=>op.userId===userId&&op.table==='training_sessions'&&
+    op.payload?.user_id===userId&&op.payload?.completed_at).map(op=>({...op.payload,__pendingSync:true}))
+}
+export function mergePendingHistory(serverRows,pendingRows){
+  const rows=new Map((serverRows||[]).map(row=>[row.id,row]))
+  for(const row of pendingRows||[])if(!rows.has(row.id))rows.set(row.id,row)
+  return [...rows.values()].sort((a,b)=>String(b.completed_at||'').localeCompare(String(a.completed_at||'')))
 }
 const queueNetworkFailure=async opts=>{
   try{
@@ -182,8 +194,8 @@ export function syncOfflineQueue(supabase,userId){
     const pending=getPendingOfflineCount(userId)
     const error=lastError?.message||null
     emitOfflineChange({synced,pending,error})
-    if(synced>0&&pending===0){
-      try{window.dispatchEvent(new CustomEvent('workset:offline-synced',{detail:{synced}}))}catch{}
+    if(synced>0){
+      try{window.dispatchEvent(new CustomEvent('workset:offline-synced',{detail:{synced,pending}}))}catch{}
     }
     return {synced,pending,error:lastError}
   })()

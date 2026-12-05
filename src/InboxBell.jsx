@@ -3,7 +3,10 @@ import {createPortal} from 'react-dom'
 import {supabase} from './supabase'
 
 // Lightweight header preview. The complete inbox lives in Me, not in a modal.
-export default function InboxBell({session,onOpenInbox}){
+export default function InboxBell(props){
+  return <AccountBell key={props.session?.user?.id||'signed-out'} {...props}/>
+}
+function AccountBell({session,onOpenInbox}){
   const userId=session?.user?.id
   const activeUserRef=useRef(userId)
   activeUserRef.current=userId
@@ -50,21 +53,18 @@ export default function InboxBell({session,onOpenInbox}){
     const interval=window.setInterval(load,12000)
     const focus=()=>load()
     window.addEventListener('focus',focus)
-    return()=>{window.clearInterval(interval);window.removeEventListener('focus',focus)}
+    return()=>{++requestVersion.current;window.clearInterval(interval);window.removeEventListener('focus',focus)}
   },[userId,load])
 
   useEffect(()=>{
     if(!open)return
     const outside=event=>{if(root.current&&!root.current.contains(event.target)&&!popoverRef.current?.contains(event.target))setOpen(false)}
     const escape=event=>{if(event.key==='Escape')setOpen(false)}
-    const escapeScroll=()=>setOpen(false)
     document.addEventListener('pointerdown',outside)
     document.addEventListener('keydown',escape)
-    window.addEventListener('scroll',escapeScroll,{passive:true})
     return()=>{
       document.removeEventListener('pointerdown',outside)
       document.removeEventListener('keydown',escape)
-      window.removeEventListener('scroll',escapeScroll)
     }
   },[open])
 

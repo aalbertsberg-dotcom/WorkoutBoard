@@ -6,14 +6,16 @@ import {ProgressToolbox} from './trainingTools'
 import {useEffect,useState} from 'react'
 import {isNativeAndroid} from './androidUpdates.js'
 import WorksetInbox from './WorksetInbox.jsx'
+import {ScreenErrorBoundary} from './WorksetErrorBoundary.jsx'
 import ExerciseHistoryManager from './ExerciseHistoryManager.jsx'
 import WhatsNewPage from './WhatsNewPage.jsx'
+import {HelpTips} from './WelcomeTour.jsx'
 
 /** The Me landing page is navigation-first, with secondary tools closed by default.
  * Existing tools are mounted only when explicitly expanded. */
 export default function MePage({
   session,displayName,onSaveDisplayName,onOpenHistory,onReviewLatest,onOpenNutrition,onOpenProgress,
-  onOpenWeight,onOpenPrograms,
+  onOpenWeight,onOpenPrograms,onReplayWelcomeTour,
   profile,setProfile,progress,lifts,formatWeight,programs,dbNameToProgram,
   oneRepMaxes,onSaveOneRm,oneRmWeight,setOneRmWeight,oneRmReps,setOneRmReps,
   oneRmEstimate,oneRmRounded,oneRmTrainingMax,oneRmLift,setOneRmLift,oneRmNotice,
@@ -29,7 +31,7 @@ export default function MePage({
   const shortcutKey='workset:me-shortcuts:'+session?.user?.id
   const [shortcuts,setShortcuts]=useState(()=>{try{const x=JSON.parse(localStorage.getItem(shortcutKey)||'[]');return Array.isArray(x)?x:[]}catch{return []}})
   const [shortcutNotice,setShortcutNotice]=useState('')
-  const shortcutOptions=[['review','Latest workout summary',onReviewLatest],['nutrition','Log food & water',onOpenNutrition],['weight','Log bodyweight',onOpenWeight],['strength','Update 1RMs',()=>jumpToTrack('strength')],['progress','View progress',onOpenProgress]]
+  const shortcutOptions=[['review','Latest workout summary',onReviewLatest],['nutrition','Log food & water',onOpenNutrition],['weight','Log bodyweight',()=>jumpToTrack('measurements')],['strength','Update 1RMs',()=>jumpToTrack('strength')],['progress','View progress',onOpenProgress]]
   const toggleShortcut=key=>{
     const next=shortcuts.includes(key)?shortcuts.filter(x=>x!==key):[...shortcuts,key].slice(-2)
     try{localStorage.setItem(shortcutKey,JSON.stringify(next));setShortcuts(next);setShortcutNotice('Shortcuts saved on this device.')}catch{setShortcutNotice('Could not save shortcuts.')}
@@ -59,7 +61,7 @@ export default function MePage({
     }
     setMeView(view)
     if(!track)setTrackTarget(null)
-    window.scrollTo({top:0,behavior:'instant'})
+    window.scrollTo({top:0,behavior:'auto'})
   }
   useEffect(()=>{
     const restore=event=>{
@@ -67,7 +69,7 @@ export default function MePage({
       setMeView(event.state.meView||'home')
       setTrackTarget(event.state.meTrack||null)
       if(event.state.meTrack)setTrackRequest(n=>n+1)
-      window.scrollTo({top:0,behavior:'instant'})
+      window.scrollTo({top:0,behavior:'auto'})
     }
     window.addEventListener('popstate',restore)
     return()=>window.removeEventListener('popstate',restore)
@@ -112,6 +114,8 @@ export default function MePage({
 
     {shortcutOptions.some(([key,,action])=>shortcuts.includes(key)&&action)&&<div className="me-personal-shortcuts" aria-label="Pinned actions">{shortcutOptions.filter(([key,,action])=>shortcuts.includes(key)&&action).map(([key,label,action])=><button type="button" key={key} onClick={()=>action()}>{label} ›</button>)}</div>}
     <nav className="me-quick-links me-main-menu" aria-label="Me menu">
+      <div className="me-menu-group" role="group" aria-label="Your training">
+        <h3 className="me-section-group-label">Your training</h3>
       <button type="button" onClick={onOpenHistory}>
         <span className="me-shortcut-icon" aria-hidden="true">▦</span>
         <span><strong>Workout History</strong><small>Calendar and completed workouts</small></span>
@@ -132,11 +136,19 @@ export default function MePage({
         <span><strong>Training &amp; Goals</strong><small>1RMs, exercise names, weight and goals</small></span>
         <b aria-hidden="true">›</b>
       </button>
+      </div>
+      <div className="me-menu-group" role="group" aria-label="Account and help">
+        <h3 className="me-section-group-label">Account &amp; help</h3>
+      <button type="button" onClick={()=>openMeView('help')}>
+        <span className="me-shortcut-icon" aria-hidden="true">?</span>
+        <span><strong>Help &amp; Tips</strong><small>Quick answers and welcome tour</small></span><b aria-hidden="true">›</b>
+      </button>
       <button type="button" onClick={()=>openMeView('settings')}>
         <span className="me-shortcut-icon" aria-hidden="true">⚙</span>
         <span><strong>Settings &amp; Account</strong><small>Preferences, security and support</small><small className="me-version-label">WorkSet v{__WORKSET_APP_VERSION__} · Version &amp; updates</small></span>
         <b aria-hidden="true">›</b>
       </button>
+      </div>
     </nav>
     {isAdmin&&<button type="button" className="me-admin-link" onClick={onOpenAdmin}>
       <span><strong>Administration</strong><small>Manage WorkSet and feedback</small></span>
@@ -144,6 +156,12 @@ export default function MePage({
     </button>}
 
 
+    </>:meView==='help'?<>
+    <div className="me-subpage-header">
+      <button type="button" className="me-subpage-back" onClick={()=>openMeView('home')} aria-label="Back to Me">← Me</button>
+      <h2>Help &amp; Tips</h2><p>Find your way around WorkSet.</p>
+    </div>
+    <HelpTips onReplay={onReplayWelcomeTour}/>
     </>:meView==='inbox'?<>
     <div className="me-subpage-header">
       <button type="button" className="me-subpage-back" onClick={()=>openMeView('home')} aria-label="Back to Me">
@@ -152,12 +170,14 @@ export default function MePage({
       <h2>Inbox &amp; Messages</h2>
       <p>Notifications, invitations and private conversations</p>
     </div>
+      <ScreenErrorBoundary key={session?.user?.id||'signed-out'} label="Messages" onExit={()=>openMeView('home')}>
       <WorksetInbox session={session} profile={profile} setProfile={setProfile} friends={friends}
         initialView={(inboxRequest?.id?inboxRequest.view:savedNav()?.meInbox?.view)||'notifications'}
         initialChatId={(inboxRequest?.id?inboxRequest.chatId:savedNav()?.meInbox?.chatId)||null}
         initialProgramGroupId={(inboxRequest?.id?inboxRequest.groupId:savedNav()?.meInbox?.groupId)||null}
         openRequest={inboxRequest?.id||0}
         onOpenTogether={onInboxOpenTogether} onAcceptLive={onInboxAcceptLive}/>
+      </ScreenErrorBoundary>
 
     </>:meView==='training'?<>
     <div className="me-subpage-header">
@@ -168,8 +188,9 @@ export default function MePage({
       <p>Edit training details whenever you need to</p>
     </div>
     <div className="me-section-group">
-      <MeSection id="strength" title="Track Strength &amp; 1RMs"
-        description="Edit saved maxes, use the calculator or take a baseline test" icon="◆"
+      <h3 className="me-section-group-label">Strength tools</h3>
+      <MeSection id="strength" title="Saved 1RMs"
+        description="View and update your full one-rep maxes" icon="◆"
         openOnRequest={trackTarget==='strength'?trackRequest:0}>
         <section className="me-inner-card" aria-label="Current 1 rep maxes">
           <div className="me-inner-heading">
@@ -179,6 +200,7 @@ export default function MePage({
           <p>Enter your full actual or estimated 1RM, not your training max. Programs using TM calculate 85% automatically; other programs use the full saved 1RM. See each program's weight calculation in Plan.</p>
           <MeOneRmEditor lifts={lifts} values={oneRepMaxes} onSave={onSaveOneRm}/>
         </section>
+      </MeSection>
 
         <MeSection id="strength-calculator" title="1RM Calculator"
           description="Estimate a max from your weight and reps" icon="≈">
@@ -255,22 +277,22 @@ export default function MePage({
           </div>
           </section>
         </MeSection>
-      </MeSection>
 
+      <h3 className="me-section-group-label">Personal tracking</h3>
       <MeSection id="exercise-names" title="Exercise Names &amp; History"
         description="Review and match exercise names at any time" icon="≡"
         openOnRequest={trackTarget==='exercise-names'?trackRequest:0}>
         <ExerciseHistoryManager session={session}/>
       </MeSection>
 
-      <MeSection id="measurements" title="Track Weight &amp; Measurements"
+      <MeSection id="measurements" title="Weight &amp; Measurements"
         description="Log today's weight, body measurements and check-ins" icon="◫"
         openOnRequest={trackTarget==='measurements'?trackRequest:0}>
         <ProgressToolbox session={session} legacyHistory={progress.completed}
           formatWeight={formatWeight} onlyTab="Measurements"/>
       </MeSection>
 
-      <MeSection id="goals" title="Track Goals"
+      <MeSection id="goals" title="Training Goals"
         description="Set and update training targets" icon="◎"
         openOnRequest={trackTarget==='goals'?trackRequest:0}>
         <ProgressToolbox session={session} legacyHistory={progress.completed}
@@ -289,11 +311,8 @@ export default function MePage({
       <h2>Settings &amp; Account</h2>
       <p>Manage WorkSet preferences and your account</p>
     </div>
-    <AppUpdateControls onRefresh={onRefreshWorkset} refreshBlocked={refreshBlocked}/>
-    <button type="button" className="whats-new-link" onClick={()=>openMeView('updates')}>
-      <span><strong>What's New</strong><small>Update history · features, fixes and improvements</small></span><b aria-hidden="true">›</b>
-    </button>
     <div className="me-section-group">
+      <h3 className="me-section-group-label">Personal preferences</h3>
       <MeSection id="shortcuts" title="Quick shortcuts" description="Pin up to two actions to Me" icon="★">
         <div className="me-inner-card"><p>Choose up to two actions. Selecting a third replaces the oldest. Saved privately on this device.</p>
           {shortcutOptions.map(([key,label])=><label className="me-shortcut-choice" key={key}><input type="checkbox" checked={shortcuts.includes(key)} onChange={()=>toggleShortcut(key)}/>{label}</label>)}
@@ -301,20 +320,21 @@ export default function MePage({
         </div>
       </MeSection>
       <MeSection id="preferences" title="Workout Preferences"
-        description="Timers, sound, vibration and equipment" icon="⚙">
+        description="Timers, sound, vibration and equipment" icon="⚙" openOnRequest={trackTarget==='preferences'?trackRequest:0}>
         <WorkoutSettingsPanel session={session}/>
       </MeSection>
+      <h3 className="me-section-group-label">Account &amp; data</h3>
       <MeSection id="security" title="Account & Security"
-        description="Email confirmation and password access" icon="♧">
+        description="Email confirmation and password access" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
         <AccountSecurityPanel session={session} appUrl={appUrl}/>
       </MeSection>
       <MeSection id="app-data" title="App & Data"
-        description="Install, exports, backup and restore" icon="▣">
+        description="Install, exports, backup and restore" icon="▣" openOnRequest={trackTarget==='app-data'?trackRequest:0}>
         <div className="me-inner-card">
           <div className="me-inner-heading"><span className="card-label">APP</span><h4>Install WorkSet</h4></div>
           {isNativeAndroid()
-            ?<p>Installed Android app. Check and install signed APK updates above.</p>
-            :<><p>Add WorkSet to your home screen. Check for updates or refresh WorkSet above.</p>
+            ?<p>Installed Android app. Check for updates under App &amp; Support.</p>
+            :<><p>Add WorkSet to your home screen. Check for updates or refresh WorkSet under App &amp; Support.</p>
                 <InstallAppButton/></>}
         </div>
         <div className="me-inner-card">
@@ -324,8 +344,15 @@ export default function MePage({
         </div>
         <BackupRestorePanel session={session}/>
       </MeSection>
+      <h3 className="me-section-group-label">App &amp; support</h3>
+      <MeSection id="app-updates" title="App updates" description={'WorkSet v'+__WORKSET_APP_VERSION__+' · Check or install updates'} icon="↻">
+        <AppUpdateControls onRefresh={onRefreshWorkset} refreshBlocked={refreshBlocked}/>
+      </MeSection>
+      <button type="button" className="whats-new-link" onClick={()=>openMeView('updates')}>
+        <span><strong>What's New</strong><small>New features and improvements</small></span><b aria-hidden="true">›</b>
+      </button>
       <MeSection id="community" title="Community & Support"
-        description="Invitations and feedback" icon="♧">
+        description="Invitations and feedback" icon="♧" openOnRequest={trackTarget==='community'?trackRequest:0}>
         <div className="me-inner-card">
           <div className="me-inner-heading"><span className="card-label">INVITE</span><h4>Invite someone</h4></div>
           <p>Everyone receives their own account, programs, maxes, history and progress.</p>

@@ -76,7 +76,7 @@ test('Release requires pending workout protection, cache-versioning, and crash r
   const runner=read('src/productFeatures.jsx')
   assert.match(app,/const updateBlocked=Boolean/)
   assert.match(app,/offlineStatus\.pending>0/)
-  assert.match(app,/if\(!releaseUpdate\?\.buildId\|\|updateBlocked\)return/)
+  assert.match(app,/if\(Capacitor\.isNativePlatform\(\)\|\|!releaseUpdate\?\.buildId\|\|updateBlocked\)return/)
   assert.doesNotMatch(app,/reg\.unregister\(\)/)
   assert.match(sw,/workset-offline-v2-/)
   assert.match(sw,/matchAll/)
@@ -106,7 +106,8 @@ test('Release guard is initialized only after the workout progress helper',()=>{
 
 test('Update toast stays out of the way of an unfinished workout',()=>{
   const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8')
-  assert.match(app,/releaseUpdate&&!updateBlocked&&<div className="release-update-toast"/)
+  assert.match(app,/releaseUpdate&&!updateBlocked&&activeTab!=='me'&&!Capacitor\.isNativePlatform\(\)&&<div className="release-update-toast"/)
+  assert.match(app,/if\(!import\.meta\.env\.PROD\|\|Capacitor\.isNativePlatform\(\)\)return/)
 })
 
 test('Release updates are blocked until durable pending-workout queue has loaded',()=>{

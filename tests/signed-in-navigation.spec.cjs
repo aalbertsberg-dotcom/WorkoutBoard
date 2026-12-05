@@ -1,10 +1,19 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withAdmin=false}={}){
-  await page.addInitScript(user=>{
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
+  await page.addInitScript(({user,newSignup,tourCompleted})=>{
+    // The 4174 WebKit server deliberately uses same-origin mock API calls.
+    // A real service worker would bypass Playwright's page routes once it
+    // claims the page and send those fake requests to Vite's HTML fallback.
+    // Keep this UI regression fixture network-mocked, not an offline SW test.
+    if(location.port==='4174'&&'serviceWorker' in navigator){
+      Object.defineProperty(navigator.serviceWorker,'register',{
+        configurable:true,value:async()=>{throw new Error('Service worker disabled in mocked UI regression')}
+      })
+    }
     const expires=Math.floor(Date.now()/1000)+86400*365
-    localStorage.setItem('sb-example-auth-token',JSON.stringify({
+    localStorage.setItem(location.port==='4174'?'sb-127-auth-token':'sb-example-auth-token',JSON.stringify({
       access_token:'e2e.mock.access.token',
       refresh_token:'e2e-mock-refresh',
       expires_at:expires,
@@ -12,14 +21,19 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       token_type:'bearer',
       user:{id:user,aud:'authenticated',role:'authenticated',
         email:'tester@example.test',email_confirmed_at:'2026-01-01T00:00:00Z',
-        created_at:'2026-01-01T00:00:00Z',user_metadata:{},app_metadata:{}}
+        created_at:'2026-01-01T00:00:00Z',user_metadata:newSignup?{workset_welcome_tour:1,...(tourCompleted?{workset_welcome_completed:1}:{})}:{},app_metadata:{}}
     }))
-  },userId)
+  },{user:userId,newSignup,tourCompleted})
   let storedMaxes={squat:null,bench:197.33,deadlift:261.33,press:160}
   let storedAliases=[]
   let correctedSession=null
   let finishedTestSession=null
-  await page.route('https://example.supabase.co/**',async route=>{
+  let chatRead=false
+  const chatId='00000000-0000-4000-8000-000000000301'
+  const peerId='00000000-0000-4000-8000-000000000302'
+  const chatMessages=[{id:'message-1',chat_id:chatId,sender_user_id:peerId,body:'Hello from your teammate',created_at:new Date().toISOString()}]
+  // The WebKit test server uses a same-origin mock API, avoiding external DNS and CORS preflight differences. Chromium retains its existing mock endpoint.
+  await page.route(/^https:\/\/example\.supabase\.co\/|^http:\/\/127\.0\.0\.1:4174\/(?:auth|rest|storage|functions)\/v1\//,async route=>{
     const req=route.request(),url=req.url(),method=req.method()
     const headers={
       'Access-Control-Allow-Origin':'*',
@@ -29,8 +43,9 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     }
     if(method==='OPTIONS'){await route.fulfill({status:204,headers});return}
     if(url.includes('/auth/v1/user')){
+      const metadata=newSignup?{workset_welcome_tour:1,...(tourCompleted||method==='PUT'?{workset_welcome_completed:1}:{})}:{};
       await route.fulfill({status:200,contentType:'application/json',headers,
-        body:JSON.stringify({id:userId,aud:'authenticated',role:'authenticated',email:'tester@example.test',user_metadata:{},app_metadata:{}})})
+        body:JSON.stringify({id:userId,aud:'authenticated',role:'authenticated',email:'tester@example.test',email_confirmed_at:'2026-01-01T00:00:00Z',user_metadata:metadata,app_metadata:{}})})
       return
     }
     if(url.includes('/rest/v1/exercise_name_aliases')){
@@ -133,6 +148,22 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       await route.fulfill({status:200,contentType:'application/json',headers,body:'null'})
       return
     }
+    if(withRecoveredSession && method==='GET' && url.includes('/rest/v1/training_sessions')){
+      const now=new Date().toISOString()
+      const ex=[['Abductors',2700,90,10],['Other leg one',2360,80,10],['Hamstring curl one legged',1240,50,8],['Leg extensions',2700,90,10],['Leg press',9720,360,12]]
+      const row={id:'00000000-0000-4000-8000-000000000004',user_id:userId,title:'Recovered free workout',program:'Custom workout',session_date:now.slice(0,10),completed_at:now,total_volume:18720,workout:{exercises:ex.map(([name,volume,weight,reps])=>({name,done:true,result:'3 completed sets; '+volume+' lb total; heaviest '+weight+' lb for '+reps+' reps'})),recovered_summary:{exact_set_details_available:false,completion_time_known:false,exercises:ex.map(([name,volume,weight,reps])=>({name,volume,completed_sets:3,heaviest:{weight,reps}}))}}}
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([row])});return
+    }
+    if(withChat){
+      let response
+      if(url.includes('/rest/v1/workset_notifications'))response=[{id:'notice-1',kind:'message',title:'New message',body:'Hello from your teammate',related_id:chatId,created_at:new Date().toISOString(),read_at:chatRead?new Date().toISOString():null}]
+      else if(url.includes('/rest/v1/workset_chat_members'))response=[{chat_id:chatId,user_id:userId},{chat_id:chatId,user_id:peerId}]
+      else if(url.includes('/rest/v1/workset_chats'))response=new URL(url).searchParams.has('id')&&new URL(url).searchParams.get('id').startsWith('eq.')?{program_group_id:null}:[{id:chatId,kind:'direct',title:'Direct message',updated_at:new Date().toISOString()}]
+      else if(url.includes('/rest/v1/workset_chat_messages'))response=chatMessages.slice().reverse()
+      else if(url.includes('/rpc/mark_workset_chat_read')){chatRead=true;response=null}
+      else if(url.includes('/rpc/send_workset_message')){chatMessages.push({id:'message-'+(chatMessages.length+1),chat_id:chatId,sender_user_id:userId,body:req.postDataJSON().message_body,created_at:new Date().toISOString()});response=null}
+      if(response!==undefined){await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(response)});return}
+    }
     if(withStrengthSession && method==='GET' && url.includes('/rest/v1/training_sessions')){
       const now=new Date().toISOString()
       const row={
@@ -207,6 +238,10 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     await route.fulfill({status:200,contentType:'application/json',headers,body:'[]'})
   })
   await page.goto('/')
+  if(new URL(page.url()).port==='4174'){
+    // Fail immediately if a worker ever takes control of this fixture.
+    expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
+  }
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -694,7 +729,8 @@ test('Header messages icon opens a full Me inbox page; Me navigation returns hom
   await expect(page.locator('.me-main-menu')).toHaveCount(0)
   await page.getByRole('button',{name:'Me',exact:true}).click()
   await expect(page.locator('.me-view-home')).toBeVisible()
-  await expect(page.locator('.me-main-menu button')).toHaveCount(5)
+  await expect(page.locator('.me-main-menu button')).toHaveCount(6)
+  await expect(page.locator('.me-main-menu').getByRole('button',{name:/Help & Tips/})).toBeVisible()
   expect(errors).toEqual([])
 })
 
@@ -825,8 +861,14 @@ test('Me can link and unlink names later; previous workout records remain untouc
   await page.getByRole('group',{name:'Matching exercise names'})
     .getByRole('button',{name:/ISO lateral raises/}).click()
   await manager.getByRole('textbox',{name:'Preferred exercise name'}).fill('hammer')
-  await page.getByRole('group',{name:'Matching exercise names'})
-    .getByRole('button',{name:/Hammer ISO lateral/}).click()
+  const preferredSuggestions=page.getByRole('group',{name:'Matching exercise names'})
+  await expect(preferredSuggestions).toBeVisible()
+  await expect.poll(async()=>{
+    const list=await preferredSuggestions.boundingBox()
+    const nav=await page.locator('.app-level-mobile-nav').boundingBox()
+    return Boolean(list&&(!nav||list.y+list.height<=nav.y+1))
+  }).toBe(true)
+  await preferredSuggestions.getByRole('button',{name:/Hammer ISO lateral/}).click()
   page.once('dialog',dialog=>dialog.accept())
   await manager.getByRole('button',{name:'Link exercise history'}).click()
   await expect(manager.getByRole('status')).toContainText('Exercise history linked')
@@ -866,6 +908,7 @@ test('Settings survives refresh; browser Back returns to Me without leaving Work
   await signedIn(page)
   await page.getByRole('button',{name:'Me',exact:true}).click()
   await page.getByRole('button',{name:/Settings & Account/}).click()
+  await page.locator('[data-me-section="app-updates"] > .me-section-title > .me-section-toggle').click()
   await expect(page.getByRole('region',{name:'App updates'})).toBeVisible()
   await page.reload()
   await expect(page.locator('.me-view-settings')).toBeVisible()
@@ -971,19 +1014,21 @@ test('Program exercise preview is collapsed by default, expands and collapses wi
 })
 
 
-test("What's New is a Settings subpage with build history, reload and correct Back",async({page})=>{
+test("What's New shows user-facing updates only, with reload and correct Back",async({page})=>{
   await signedIn(page)
   await page.getByRole('button',{name:'Me',exact:true}).click()
   await page.getByRole('button',{name:/Settings & Account/}).click()
   await page.getByRole('button',{name:/What's New/}).click()
   const journal=page.locator('.whats-new-page')
   await expect(journal.getByRole('heading',{name:"What's New"})).toBeVisible()
-  await expect(journal.getByText(/Installed build/)).toBeVisible()
+  await expect(journal.getByRole('region',{name:'Installed version'})).toContainText('WorkSet v')
+  await expect(journal.getByText('Find your way around WorkSet')).toBeVisible()
+  await expect(journal.getByText(/Installed build|Complete technical history|Administration|automated test|GitHub/i)).toHaveCount(0)
+  await expect(journal.getByText('Workout totals and easier navigation')).toHaveCount(0)
+  await journal.getByRole('button',{name:'See earlier updates'}).click()
   await expect(journal.getByText('Workout totals and easier navigation')).toBeVisible()
-  await journal.getByText('Complete technical history',{exact:false}).click()
-  await expect(journal.getByLabel('Search changes')).toBeVisible()
-  await journal.getByLabel('Search changes').fill('not-a-real-workset-commit-123')
-  await expect(journal.getByText('No matching changes.')).toBeVisible()
+  await expect(journal.locator('a[href*="github.com"]')).toHaveCount(0)
+  await expect(journal.getByText(/Administration|automated test|technical history|installed build/i)).toHaveCount(0)
   await page.reload()
   await expect(journal).toBeVisible()
   await page.goBack()
@@ -1019,7 +1064,7 @@ test('Review latest workout corrects completed sets, previews volume and confirm
   await page.getByRole('button',{name:'Today',exact:true}).click()
   await expect(page.locator('.today-completed-entry')).toContainText('1,225 lb')
 })
-test('Optional quick actions persist on this device without changing the five main Me destinations',async({page})=>{
+test('Optional quick actions persist on this device without changing the six Me menu destinations',async({page})=>{
   await signedIn(page)
   await page.getByRole('button',{name:'Me',exact:true}).click()
   await page.getByRole('button',{name:/Settings & Account/}).click()
@@ -1029,7 +1074,8 @@ test('Optional quick actions persist on this device without changing the five ma
   await page.getByRole('button',{name:'Back to Me'}).click()
   const pinned=page.locator('.me-personal-shortcuts')
   await expect(pinned.getByRole('button')).toHaveCount(2)
-  await expect(page.locator('.me-main-menu button')).toHaveCount(5)
+  await expect(page.locator('.me-main-menu button')).toHaveCount(6)
+  await expect(page.locator('.me-main-menu').getByRole('button',{name:/Help & Tips/})).toBeVisible()
   await page.reload()
   await expect(pinned.getByRole('button')).toHaveCount(2)
   await pinned.getByRole('button',{name:/Log food & water/}).click()
@@ -1145,8 +1191,8 @@ test('Admin coaching management lives in Admin, not Together',async({page})=>{
  const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
  await nav.getByRole('button',{name:'Together',exact:true}).click()
  await expect(page.locator('.my-team-card')).toHaveCount(0)
- await expect(page.getByRole('button',{name:'Follow friends in program groups ›'})).toBeVisible()
- await page.getByRole('button',{name:'Follow friends in program groups ›'}).click()
+ await expect(page.getByRole('button',{name:'My Team · Follow program progress ›'})).toBeVisible()
+ await page.getByRole('button',{name:'My Team · Follow program progress ›'}).click()
  await expect(page.getByRole('heading',{name:'Program groups',exact:true})).toBeVisible()
  await nav.getByRole('button',{name:'Me',exact:true}).click()
  await page.getByRole('button',{name:/Administration/}).click()
@@ -1157,4 +1203,111 @@ test('Admin coaching management lives in Admin, not Together',async({page})=>{
  await card.getByRole('button',{name:'Cancel',exact:true}).click()
  await nav.getByRole('button',{name:'Together',exact:true}).click()
  await expect(page.locator('.my-team-card')).toHaveCount(0)
+})
+
+
+test('My Team shows member-specific next workout and private fallback',async({page})=>{
+ await signedIn(page)
+ const team='00000000-0000-4000-8000-000000000061',friend='00000000-0000-4000-8000-000000000062',other='00000000-0000-4000-8000-000000000063'
+ const now=new Date().toISOString()
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}
+ const respond=(route,rows)=>route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(rows)})
+ await page.route('https://example.supabase.co/rest/v1/program_groups?*',route=>respond(route,[{id:team,owner_user_id:userId,name:'Training crew',program_name:'12 Week Hybrid',join_code:'ABCDEF123456'}]))
+ await page.route('https://example.supabase.co/rest/v1/program_group_members?*',route=>respond(route,[{user_id:userId,display_name:'Me',share_workouts:true},{user_id:friend,display_name:'Teammate',share_workouts:true},{user_id:other,display_name:'Private member',share_workouts:false}]))
+ await page.route('https://example.supabase.co/rest/v1/program_group_member_status?*',route=>respond(route,[{user_id:friend,group_id:team,activity:'next',week:4,day_number:2,workout_title:'Bench Day',completed_count:13,total_count:48,updated_at:now}]))
+ const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
+ await nav.getByRole('button',{name:'Together',exact:true}).click()
+ await page.getByRole('button',{name:'My Team',exact:true}).click()
+ const roster=page.getByRole('region',{name:'Team member progress'})
+ const mate=roster.locator('.team-progress-member').filter({hasText:'Teammate'})
+ await expect(mate).toContainText('Week 4 · Day 2')
+ await expect(mate).toContainText('Bench Day')
+ await expect(mate).toContainText('13 of 48 workouts complete')
+ await expect(roster.locator('.team-progress-member').filter({hasText:'Private member'})).toContainText('Current program status not shared')
+ await expect(roster.getByRole('button',{name:'Share status'})).toBeVisible()
+})
+
+
+test('Existing accounts never get auto tour and can replay all five steps from Help',async({page})=>{
+ await signedIn(page)
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ const dialog=page.getByRole('alertdialog',{name:'WorkSet welcome tour'})
+ await expect(dialog).toHaveCount(0)
+ const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
+ await nav.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Help & Tips/}).click()
+ await page.getByRole('button',{name:'Replay welcome tour'}).click()
+ await expect(dialog).toContainText('1 OF 5')
+ await expect(dialog.getByRole('button',{name:'Back',exact:true})).toBeDisabled()
+ await dialog.getByRole('button',{name:'Next'}).click()
+ await expect(dialog).toContainText('2 OF 5')
+ await dialog.getByRole('button',{name:'Back',exact:true}).click()
+ for(let i=0;i<4;i++)await dialog.getByRole('button',{name:'Next'}).click()
+ await expect(dialog).toContainText('5 OF 5')
+ await dialog.getByRole('button',{name:'Get started'}).click()
+ await expect(dialog).toHaveCount(0)
+ await page.getByText('Training max vs. 1RM',{exact:true}).click()
+ await expect(page.getByText(/0.85 × your saved 1RM/)).toBeVisible()
+})
+test('New signup can skip and does not see automatic tour after reload',async({page})=>{
+ await signedIn(page,{newSignup:true})
+ const dialog=page.getByRole('alertdialog',{name:'WorkSet welcome tour'})
+ await expect(dialog).toBeVisible()
+ await dialog.getByRole('button',{name:'Skip'}).click()
+ await expect(dialog).toHaveCount(0)
+ await expect.poll(()=>page.evaluate(id=>localStorage.getItem('workset:welcome-tour:v1:'+id),userId)).toBe('done')
+ await page.reload()
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ await expect(dialog).toHaveCount(0)
+})
+test('Completed account metadata suppresses automatic tour on a fresh device',async({page})=>{
+ await signedIn(page,{newSignup:true,tourCompleted:true})
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ await expect(page.getByRole('alertdialog',{name:'WorkSet welcome tour'})).toHaveCount(0)
+})
+
+
+test('iPhone regression: populated notification thread opens and sends without app reload',async({page,browserName})=>{
+ const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log('Browser exception:',e.message)})
+ page.on('console',msg=>{if(msg.type()==='error')console.log('Browser console:',msg.text())})
+ const activate=locator=>browserName==='webkit'?locator.tap():locator.click()
+ await signedIn(page,{withChat:true})
+ const bell=page.getByRole('button',{name:/1 unread WorkSet notifications/})
+ await expect(bell).toBeVisible()
+ await activate(bell)
+ await activate(page.getByRole('region',{name:'Recent notifications'}).getByRole('button',{name:/New message/}))
+ await expect(page.locator('.app-header h1')).toHaveText('Me')
+ await expect(page.locator('.me-view-inbox')).toBeVisible()
+ await expect(page.locator('.ws-chat-thread')).toBeVisible()
+ await expect(page.locator('.ws-chat-messages')).toContainText('Hello from your teammate')
+ await page.getByPlaceholder('Write a message…').fill('Reply from browser')
+ await page.getByRole('button',{name:'Send',exact:true}).click()
+ await expect(page.locator('.ws-chat-messages')).toContainText('Reply from browser')
+ await expect(page.locator('.workset-crash-screen')).toHaveCount(0)
+ await expect(page.getByText("Messages couldn't open")).toHaveCount(0)
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await expect(page.locator('.me-view-home')).toBeVisible()
+ await page.getByRole('button',{name:'Open messages'}).click()
+ await page.locator('.ws-chat-list-row').first().click()
+ await expect(page.locator('.ws-chat-messages')).toContainText('Reply from browser')
+ expect(errors).toEqual([])
+})
+test('iPhone regression: recovered summary shows fifteen sets and readable exercise labels',async({page,browserName})=>{
+ page.on('pageerror',e=>console.log('Browser exception:',e.message))
+ page.on('console',msg=>{if(msg.type()==='error')console.log('Browser console:',msg.text())})
+ await signedIn(page,{withRecoveredSession:true})
+ const entry=page.locator('.today-completed-entry').filter({hasText:'Recovered free workout'})
+ if(browserName==='webkit')await entry.tap();else await entry.click()
+ await expect(page.locator('.app-header h1')).toHaveText('History')
+ const detail=page.locator('.history-detail')
+ await expect(detail).toContainText('18,720 lb')
+ await expect(detail.locator('.history-detail-kpis').getByText('15',{exact:true})).toBeVisible()
+ const row=detail.locator('.completion-exercise').filter({hasText:'Hamstring curl one legged'})
+ await expect(row).toContainText('3 completed sets')
+ await expect(row).toContainText('1,240 lb')
+ const title=await row.locator('strong').first().boundingBox()
+ expect(title.width).toBeGreaterThan(70)
+ await row.locator('summary').click()
+ await expect(row).toContainText('Individual weights and reps were not available')
+ await expect(detail.getByRole('button',{name:'Edit',exact:true})).toHaveCount(0)
 })

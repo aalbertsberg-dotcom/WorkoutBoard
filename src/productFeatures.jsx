@@ -5,7 +5,7 @@ import {readWorkoutFocus,saveWorkoutFocus,clearWorkoutFocus,resolveWorkoutFocus}
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { MetconTracker } from './advancedFeatures'
-import { offlineUuid, queueUpsert, upsertOfflineFirst, isOfflineError, readOfflineState, writeOfflineState } from './offline'
+import { offlineUuid, queueUpsert, queueUpserts, pendingCompletedWorkouts, upsertOfflineFirst, isOfflineError, readOfflineState, writeOfflineState } from './offline'
 import { OutdoorTracker, emptyOutdoorTrack, outdoorActivityKind, outdoorMetrics } from './outdoorTracking'
 import {describeOutdoorGps} from './gpsStatus.js'
 import GpsStatusBadge from './GpsStatusBadge.jsx'
@@ -209,6 +209,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     workout?.note||workout?.metcon?.distance||workout?.metcon?.duration||workout?.metcon?.calories
   ))
   const cancelRequestedRef=useRef(false)
+  const finishRequestedRef=useRef(false)
   const inFlightSaveRef=useRef(Promise.resolve())
   const revisionRef=useRef(0)
   const unsavedSinceRef=useRef(0)
@@ -348,6 +349,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     const switchedWorkout=lastRunnerWorkoutIdRef.current!==planned?.id
     lastRunnerWorkoutIdRef.current=planned?.id
     cancelRequestedRef.current=false
+    finishRequestedRef.current=false
     const incoming=withSetProgress({exercises:[],sleep:'',energy:'',pain:'',rpe:'',bodyweight:'',note:'',circuit_rounds:'',conditioningEnabled:false,metcon:{name:'',format:'',activity:'',duration:'',workTime:'',restTime:'',interval:'',rounds:'',reps:'',time:'',distance:'',calories:'',scale:'Rx',intensity:'Easy'},...(planned?.workout||{}),...(cached||{})})
     setWorkout(incoming)
     if(switchedWorkout){
@@ -464,11 +466,11 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
   },[planned?.user_id,planned?.id])
 
   useEffect(()=>{
-    if (!planned?.id || !focusDraftReady || saveState !== 'Unsaved' || cancelRequestedRef.current) return
+    if (!planned?.id || !focusDraftReady || saveState !== 'Unsaved' || cancelRequestedRef.current || finishRequestedRef.current) return
     if(!unsavedSinceRef.current)unsavedSinceRef.current=Date.now()
     const unsavedFor=Date.now()-unsavedSinceRef.current
     const timer=setTimeout(async()=>{
-      if(cancelRequestedRef.current)return
+      if(cancelRequestedRef.current||finishRequestedRef.current)return
       unsavedSinceRef.current=0
       setSaveState('Saving…')
       const updatedAt=new Date().toISOString()
@@ -482,7 +484,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       }))
       inFlightSaveRef.current=save
       const result=await save
-      if(!cancelRequestedRef.current&&revision===revisionRef.current)
+      if(!cancelRequestedRef.current&&!finishRequestedRef.current&&revision===revisionRef.current)
         setSaveState(result.error?'Save failed: '+result.error.message:result.offline?'Saved offline':'Saved')
     },autosaveDelayMs(unsavedFor,Boolean(workout.quick_cardio)))
     return ()=>clearTimeout(timer)
@@ -759,7 +761,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
   const bestEstimated1rm=strengthMetrics.e1rm
 
   const cancelWorkout=async()=>{
-    if(!planned?.id || cancelling)return
+    if(!planned?.id || cancelling || finishRequestedRef.current)return
     cancelRequestedRef.current=true
     setCancelling(true)
     // Wait for any earlier save to settle so it cannot overwrite cancellation.
@@ -822,7 +824,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     // Freeze at the actual tap, including time while Android suspended UI ticks.
     const finishedAtMs=Date.now()
     const completedTimerSeconds=quickCardioElapsedSeconds(workout,finishedAtMs)
-    if (!planned?.id || finishing || (quickCardio&&!canFinishQuickCardio(completedTimerSeconds,workout.metcon?.duration))) return
+    if (!planned?.id || finishing || finishRequestedRef.current || cancelRequestedRef.current || (quickCardio&&!canFinishQuickCardio(completedTimerSeconds,workout.metcon?.duration))) return
     if(cyclePending){setSaveState('Waiting for Week 6 test results before finishing.');return}
     if(isOriginalChallengeMaxTest(planned)){
       const testSets=(workout.exercises||[]).flatMap(item=>
@@ -835,7 +837,9 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         return
       }
     }
+    finishRequestedRef.current=true
     setFinishing(true)
+    try {
     const finishedOutdoor=nativeSteps?await readNativeSteps(nativeStepKey,workout.outdoor||emptyOutdoorTrack(quickOutdoorKind)):workout.outdoor
     await inFlightSaveRef.current.catch(()=>{})
     const now=new Date(finishedAtMs).toISOString()
@@ -902,7 +906,8 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       points:quickOutdoorMetrics.points,
       splits:quickOutdoorMetrics.splits,
     } : null
-    const generatedSessionId=offlineUuid()
+    // Reuse the plan UUID for new sessions so a lost response/retry does not create duplicates.
+    const generatedSessionId=pendingCompletedWorkouts(planned.user_id).find(row=>row.planned_workout_id===planned.id)?.id||planned.id
     const reviewCounts=completionCounts(finalWorkout)
     const completedSets=reviewCounts.sets
     const completedExercises=reviewCounts.exercises
@@ -925,24 +930,26 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       created_at:planned.created_at||now,
       updated_at:now,
     })
+    // Persist the exact final snapshot before attempting any network completion.
+    // Keep the draft if saving fails; only clear after confirmed save or durable queue.
+    await persistWorkoutDraft(planned.user_id,planned.id,finalWorkout)
     const finishLocally=async(sessionId)=>{
       try {
-      await queueUpsert({
+      const operations=[{
         userId:planned.user_id,
         table:'planned_workouts',
         payload:{...planned,status:'completed',workout:finalWorkout,updated_at:now},
         onConflict:'id',
         dedupeKey:'planned:'+planned.id,
-      })
-      await queueUpsert({
+      },{
         userId:planned.user_id,
         table:'training_sessions',
         payload:finishPayload(sessionId),
         onConflict:'id',
         dedupeKey:'training:'+sessionId,
-      })
+      }]
       if(sharedSessionId){
-        await queueUpsert({
+        operations.push({
           userId:planned.user_id,
           table:'session_results',
           payload:{
@@ -958,10 +965,12 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
           dedupeKey:'session-result:'+sharedSessionId+':'+planned.user_id,
         })
       }
+      await queueUpserts(operations)
       await clearWorkoutDraft(planned.user_id,planned.id)
       clearWorkoutFocus(planned.user_id,planned.id)
       }catch(error){
-        setSaveState('Finish not saved: '+(error?.message||'Storage unavailable'))
+        setSaveState('Finish not saved: '+(error?.message||'Storage unavailable')+'. Retry Finish.')
+        finishRequestedRef.current=false
         setFinishing(false)
         return
       }
@@ -987,12 +996,13 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       await finishLocally(generatedSessionId)
       return
     }
-    const existing=await supabase.from('training_sessions').select('id').eq('planned_workout_id',planned.id).maybeSingle()
+    const existing=await supabase.from('training_sessions').select('id').eq('planned_workout_id',planned.id).eq('user_id',planned.user_id).maybeSingle()
     if(existing.error&&isOfflineError(existing.error)){
       await finishLocally(generatedSessionId)
       return
     }
-    let error=existing.error||null
+    if(existing.error)throw existing.error
+    let error=null
     let trainingSessionId=existing.data?.id||null
     if (trainingSessionId) {
       const result=await supabase.from('training_sessions').update({
@@ -1002,12 +1012,12 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         estimated_1rm:challengeTestEstimate||bestEstimated1rm||null,
         shared_session_id:sharedSessionId||null,
         completed_at:now,updated_at:now
-      }).eq('id',trainingSessionId).select('id').single()
-      error=result.error
+      }).eq('id',trainingSessionId).eq('user_id',planned.user_id).select('id').single()
+      error=result.error||(!result.data?.id?new Error('Workout save could not be confirmed'):null)
       trainingSessionId=result.data?.id||trainingSessionId
     } else {
       const result=await supabase.from('training_sessions').insert(finishPayload(generatedSessionId)).select('id').single()
-      error=result.error
+      error=result.error||(!result.data?.id?new Error('Workout save could not be confirmed'):null)
       trainingSessionId=result.data?.id||generatedSessionId
     }
     if(error&&isOfflineError(error)){
@@ -1023,7 +1033,8 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         dedupeKey:'planned:'+planned.id,
       })
       if(plannedResult.error){
-        setSaveState('Finish failed: '+plannedResult.error.message)
+        setSaveState('Finish failed: '+plannedResult.error.message+'. Retry Finish.')
+        finishRequestedRef.current=false
         setFinishing(false)
         return
       }
@@ -1087,7 +1098,12 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         outdoor:completionOutdoor,offline:Boolean(plannedResult.offline),
       })
     } else {
-      setSaveState('Finish failed: '+error.message)
+      setSaveState('Finish failed: '+error.message+'. Retry Finish.')
+      finishRequestedRef.current=false
+    }
+    } catch(error){
+      finishRequestedRef.current=false
+      setSaveState('Finish not confirmed: '+(error?.message||'Connection unavailable')+'. Retry Finish; keep this workout open.')
     }
     setFinishing(false)
   }
@@ -1732,21 +1748,55 @@ function AndroidAppUpdateControls({refreshBlocked=false}){
   </section>;
 }
 
+// Capture the browser install prompt even before Me → App & Data is opened.
+let pendingInstallPrompt=null
+const installListeners=new Set()
+const notifyInstallListeners=()=>installListeners.forEach(fn=>fn())
+if(typeof window!=='undefined'){
+  window.addEventListener('beforeinstallprompt',event=>{
+    event.preventDefault()
+    pendingInstallPrompt=event
+    notifyInstallListeners()
+  })
+  window.addEventListener('appinstalled',()=>{
+    pendingInstallPrompt=null
+    notifyInstallListeners()
+  })
+}
 export function InstallAppButton(){
-  const [prompt,setPrompt]=useState(null)
-  const [installed,setInstalled]=useState(()=>window.matchMedia?.('(display-mode: standalone)').matches||false)
+  const isAppleMobile=/iPad|iPhone|iPod/i.test(navigator.userAgent)||
+    (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+  const standalone=()=>Boolean(navigator.standalone||window.matchMedia?.('(display-mode: standalone)')?.matches)
+  const [prompt,setPrompt]=useState(()=>pendingInstallPrompt)
+  const [installed,setInstalled]=useState(standalone)
+  const [showHelp,setShowHelp]=useState(false)
   useEffect(()=>{
-    const before=e=>{e.preventDefault();setPrompt(e)}
+    const update=()=>{setPrompt(pendingInstallPrompt);if(standalone())setInstalled(true)}
     const done=()=>{setInstalled(true);setPrompt(null)}
-    window.addEventListener('beforeinstallprompt',before)
+    installListeners.add(update)
     window.addEventListener('appinstalled',done)
-    return()=>{window.removeEventListener('beforeinstallprompt',before);window.removeEventListener('appinstalled',done)}
+    update()
+    return()=>{installListeners.delete(update);window.removeEventListener('appinstalled',done)}
   },[])
   if(installed)return <p className="me-inline-status">WorkSet is installed on this device.</p>
-  return <button type="button" className="wide-button" disabled={!prompt}
-    onClick={async()=>{if(!prompt)return;await prompt.prompt();setPrompt(null)}}>
-    {prompt?'Install WorkSet':'Install from your browser menu'}
-  </button>
+  if(isAppleMobile)return <section className="me-inner-card" aria-label="Install WorkSet on iPhone or iPad">
+    <strong>Add WorkSet to your Home Screen</strong>
+    <p>iPhone and iPad require a manual installation. Open WorkSet in Safari (not an in-app browser), then:</p>
+    <ol>
+      <li>Tap Share (the square with an upward arrow). If needed, open Safari’s page menu first.</li>
+      <li>Choose Add to Home Screen. If missing, look under Edit Actions.</li>
+      <li>Turn on Open as Web App if offered, then tap Add.</li>
+    </ol>
+    <p>Open the WorkSet icon on your Home Screen and sign in if needed.</p>
+  </section>
+  return <div>
+    <button type="button" className="wide-button" onClick={async()=>{
+      if(!prompt){setShowHelp(v=>!v);return}
+      try{await prompt.prompt()}catch{setShowHelp(true)}
+      finally{if(pendingInstallPrompt===prompt)pendingInstallPrompt=null;notifyInstallListeners();setShowHelp(true)}
+    }}>{prompt?'Install WorkSet':'How to install WorkSet'}</button>
+    {showHelp&&<p className="me-inline-status">Open your browser menu and choose Install app or Add to Home Screen, if available. Follow the browser’s confirmation steps.</p>}
+  </div>
 }
 
 function download(name,content,type='application/json') {

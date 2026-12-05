@@ -78,3 +78,28 @@ test('100g USDA records explicitly disclose weight portions, not food item count
  assert.equal(servingAmountLabel({source:'usda',serving_label:'6 nuggets'}),'Amount');
  assert.equal(servingAmountLabel({source:'manual',serving_label:'100 g'}),'Amount');
 })
+
+
+test('US serving choices preserve grams, exact weight conversions and verified household portions',async()=>{
+ const {servingChoices,preferredServing,foodForPortion}=await import('../src/nutritionModel.js')
+ const food={name:'Bread',serving_label:'100 g',serving_grams:100,calories:250,protein_g:10,carbs_g:45,fat_g:4,serving_options:[{label:'1 slice (40 g)',grams:40}]}
+ const options=servingChoices(food)
+ assert.equal(options[Number(preferredServing(food))].label,'1 slice (40 g)')
+ assert.equal(foodForPortion(food,options[0]).calories,100)
+ assert.equal(foodForPortion(food,options.find(x=>x.label==='1 oz (weight)')).calories,70.9)
+ assert.equal(servingChoices({...food,serving_options:[]}).some(x=>x.label.includes('slice')),false)
+ assert.equal(preferredServing({...food,serving_options:[]}),'default')
+ assert.deepEqual(servingChoices({name:'Meal',serving_label:'1 serving'}),[])
+})
+
+
+test('fluid servings cannot be silently converted to mass, and saved weight labels remain editable',async()=>{
+ const {servingChoices,servingMassGrams}=await import('../src/nutritionModel.js')
+ const drink=normalizeOpenFoodFacts({product_name:'Juice',serving_size:'240 ml',serving_quantity:240,nutriments:{'energy-kcal_serving':100}})
+ assert.equal(drink.serving_label,'240 ml')
+ assert.equal(drink.serving_grams,null)
+ assert.deepEqual(servingChoices(drink),[])
+ assert.equal(servingMassGrams({serving_label:'1 slice (40 g)'}),40)
+ assert.equal(servingMassGrams({serving_label:'4 oz (weight)'}),113.3980925)
+ assert.equal(servingMassGrams({serving_label:'1 cup'}),0)
+})
