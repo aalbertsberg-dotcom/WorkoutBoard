@@ -1,5 +1,7 @@
 import { DialogPortal,OverlayPortal,confirmWorkset,noticeWorkset } from './worksetDialogs'
 import MePage from './MePage'
+import {WelcomeTourController} from './WelcomeTour.jsx'
+import {signupTourMetadata} from './welcomeTourRules.js'
 import NutritionPage from './NutritionPage'
 import ProgramGroups from './ProgramGroups.jsx'
 import {useTeamProgressPublisher} from './useTeamProgressPublisher.js'
@@ -1026,7 +1028,7 @@ function AuthScreen() {
         password,
         options:{
           emailRedirectTo:appUrl(),
-          data:{active_program:'andy-hybrid-12'}
+          data:{active_program:'andy-hybrid-12',...signupTourMetadata()}
         }
       })
 
@@ -1203,6 +1205,7 @@ function TodayCompletedWorkouts({rows=[],onOpen,onReview}){
 function App() {
   const [session,setSession] = useState(null)
   const [authLoading,setAuthLoading] = useState(true)
+  const [tourReplayFor,setTourReplayFor]=useState(null)
   const [passwordRecovery,setPasswordRecovery] = useState(false)
   const [dataLoading,setDataLoading] = useState(true)
   const [activeTab,setActiveTab] = useState(() => {
@@ -4732,6 +4735,7 @@ function App() {
         ) : (
           <MePage
             session={session}
+            onReplayWelcomeTour={()=>setTourReplayFor(session.user.id)}
             displayName={displayName} onSaveDisplayName={saveDisplayName}
             onOpenHistory={()=>openHistory()}
             onReviewLatest={(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id)?()=>openHistory(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id):null}
@@ -4792,6 +4796,8 @@ function App() {
         <button className={activeTab==='whiteboard'?'active':''} aria-label="Board" aria-current={activeTab==='whiteboard'?'page':undefined} onClick={()=>navigateTo('whiteboard')}><b>□</b><span>Board</span></button>
         <button type="button" className={meNavActive?'active':''} aria-current={meNavActive?'page':undefined} onClick={openMe}><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg><span>Me</span></button>
       </nav>
+
+      <WelcomeTourController key={session.user.id} session={session} ready={!dataLoading&&!plannedToday&&!activeSession} replay={tourReplayFor===session.user.id} onReplayClosed={()=>setTourReplayFor(null)}/>
 
       {(!offlineStatus.online||offlineStatus.pending>0||offlineStatus.syncing||offlineStatus.error)&&<div className={'offline-status-toast '+(!offlineStatus.online?'offline':offlineStatus.syncing?'syncing':'pending')} role="status">
         <strong>{!offlineStatus.online?'Offline':offlineStatus.syncing?'Syncing':'Waiting to sync'}</strong>

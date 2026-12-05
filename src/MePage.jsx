@@ -8,12 +8,13 @@ import {isNativeAndroid} from './androidUpdates.js'
 import WorksetInbox from './WorksetInbox.jsx'
 import ExerciseHistoryManager from './ExerciseHistoryManager.jsx'
 import WhatsNewPage from './WhatsNewPage.jsx'
+import {HelpTips} from './WelcomeTour.jsx'
 
 /** The Me landing page is navigation-first, with secondary tools closed by default.
  * Existing tools are mounted only when explicitly expanded. */
 export default function MePage({
   session,displayName,onSaveDisplayName,onOpenHistory,onReviewLatest,onOpenNutrition,onOpenProgress,
-  onOpenWeight,onOpenPrograms,
+  onOpenWeight,onOpenPrograms,onReplayWelcomeTour,
   profile,setProfile,progress,lifts,formatWeight,programs,dbNameToProgram,
   oneRepMaxes,onSaveOneRm,oneRmWeight,setOneRmWeight,oneRmReps,setOneRmReps,
   oneRmEstimate,oneRmRounded,oneRmTrainingMax,oneRmLift,setOneRmLift,oneRmNotice,
@@ -132,6 +133,10 @@ export default function MePage({
         <span><strong>Training &amp; Goals</strong><small>1RMs, exercise names, weight and goals</small></span>
         <b aria-hidden="true">›</b>
       </button>
+      <button type="button" onClick={()=>openMeView('help')}>
+        <span className="me-shortcut-icon" aria-hidden="true">?</span>
+        <span><strong>Help &amp; Tips</strong><small>Quick answers and welcome tour</small></span><b aria-hidden="true">›</b>
+      </button>
       <button type="button" onClick={()=>openMeView('settings')}>
         <span className="me-shortcut-icon" aria-hidden="true">⚙</span>
         <span><strong>Settings &amp; Account</strong><small>Preferences, security and support</small><small className="me-version-label">WorkSet v{__WORKSET_APP_VERSION__} · Version &amp; updates</small></span>
@@ -144,6 +149,12 @@ export default function MePage({
     </button>}
 
 
+    </>:meView==='help'?<>
+    <div className="me-subpage-header">
+      <button type="button" className="me-subpage-back" onClick={()=>openMeView('home')} aria-label="Back to Me">← Me</button>
+      <h2>Help &amp; Tips</h2><p>Find your way around WorkSet.</p>
+    </div>
+    <HelpTips onReplay={onReplayWelcomeTour}/>
     </>:meView==='inbox'?<>
     <div className="me-subpage-header">
       <button type="button" className="me-subpage-back" onClick={()=>openMeView('home')} aria-label="Back to Me">

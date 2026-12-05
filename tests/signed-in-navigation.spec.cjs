@@ -1,8 +1,8 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withAdmin=false}={}){
-  await page.addInitScript(user=>{
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
+  await page.addInitScript(({user,newSignup,tourCompleted})=>{
     const expires=Math.floor(Date.now()/1000)+86400*365
     localStorage.setItem('sb-example-auth-token',JSON.stringify({
       access_token:'e2e.mock.access.token',
@@ -12,9 +12,9 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       token_type:'bearer',
       user:{id:user,aud:'authenticated',role:'authenticated',
         email:'tester@example.test',email_confirmed_at:'2026-01-01T00:00:00Z',
-        created_at:'2026-01-01T00:00:00Z',user_metadata:{},app_metadata:{}}
+        created_at:'2026-01-01T00:00:00Z',user_metadata:newSignup?{workset_welcome_tour:1,...(tourCompleted?{workset_welcome_completed:1}:{})}:{},app_metadata:{}}
     }))
-  },userId)
+  },{user:userId,newSignup,tourCompleted})
   let storedMaxes={squat:null,bench:197.33,deadlift:261.33,press:160}
   let storedAliases=[]
   let correctedSession=null
@@ -29,8 +29,9 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     }
     if(method==='OPTIONS'){await route.fulfill({status:204,headers});return}
     if(url.includes('/auth/v1/user')){
+      const metadata=newSignup?{workset_welcome_tour:1,...(tourCompleted||method==='PUT'?{workset_welcome_completed:1}:{})}:{};
       await route.fulfill({status:200,contentType:'application/json',headers,
-        body:JSON.stringify({id:userId,aud:'authenticated',role:'authenticated',email:'tester@example.test',user_metadata:{},app_metadata:{}})})
+        body:JSON.stringify({id:userId,aud:'authenticated',role:'authenticated',email:'tester@example.test',email_confirmed_at:'2026-01-01T00:00:00Z',user_metadata:metadata,app_metadata:{}})})
       return
     }
     if(url.includes('/rest/v1/exercise_name_aliases')){
@@ -1179,4 +1180,43 @@ test('My Team shows member-specific next workout and private fallback',async({pa
  await expect(mate).toContainText('13 of 48 workouts complete')
  await expect(roster.locator('.team-progress-member').filter({hasText:'Private member'})).toContainText('Current program status not shared')
  await expect(roster.getByRole('button',{name:'Share status'})).toBeVisible()
+})
+
+
+test('Existing accounts never get auto tour and can replay all five steps from Help',async({page})=>{
+ await signedIn(page)
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ const dialog=page.getByRole('alertdialog',{name:'WorkSet welcome tour'})
+ await expect(dialog).toHaveCount(0)
+ const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
+ await nav.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Help & Tips/}).click()
+ await page.getByRole('button',{name:'Replay welcome tour'}).click()
+ await expect(dialog).toContainText('1 OF 5')
+ await expect(dialog.getByRole('button',{name:'Back',exact:true})).toBeDisabled()
+ await dialog.getByRole('button',{name:'Next'}).click()
+ await expect(dialog).toContainText('2 OF 5')
+ await dialog.getByRole('button',{name:'Back',exact:true}).click()
+ for(let i=0;i<4;i++)await dialog.getByRole('button',{name:'Next'}).click()
+ await expect(dialog).toContainText('5 OF 5')
+ await dialog.getByRole('button',{name:'Get started'}).click()
+ await expect(dialog).toHaveCount(0)
+ await page.getByText('Training max vs. 1RM',{exact:true}).click()
+ await expect(page.getByText(/0.85 × your saved 1RM/)).toBeVisible()
+})
+test('New signup can skip and does not see automatic tour after reload',async({page})=>{
+ await signedIn(page,{newSignup:true})
+ const dialog=page.getByRole('alertdialog',{name:'WorkSet welcome tour'})
+ await expect(dialog).toBeVisible()
+ await dialog.getByRole('button',{name:'Skip'}).click()
+ await expect(dialog).toHaveCount(0)
+ await expect.poll(()=>page.evaluate(id=>localStorage.getItem('workset:welcome-tour:v1:'+id),userId)).toBe('done')
+ await page.reload()
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ await expect(dialog).toHaveCount(0)
+})
+test('Completed account metadata suppresses automatic tour on a fresh device',async({page})=>{
+ await signedIn(page,{newSignup:true,tourCompleted:true})
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ await expect(page.getByRole('alertdialog',{name:'WorkSet welcome tour'})).toHaveCount(0)
 })
