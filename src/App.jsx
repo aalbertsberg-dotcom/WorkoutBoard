@@ -1,7 +1,10 @@
 import { DialogPortal,OverlayPortal,confirmWorkset,noticeWorkset } from './worksetDialogs'
 import MePage from './MePage'
+import {WelcomeTourController} from './WelcomeTour.jsx'
+import {signupTourMetadata} from './welcomeTourRules.js'
 import NutritionPage from './NutritionPage'
 import ProgramGroups from './ProgramGroups.jsx'
+import {useTeamProgressPublisher} from './useTeamProgressPublisher.js'
 import InboxBell from './InboxBell.jsx'
 import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import LiveSessionRecaps from './LiveSessionRecaps.jsx'
@@ -1025,7 +1028,7 @@ function AuthScreen() {
         password,
         options:{
           emailRedirectTo:appUrl(),
-          data:{active_program:'andy-hybrid-12'}
+          data:{active_program:'andy-hybrid-12',...signupTourMetadata()}
         }
       })
 
@@ -1202,6 +1205,7 @@ function TodayCompletedWorkouts({rows=[],onOpen,onReview}){
 function App() {
   const [session,setSession] = useState(null)
   const [authLoading,setAuthLoading] = useState(true)
+  const [tourReplayFor,setTourReplayFor]=useState(null)
   const [passwordRecovery,setPasswordRecovery] = useState(false)
   const [dataLoading,setDataLoading] = useState(true)
   const [activeTab,setActiveTab] = useState(() => {
@@ -1619,7 +1623,7 @@ function App() {
       const weekChoices=slots.filter(slot=>slot.week===currentWeek)
       const upcoming=incomplete.slice(0,3)
       return {
-        kind:imported?'imported':'archive',key,trackingId:track.id,startedAt:track.started_at,archiveId,name:program.name,
+        kind:imported?'imported':'archive',key,ownerUserId:track.user_id,trackingId:track.id,startedAt:track.started_at,archiveId,name:program.name,
         category:program.category||'Program',durationLabel:program.durationLabel||'',
         completed:completedCount,total:slots.length,
         completedToday:workoutsToday>0,workoutsToday,
@@ -1655,7 +1659,7 @@ function App() {
       const weekChoices=slots.filter(slot=>slot.week===currentWeek)
       const upcoming=incomplete.slice(0,3)
       return {
-        kind:'classic',key,trackingId:track.id,startedAt:track.started_at,programId,name:program.name,
+        kind:'classic',key,ownerUserId:track.user_id,trackingId:track.id,startedAt:track.started_at,programId,name:program.name,
         category:'Strength',durationLabel:'',
         completed:completedCount,total:slots.length,
         completedToday:workoutsToday>0,workoutsToday,
@@ -3765,6 +3769,7 @@ function App() {
   const conditioningPrescribed = Boolean(conditioningSuggested && !/^optional\b/i.test(String(plan.conditioning).trim()))
   const conditioningHasData = Boolean(log.metcon?.format || log.metcon?.name || log.metcon?.activity || log.metcon?.duration || log.metcon?.workTime || log.metcon?.restTime || log.metcon?.interval || log.metcon?.time || log.metcon?.rounds || log.metcon?.reps || log.metcon?.distance || log.metcon?.calories)
 
+  useTeamProgressPublisher({userId:session?.user?.id,ready:!dataLoading,tracks:trackedProgramsInfo,planned:plannedToday})
   const meNavActive=['me','history','progress','admin'].includes(activeTab)||(activeTab==='nutrition'&&window.history.state?.nutritionFrom==='me')
   if (authLoading) return <div className="loading-screen">Loading Workset…</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
@@ -4357,11 +4362,13 @@ function App() {
           <section className="page-section">
             <div className="segmented together-view-tabs">
               <button className={togetherView==='live'?'active':''} onClick={()=>setTogetherView('live')}>Friends &amp; Live</button>
-              <button className={togetherView==='community'?'active':''} onClick={()=>setTogetherView('community')}>Program Groups</button>
+              <button className={togetherView==='community'?'active':''} onClick={()=>setTogetherView('community')}>My Team</button>
+              <button className={togetherView==='feed'?'active':''} onClick={()=>setTogetherView('feed')}>Community</button>
             </div>
             {togetherView==='community' ? (
+              <ProgramGroups session={session} key={session.user.id} profile={profile} friends={friends} programOptions={togetherProgramOptions} tracks={trackedProgramsInfo} planned={plannedToday}/>
+            ) : togetherView==='feed' ? (
               <>
-              <ProgramGroups session={session} profile={profile} friends={friends} programOptions={togetherProgramOptions}/>
               <LiveSessionRecaps session={session}/>
               <PlatformProgress
                 view="community"
@@ -4444,7 +4451,7 @@ function App() {
                   {friendManageOpen&&friends.length>0&&<div className="together-partner-manage-list">
                     {friends.map(friend=><div key={friend.user_id}><span>{friend.display_name}</span><div><button type="button" className="danger-lite" onClick={()=>removeWorksetFriend(friend)}>Remove</button></div></div>)}
                   </div>}
-                  <button type="button" className="wide-button together-groups-link" onClick={()=>setTogetherView('community')}>Follow friends in program groups ›</button>
+                  <button type="button" className="wide-button together-groups-link" onClick={()=>setTogetherView('community')}>My Team · Follow program progress ›</button>
                 </section>
 
                 <section className="together-lobby-hero">
@@ -4629,7 +4636,7 @@ function App() {
             onProgramCompleted={track=>setProgramCompletionPrompt({name:track?.program_name||'Program'})}
             onStartStrengthBaseline={startStrengthBaseline}
             onScheduleClassicWorkout={scheduleClassicWorkoutFromPlan}
-            onOpenCommunity={()=>{setTogetherView('community');navigateTo('together')}}
+            onOpenCommunity={()=>{setTogetherView('feed');navigateTo('together')}}
             oneRepMaxes={oneRepMaxes}
           />
         ) : activeTab === 'whiteboard' ? (
@@ -4696,7 +4703,7 @@ function App() {
           <section className="page-section">
                 {isAdmin&&<section className="simple-card admin-coaching-card my-team-card">
                   <div className="section-heading">
-                    <div><span className="card-label">ADMIN · OPTIONAL COACHING</span><h3>My Team</h3></div>
+                    <div><span className="card-label">ADMIN · OPTIONAL COACHING</span><h3>Managed athletes</h3></div>
                     <button type="button" className="secondary-action compact-action" onClick={()=>openManagedAthleteEditor(null)}>+ Add person</button>
                   </div>
                   <p className="helper-text">Manage people without WorkSet accounts. Friends with accounts manage their own workouts and 1RMs in Together.</p>
@@ -4728,6 +4735,7 @@ function App() {
         ) : (
           <MePage
             session={session}
+            onReplayWelcomeTour={()=>setTourReplayFor(session.user.id)}
             displayName={displayName} onSaveDisplayName={saveDisplayName}
             onOpenHistory={()=>openHistory()}
             onReviewLatest={(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id)?()=>openHistory(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id):null}
@@ -4788,6 +4796,8 @@ function App() {
         <button className={activeTab==='whiteboard'?'active':''} aria-label="Board" aria-current={activeTab==='whiteboard'?'page':undefined} onClick={()=>navigateTo('whiteboard')}><b>□</b><span>Board</span></button>
         <button type="button" className={meNavActive?'active':''} aria-current={meNavActive?'page':undefined} onClick={openMe}><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg><span>Me</span></button>
       </nav>
+
+      <WelcomeTourController key={session.user.id} session={session} ready={!dataLoading&&!plannedToday&&!activeSession} replay={tourReplayFor===session.user.id} onReplayClosed={()=>setTourReplayFor(null)}/>
 
       {(!offlineStatus.online||offlineStatus.pending>0||offlineStatus.syncing||offlineStatus.error)&&<div className={'offline-status-toast '+(!offlineStatus.online?'offline':offlineStatus.syncing?'syncing':'pending')} role="status">
         <strong>{!offlineStatus.online?'Offline':offlineStatus.syncing?'Syncing':'Waiting to sync'}</strong>

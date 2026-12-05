@@ -9,7 +9,7 @@ test('program community is reachable from a specific program preview',()=>{
   assert.match(platform,/import ProgramCommunity from '.\/ProgramCommunity.jsx'/)
   assert.match(platform,/<ProgramCommunity key=\{preview.key\} programName=\{preview.name\}/)
   assert.match(platform,/onOpenCommunity=\{onOpenCommunity\}/)
-  assert.match(app,/onOpenCommunity=\{\(\)=>\{setTogetherView\('community'\);navigateTo\('together'\)\}\}/)
+  assert.match(app,/onOpenCommunity=\{\(\)=>\{setTogetherView\('feed'\);navigateTo\('together'\)\}\}/)
 })
 test('cohort activity looks up only shared posts for this exact program',()=>{
   const source=read('src/ProgramCommunity.jsx')

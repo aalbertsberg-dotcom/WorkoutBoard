@@ -182,3 +182,21 @@ Have a user check the public download link in a logged-out browser, install the 
 
 ## Together coaching separation — 2026-12-04
 - User confirmed My Team should not be on Together. Moved existing managed athlete controls into Admin, preserved explicit coaching session launch and all stored records. Added clear friend-to-program-groups shortcut, renamed tabs, styled coaching form and resolved archive program names in recent sessions. No database migration or calculation changes. Combined with unpublished 2.13.5 weight-basis changes after PR #86 CI passed and merged. Added admin navigation regression. Physical APK verification still needed.
+
+## My Team progress candidate — 2026-12-04
+- PR #87 merged after build/browser PASS. User wants My Team for friends on the same program, not admin coaching. Candidate separates Friends & Live, My Team and Community, retains managed athletes in Admin, shows existing shared completion summaries and opt-in current status with week/day/workout/counts. New narrow member-only RLS table with own-row insert/update/delete; no existing row changes, no automatic consent. Publisher updates only existing opt-in rows and verifies track ownership. Status explicitly last reported, not live location or private maxes. Migration and tests must pass before production deployment; actual two-account Samsung acceptance outstanding.
+
+## Welcome tour and Help & Tips — 2026-12-04
+- User approved five-screen signup tour and permanent Me help with Skip/Back/Next, no automatic tour for existing accounts. Added signup-only metadata marker, confirmed-session gate, per-account local dismissal and auth metadata completion sync; manual replay for everyone. No schema change for onboarding. Added UI/unit regressions. Fixed previous My Team candidate's outdated community-route assertion (actual Community now feed); release requires combined CI and pending team migration/security validation. No physical device verification claimed.
+
+## Browser regression correction — 2026-12-04
+- Latest combined candidate ac486c4e: build/unit tests passed; browser suite 208 passed, 10 failed. All failing tests expected exactly five Me submenu buttons, but approved Help & Tips adds a sixth. Updated only obsolete count assertions and explicitly check the new Help & Tips entry; five primary navigation destinations unchanged. Re-run full browser suite before merging PR #88. Production web 2.13.5 (51cc7a56) build/browser/deploy passed; latest signed APK 2.13.4/100018. My Team migration/security verification still pending.
+
+## User-facing What's New journal — 2026-12-05
+- Combined PR #88 f7c36a0a build and mobile browser suite passed. User requested What's New contain only user-facing improvements; rewrote every journal entry, removed admin/coaching implementation, internal build identifiers and raw Git commit history from screen and Vite bundle. Current app version retained; earlier notes collapsed; future features only when confirmed, no invented roadmap promises. Repository and checkpoint retain technical history. Updated browser assertions for both current and older user notes. Team migration still requires validation before release.
+
+## Me navigation flow — 2026-12-05
+- Reviewed actual Me, subpage navigation and UI tests. Prior d1d57b19 build/browser checks passed. Candidate groups the existing six Me destinations, promotes calculator/estimated maxes/baseline tests to direct strength tools, groups Settings by purpose, makes app-update controls expandable, keeps What's New a direct link, and compacts Back/title layout. Pinned bodyweight shortcut opens measurements directly; existing Progress deep links and Back routes preserved. Added tests for direct access and update discovery. No data changes. Combined release remains gated on CI and team-status database validation; physical APK verification pending.
+
+## Mobile exercise-name suggestion regression — 2026-12-05
+- Me flow candidate 490b6547 build passed, browser 219 passed/1 failed on Android-sized exercise history matching. Logs confirmed fixed bottom Plan tab intercepted suggestion clicks; not a stale test assertion. Fixed dropdown placement using measured mobile nav top and clamped bounds; regression explicitly checks no overlap and still performs real click, link and unlink. No history data changed. Re-run CI before release.
