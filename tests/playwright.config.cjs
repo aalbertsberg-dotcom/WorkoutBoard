@@ -13,7 +13,7 @@ module.exports=defineConfig({
   projects:[
     {name:'android-sized',use:{browserName:'chromium',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2}},
     {name:'desktop',use:{browserName:'chromium',viewport:{width:1200,height:800}}},
-    {name:'iphone-webkit',grep:/iPhone regression/,use:{browserName:'webkit',baseURL:'http://127.0.0.1:4174',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3}}
+    {name:'iphone-webkit',grep:/iPhone regression/,use:{browserName:'webkit',baseURL:'http://127.0.0.1:4174',serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3}}
   ],
   webServer:[{
     command:'npm run dev -- --host 127.0.0.1 --port 4173 --strictPort',

@@ -3,6 +3,15 @@ const {test,expect}=require('@playwright/test')
 const userId='00000000-0000-4000-8000-000000000001'
 async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
+    // The 4174 WebKit server deliberately uses same-origin mock API calls.
+    // A real service worker would bypass Playwright's page routes once it
+    // claims the page and send those fake requests to Vite's HTML fallback.
+    // Keep this UI regression fixture network-mocked, not an offline SW test.
+    if(location.port==='4174'&&'serviceWorker' in navigator){
+      Object.defineProperty(navigator.serviceWorker,'register',{
+        configurable:true,value:async()=>{throw new Error('Service worker disabled in mocked UI regression')}
+      })
+    }
     const expires=Math.floor(Date.now()/1000)+86400*365
     localStorage.setItem(location.port==='4174'?'sb-127-auth-token':'sb-example-auth-token',JSON.stringify({
       access_token:'e2e.mock.access.token',
@@ -229,6 +238,10 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     await route.fulfill({status:200,contentType:'application/json',headers,body:'[]'})
   })
   await page.goto('/')
+  if(new URL(page.url()).port==='4174'){
+    // Fail immediately if a worker ever takes control of this fixture.
+    expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
+  }
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
