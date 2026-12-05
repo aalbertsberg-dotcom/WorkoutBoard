@@ -13,9 +13,9 @@ module.exports=defineConfig({
   projects:[
     {name:'android-sized',use:{browserName:'chromium',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2}},
     {name:'desktop',use:{browserName:'chromium',viewport:{width:1200,height:800}}},
-    {name:'iphone-webkit',grep:/iPhone regression/,use:{browserName:'webkit',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3}}
+    {name:'iphone-webkit',grep:/iPhone regression/,use:{browserName:'webkit',baseURL:'http://127.0.0.1:4174',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3}}
   ],
-  webServer:{
+  webServer:[{
     command:'npm run dev -- --host 127.0.0.1 --port 4173 --strictPort',
     // GitHub Actions builds use /WorkoutBoard/, but the local Vite smoke
     // fixture must be served at root so the browser test can find it.
@@ -23,5 +23,12 @@ module.exports=defineConfig({
     url:'http://127.0.0.1:4173/tests/fixtures/smoke.html',
     timeout:60000,
     reuseExistingServer:!process.env.CI
-  }
+  },{
+    command:'npm run dev -- --host 127.0.0.1 --port 4174 --strictPort',
+    // Same-origin API mocks isolate Safari engine tests from cross-origin DNS/preflight.
+    env:{...process.env,GITHUB_ACTIONS:'',VITE_SUPABASE_URL:'http://127.0.0.1:4174',VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_workset_smoke_test_only'},
+    url:'http://127.0.0.1:4174/tests/fixtures/smoke.html',
+    timeout:60000,
+    reuseExistingServer:false
+  }]
 })

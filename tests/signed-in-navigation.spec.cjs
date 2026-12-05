@@ -4,7 +4,7 @@ const userId='00000000-0000-4000-8000-000000000001'
 async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     const expires=Math.floor(Date.now()/1000)+86400*365
-    localStorage.setItem('sb-example-auth-token',JSON.stringify({
+    localStorage.setItem(location.port==='4174'?'sb-127-auth-token':'sb-example-auth-token',JSON.stringify({
       access_token:'e2e.mock.access.token',
       refresh_token:'e2e-mock-refresh',
       expires_at:expires,
@@ -23,7 +23,8 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   const chatId='00000000-0000-4000-8000-000000000301'
   const peerId='00000000-0000-4000-8000-000000000302'
   const chatMessages=[{id:'message-1',chat_id:chatId,sender_user_id:peerId,body:'Hello from your teammate',created_at:new Date().toISOString()}]
-  await page.route('https://example.supabase.co/**',async route=>{
+  // The WebKit test server uses a same-origin mock API, avoiding external DNS and CORS preflight differences. Chromium retains its existing mock endpoint.
+  await page.route(/^https:\/\/example\.supabase\.co\/|^http:\/\/127\.0\.0\.1:4174\/(?:auth|rest|storage|functions)\/v1\//,async route=>{
     const req=route.request(),url=req.url(),method=req.method()
     const headers={
       'Access-Control-Allow-Origin':'*',

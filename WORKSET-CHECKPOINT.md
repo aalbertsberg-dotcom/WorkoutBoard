@@ -219,3 +219,6 @@ Have a user check the public download link in a logged-out browser, install the 
 
 ## WebKit regression follow-up — 2026-12-05
 - 68956466 unit/build passed; 228 browser tests passed, both new WebKit cases failed waiting for chat/history after tapping entry. Root cause not confirmed. Replace nonportable instant scroll behavior with auto in navigation, avoid dismissing fixed bell preview from page scroll before touch click, use actual touch input in iPhone regression cases, assert navigation before detail, retain mocked test failure contexts/traces and exception logs. Re-run all suites; no skipped tests or production changes.
+
+## WebKit test transport isolation — 2026-12-05
+- e6abc2eb build passed; 228/230 browser tests passed, the two WebKit cases still failed after successful navigation to Me/History. Logs explicitly show repeated external DNS failures for the mock example.supabase.co host. This is a test-environment issue that must be removed before inferring app behavior. Use a separate localhost Vite server for WebKit with same-origin mocked API, correct Supabase auth storage key for localhost, retain the full test assertions and existing Chromium suite. Correct diagnostics find command. No production configuration or user data changes; actual iPhone fixes still require verification.

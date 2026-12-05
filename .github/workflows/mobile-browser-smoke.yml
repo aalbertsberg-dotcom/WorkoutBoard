@@ -42,7 +42,7 @@ jobs:
         if: failure()
         run: |
           if [ -d test-results ]; then
-            find test-results -name error-context.md -print -exec cat {} \\;
+            find test-results -name error-context.md -print -exec cat {} +
           fi
       - name: Retain failure traces
         if: failure()
