@@ -51,7 +51,10 @@ function AccountInbox({
   },[])
   const messagesEndRef=useRef(null)
   const unread=notifications.filter(n=>!n.read_at).length
-  useEffect(()=>messagesEndRef.current?.scrollIntoView({block:'end'}),[activeChat,messages.length])
+  useEffect(()=>{
+    const container=messagesEndRef.current?.parentElement
+    if(container){try{container.scrollTop=container.scrollHeight}catch{}}
+  },[activeChat,messages.length])
   useEffect(()=>setEmailEnabled(profile?.workset_email_invites!==false),[profile?.workset_email_invites])
   const ownName=profile?.display_name||'You'
   const friendName=id=>friends.find(f=>f.user_id===id)?.display_name||'Member'
@@ -64,7 +67,7 @@ function AccountInbox({
       .eq('recipient_user_id',userId).order('created_at',{ascending:false}).limit(100)
     if(!mounted.current||version!==notificationVersion.current)return
     if(loadError){setError('Notifications: '+loadError.message);return}
-    const rows=data||[]
+    const rows=Array.isArray(data)?data.filter(row=>row&&typeof row.id==='string'):[]
     if(initialized.current && typeof Notification!=='undefined' &&
       Notification.permission==='granted' && document.visibilityState==='hidden'){
       const incoming=rows.filter(row=>!row.read_at&&!known.current.has(row.id))
@@ -82,7 +85,7 @@ function AccountInbox({
       .select('chat_id,last_read_at').eq('user_id',userId).limit(100)
     if(!mounted.current||version!==chatsVersion.current)return
     if(joinError){setError('Messages: '+joinError.message);return}
-    const ids=(joined||[]).map(row=>row.chat_id)
+    const ids=Array.isArray(joined)?joined.filter(row=>row&&typeof row.chat_id==='string').map(row=>row.chat_id):[]
     if(!ids.length){setChats([]);setChatMembers([]);return}
     const [found,allMembers]=await Promise.all([
       supabase.from('workset_chats')
@@ -92,8 +95,8 @@ function AccountInbox({
     ])
     if(!mounted.current||version!==chatsVersion.current)return
     if(found.error||allMembers.error){setError((found.error||allMembers.error).message);return}
-    setChats(found.data||[])
-    setChatMembers(allMembers.data||[])
+    setChats(Array.isArray(found.data)?found.data.filter(row=>row&&typeof row.id==='string'):[])
+    setChatMembers(Array.isArray(allMembers.data)?allMembers.data.filter(row=>row&&typeof row.chat_id==='string'):[])
   },[userId])
 
   const loadMessages=useCallback(async(id)=>{
@@ -104,7 +107,7 @@ function AccountInbox({
       .order('created_at',{ascending:false}).limit(100)
     if(!mounted.current||version!==messagesVersion.current||activeChatRef.current!==id)return false
     if(loadError){setError('Messages: '+loadError.message);return false}
-    setMessages((data||[]).slice().reverse())
+    setMessages(Array.isArray(data)?data.filter(row=>row&&typeof row.id==='string'&&typeof row.body==='string').slice().reverse():[])
     return true
   },[userId])
 
@@ -271,9 +274,10 @@ function AccountInbox({
 
   const enableAlerts=async()=>{
     if(typeof Notification==='undefined'){setStatus('Browser alerts are unavailable here.');return}
-    const permission=await Notification.requestPermission()
-    setStatus(permission==='granted'?'Browser alerts enabled while WorkSet is open.':
-      'Browser alerts were not enabled.')
+    try{
+      const permission=await Notification.requestPermission()
+      setStatus(permission==='granted'?'Browser alerts enabled while WorkSet is open.':'Browser alerts were not enabled.')
+    }catch{setStatus('Browser alerts are unavailable here. Messages remain available in WorkSet.')}
   }
   const changeEmail=async()=>{
     if(!userId)return
@@ -290,7 +294,7 @@ function AccountInbox({
   // The bell and program-group buttons navigate here; this page is the only
   // full inbox. Do not render it as a header overlay.
   useEffect(()=>{
-    if(!userId||!openRequest)return
+    if(!userId)return
     let cancelled=false
     setError('')
     if(initialView!=='messages'){setView('notifications');return}

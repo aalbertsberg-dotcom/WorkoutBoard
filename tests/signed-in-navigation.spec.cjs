@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     const expires=Math.floor(Date.now()/1000)+86400*365
     localStorage.setItem('sb-example-auth-token',JSON.stringify({
@@ -19,6 +19,10 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let storedAliases=[]
   let correctedSession=null
   let finishedTestSession=null
+  let chatRead=false
+  const chatId='00000000-0000-4000-8000-000000000301'
+  const peerId='00000000-0000-4000-8000-000000000302'
+  const chatMessages=[{id:'message-1',chat_id:chatId,sender_user_id:peerId,body:'Hello from your teammate',created_at:new Date().toISOString()}]
   await page.route('https://example.supabase.co/**',async route=>{
     const req=route.request(),url=req.url(),method=req.method()
     const headers={
@@ -133,6 +137,22 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       correctedSession={title:d.new_title,workout:d.new_workout,total_volume:d.new_total_volume,estimated_1rm:d.new_estimated_1rm,bodyweight:d.new_bodyweight}
       await route.fulfill({status:200,contentType:'application/json',headers,body:'null'})
       return
+    }
+    if(withRecoveredSession && method==='GET' && url.includes('/rest/v1/training_sessions')){
+      const now=new Date().toISOString()
+      const ex=[['Abductors',2700,90,10],['Other leg one',2360,80,10],['Hamstring curl one legged',1240,50,8],['Leg extensions',2700,90,10],['Leg press',9720,360,12]]
+      const row={id:'00000000-0000-4000-8000-000000000004',user_id:userId,title:'Recovered free workout',program:'Custom workout',session_date:now.slice(0,10),completed_at:now,total_volume:18720,workout:{exercises:ex.map(([name,volume,weight,reps])=>({name,done:true,result:'3 completed sets; '+volume+' lb total; heaviest '+weight+' lb for '+reps+' reps'})),recovered_summary:{exact_set_details_available:false,completion_time_known:false,exercises:ex.map(([name,volume,weight,reps])=>({name,volume,completed_sets:3,heaviest:{weight,reps}}))}}}
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([row])});return
+    }
+    if(withChat){
+      let response
+      if(url.includes('/rest/v1/workset_notifications'))response=[{id:'notice-1',kind:'message',title:'New message',body:'Hello from your teammate',related_id:chatId,created_at:new Date().toISOString(),read_at:chatRead?new Date().toISOString():null}]
+      else if(url.includes('/rest/v1/workset_chat_members'))response=[{chat_id:chatId,user_id:userId},{chat_id:chatId,user_id:peerId}]
+      else if(url.includes('/rest/v1/workset_chats'))response=new URL(url).searchParams.has('id')&&new URL(url).searchParams.get('id').startsWith('eq.')?{program_group_id:null}:[{id:chatId,kind:'direct',title:'Direct message',updated_at:new Date().toISOString()}]
+      else if(url.includes('/rest/v1/workset_chat_messages'))response=chatMessages.slice().reverse()
+      else if(url.includes('/rpc/mark_workset_chat_read')){chatRead=true;response=null}
+      else if(url.includes('/rpc/send_workset_message')){chatMessages.push({id:'message-'+(chatMessages.length+1),chat_id:chatId,sender_user_id:userId,body:req.postDataJSON().message_body,created_at:new Date().toISOString()});response=null}
+      if(response!==undefined){await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(response)});return}
     }
     if(withStrengthSession && method==='GET' && url.includes('/rest/v1/training_sessions')){
       const now=new Date().toISOString()
@@ -1230,4 +1250,42 @@ test('Completed account metadata suppresses automatic tour on a fresh device',as
  await signedIn(page,{newSignup:true,tourCompleted:true})
  await expect(page.locator('.app-header h1')).toHaveText('Today')
  await expect(page.getByRole('alertdialog',{name:'WorkSet welcome tour'})).toHaveCount(0)
+})
+
+
+test('iPhone regression: populated notification thread opens and sends without app reload',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ await signedIn(page,{withChat:true})
+ const bell=page.getByRole('button',{name:/1 unread WorkSet notifications/})
+ await expect(bell).toBeVisible()
+ await bell.click()
+ await page.getByRole('region',{name:'Recent notifications'}).getByRole('button',{name:/New message/}).click()
+ await expect(page.locator('.ws-chat-thread')).toBeVisible()
+ await expect(page.locator('.ws-chat-messages')).toContainText('Hello from your teammate')
+ await page.getByPlaceholder('Write a message…').fill('Reply from browser')
+ await page.getByRole('button',{name:'Send',exact:true}).click()
+ await expect(page.locator('.ws-chat-messages')).toContainText('Reply from browser')
+ await expect(page.locator('.workset-crash-screen')).toHaveCount(0)
+ await expect(page.getByText("Messages couldn't open")).toHaveCount(0)
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await expect(page.locator('.me-view-home')).toBeVisible()
+ await page.getByRole('button',{name:'Open messages'}).click()
+ await page.locator('.ws-chat-list-row').first().click()
+ await expect(page.locator('.ws-chat-messages')).toContainText('Reply from browser')
+ expect(errors).toEqual([])
+})
+test('iPhone regression: recovered summary shows fifteen sets and readable exercise labels',async({page})=>{
+ await signedIn(page,{withRecoveredSession:true})
+ await page.locator('.today-completed-entry').filter({hasText:'Recovered free workout'}).click()
+ const detail=page.locator('.history-detail')
+ await expect(detail).toContainText('18,720 lb')
+ await expect(detail.locator('.history-detail-kpis').getByText('15',{exact:true})).toBeVisible()
+ const row=detail.locator('.completion-exercise').filter({hasText:'Hamstring curl one legged'})
+ await expect(row).toContainText('3 completed sets')
+ await expect(row).toContainText('1,240 lb')
+ const title=await row.locator('strong').first().boundingBox()
+ expect(title.width).toBeGreaterThan(70)
+ await row.locator('summary').click()
+ await expect(row).toContainText('Individual weights and reps were not available')
+ await expect(detail.getByRole('button',{name:'Edit',exact:true})).toHaveCount(0)
 })

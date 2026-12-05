@@ -9537,7 +9537,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .completion-review-list>div,.completion-exercise{padding:10px;border:1px solid #394b63;border-radius:10px;background:#17263a;min-width:0}
 .completion-review-list>div{display:flex;justify-content:space-between;gap:10px}
 .completion-review-list small,.completion-exercise small{font-size:12px;color:#b0c1d5}
-.completion-exercise summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:12px;cursor:pointer;min-height:44px;align-items:center}
+.completion-exercise summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,42%);gap:12px;cursor:pointer;min-height:44px;align-items:center}
 .completion-exercise summary>span{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
 .completion-exercise summary>span:last-child{text-align:right}
 .completion-exercise summary>span:first-child strong::after{content:'  ›';color:#a8ce91}
@@ -9699,3 +9699,9 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .me-page .me-section-group .whats-new-link{margin:0}
 .me-page [data-me-section="app-updates"] .me-update-card{margin:0;border:0;padding:0;background:transparent}
 @media(max-width:340px){.me-page .me-subpage-header{grid-template-columns:minmax(0,1fr)}}
+
+/* Long legacy results must never crush exercise names into a vertical column. */
+.completion-exercise summary>span{overflow-wrap:break-word;word-break:normal}
+.completion-exercise summary>span:last-child{overflow-wrap:anywhere;min-width:0}
+.completion-exercise summary>span:first-child strong{line-height:1.3}
+@media(max-width:340px){.completion-exercise summary{grid-template-columns:minmax(0,1fr);gap:5px}.completion-exercise summary>span:last-child{text-align:left}}

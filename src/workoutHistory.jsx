@@ -56,7 +56,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
   const [editing,setEditing]=useState(()=>Boolean(window.history.state?.historyReview))
   const [deleting,setDeleting]=useState(false)
   const [busy,setBusy]=useState(false)
-  const editMode=value=>{if(value&&selected?.__pendingSync)return;setEditing(value);if(window.history.state?.tab==='history')window.history.replaceState({...window.history.state,historyReview:value},'',window.location.href)}
+  const editMode=value=>{if(value&&(selected?.__pendingSync||selected?.workout?.recovered_summary?.exact_set_details_available===false))return;setEditing(value);if(window.history.state?.tab==='history')window.history.replaceState({...window.history.state,historyReview:value},'',window.location.href)}
 
   const load=async()=>{
     if(!session?.user?.id){setRows([]);setHasMore(false);setLoading(false);return}
@@ -245,13 +245,13 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
         <div className="history-detail-top">
           <div><span className="card-label">{category(selected).toUpperCase()}</span>
             <h3>{selected.title}</h3>
-            <p>{prettyDate(dateKey(selected))}{selected.completed_at?' · '+new Date(selected.completed_at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}</p>
+            <p>{prettyDate(dateKey(selected))}{selected.workout?.recovered_summary?.completion_time_known===false?' · Original time unavailable':selected.completed_at?' · '+new Date(selected.completed_at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}</p>
             {selected.program&&<small>{selected.program}</small>}
           </div>
           {selected.__pendingSync?<p className="history-legacy-badge">Saved on device · waiting to sync</p>:selected.__legacy
             ?<p className="history-legacy-badge">Older program workout · read-only history</p>
             :<div className="history-detail-actions" role="group" aria-label="Workout actions">
-              <button type="button" className="secondary-action" onClick={()=>{editMode(!editing);setDeleting(false)}}>{editing?'Close editor':'Edit'}</button>
+              {workout.recovered_summary?.exact_set_details_available===false?<small className="history-note">Recovered summary</small>:<button type="button" className="secondary-action" onClick={()=>{editMode(!editing);setDeleting(false)}}>{editing?'Close editor':'Edit'}</button>}
               <button type="button" className="secondary-action danger-lite" onClick={()=>{setDeleting(true);setEditing(false)}}>Delete</button>
             </div>}
         </div>
@@ -290,7 +290,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
           </div>
         </details>}
       </article>
-      {editing&&!selected.__pendingSync&&<EditableWorkout key={selected.id} sessionRow={selected}
+      {editing&&!selected.__pendingSync&&workout.recovered_summary?.exact_set_details_available!==false&&<EditableWorkout key={selected.id} sessionRow={selected}
         onCancel={()=>{editMode(false);window.scrollTo({top:0,behavior:'instant'})}} onSaved={async row=>{
           setRows(prev=>prev.map(x=>x.id===row.id?row:x))
           setMonthRows(prev=>prev.map(x=>x.id===row.id?row:x))

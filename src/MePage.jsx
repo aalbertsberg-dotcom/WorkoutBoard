@@ -6,6 +6,7 @@ import {ProgressToolbox} from './trainingTools'
 import {useEffect,useState} from 'react'
 import {isNativeAndroid} from './androidUpdates.js'
 import WorksetInbox from './WorksetInbox.jsx'
+import {ScreenErrorBoundary} from './WorksetErrorBoundary.jsx'
 import ExerciseHistoryManager from './ExerciseHistoryManager.jsx'
 import WhatsNewPage from './WhatsNewPage.jsx'
 import {HelpTips} from './WelcomeTour.jsx'
@@ -169,12 +170,14 @@ export default function MePage({
       <h2>Inbox &amp; Messages</h2>
       <p>Notifications, invitations and private conversations</p>
     </div>
+      <ScreenErrorBoundary key={session?.user?.id||'signed-out'} label="Messages" onExit={()=>openMeView('home')}>
       <WorksetInbox session={session} profile={profile} setProfile={setProfile} friends={friends}
         initialView={(inboxRequest?.id?inboxRequest.view:savedNav()?.meInbox?.view)||'notifications'}
         initialChatId={(inboxRequest?.id?inboxRequest.chatId:savedNav()?.meInbox?.chatId)||null}
         initialProgramGroupId={(inboxRequest?.id?inboxRequest.groupId:savedNav()?.meInbox?.groupId)||null}
         openRequest={inboxRequest?.id||0}
         onOpenTogether={onInboxOpenTogether} onAcceptLive={onInboxAcceptLive}/>
+      </ScreenErrorBoundary>
 
     </>:meView==='training'?<>
     <div className="me-subpage-header">

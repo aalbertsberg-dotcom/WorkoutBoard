@@ -1,5 +1,15 @@
 import {exerciseSetWeight,exerciseSetReps,isDistanceExercise} from './workoutMetrics.js'
 export function completionExerciseRows(workout={}){
+ // A screenshot recovery has verified aggregate results, not fabricated sets.
+ const recovery=workout.recovered_summary
+ if(recovery?.exact_set_details_available===false&&Array.isArray(recovery.exercises)){
+  return recovery.exercises.map(ex=>({
+   name:String(ex.name||'Exercise'),completed:Math.max(0,Math.floor(Number(ex.completed_sets)||0)),
+   skipped:0,unfinished:0,volume:Math.max(0,Number(ex.volume)||0),
+   best:Number(ex.heaviest?.weight)>0&&Number(ex.heaviest?.reps)>0?{weight:Number(ex.heaviest.weight),reps:Number(ex.heaviest.reps)}:null,
+   sets:[],allSets:[],logged:true,recovered:true
+  }))
+ }
  const rows=[]
  const summarize=(name,sets,weight,reps,distance=false)=>{
   const complete=sets.filter(s=>s.done!==false&&!s.skipped)
