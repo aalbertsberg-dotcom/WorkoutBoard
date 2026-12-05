@@ -2,6 +2,7 @@
 // Technical and administrator history stays in repository commits and checkpoints.
 // Only include features shipped in this build; label upcoming work separately if approved.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2026-12-05-me-flow',date:'2026-12-05',version:'2.13.5',title:'Find your personal tools faster',items:[['Improvement','Me groups training and account tools. Open your 1RM calculator or baseline tests directly from Training & Goals.'],['Improvement','Settings groups preferences, account data, app updates and support.']]},
   {id:'2026-12-04-welcome-tour',date:'2026-12-04',version:'2.13.5',title:'Find your way around WorkSet',items:[
     ['New','New members can take a short welcome tour of the five main tabs. Skip it or replay it whenever you like.'],
     ['New','Open Me → Help & Tips for quick answers about workouts, programs, teams, nutrition and offline training.']

@@ -868,6 +868,7 @@ test('Settings survives refresh; browser Back returns to Me without leaving Work
   await signedIn(page)
   await page.getByRole('button',{name:'Me',exact:true}).click()
   await page.getByRole('button',{name:/Settings & Account/}).click()
+  await page.locator('[data-me-section="app-updates"] > .me-section-title > .me-section-toggle').click()
   await expect(page.getByRole('region',{name:'App updates'})).toBeVisible()
   await page.reload()
   await expect(page.locator('.me-view-settings')).toBeVisible()
