@@ -39,3 +39,14 @@ test('reload mirror is account and URL scoped and never overrides native history
  assert.equal(navigationReloadFallback(saved,{...opts,reload:false}),null)
  assert.equal(navigationReloadFallback(saved,{...opts,nativeState:{worksetApp:true,tab:'today'}}),null)
 })
+
+
+test('misreported same-entry reload resumes only after a recent matching departure',()=>{
+ const owner='owner',url='https://example.test/WorkoutBoard/',now=500000
+ const saved={...navigationReloadSnapshot({worksetApp:true,tab:'me',meView:'settings'},owner,url),historyLength:3,departedAt:now-200}
+ const opts={owner,url,reload:false,nativeState:null,navigationType:'navigate',historyLength:3,now,referrer:url}
+ assert.equal(navigationReloadFallback(saved,opts).meView,'settings')
+ for(const change of [{owner:'other'},{url:url+'?join=ABC'},{historyLength:4},{now:now+120001},{navigationType:'back_forward'},{referrer:'https://elsewhere.test/'},{nativeState:{worksetApp:true,tab:'today'}}])assert.equal(navigationReloadFallback(saved,{...opts,...change}),null)
+ assert.equal(navigationReloadFallback({...saved,departedAt:null},opts),null)
+ assert.equal(navigationReloadFallback(saved,{...opts,now:now-300}),null)
+})
