@@ -1512,7 +1512,7 @@ function App() {
   },[])
 
   useEffect(()=>{
-    if(!import.meta.env.PROD)return
+    if(!import.meta.env.PROD||Capacitor.isNativePlatform())return
     let cancelled=false
     let timer=null
     const checkRelease=async()=>{
@@ -1520,8 +1520,8 @@ function App() {
         const res=await fetch(import.meta.env.BASE_URL+'version.json?ts='+Date.now(),{cache:'no-store'})
         if(!res.ok)return
         const info=await res.json()
-        if(!cancelled&&info?.buildId&&info.buildId!==WORKSET_BUILD_ID){
-          setReleaseUpdate(info)
+        if(!cancelled&&info?.buildId){
+          setReleaseUpdate(info.buildId!==WORKSET_BUILD_ID?info:null)
         }
       }catch{}
     }
@@ -1546,7 +1546,7 @@ function App() {
   },[])
 
   const applyReleaseUpdate=()=>{
-    if(!releaseUpdate?.buildId||updateBlocked)return
+    if(Capacitor.isNativePlatform()||!releaseUpdate?.buildId||updateBlocked)return
     refreshWorkset()
   }
 
@@ -4815,7 +4815,7 @@ function App() {
             aria-label="Retry syncing saved WorkSet changes">Retry</button>}
       </div>}
 
-      {releaseUpdate&&!updateBlocked&&<div className="release-update-toast" role="status">
+      {releaseUpdate&&!updateBlocked&&activeTab!=='me'&&!Capacitor.isNativePlatform()&&<div className="release-update-toast" role="status">
         <div><strong>WorkSet update ready</strong><span>{updateBlocked?'Finish the workout and sync pending changes before updating.':'Safe to update — your workout data is preserved.'}</span></div>
         <button type="button" onClick={applyReleaseUpdate} disabled={updateBlocked}>{updateBlocked?'Later':'Update'}</button>
       </div>}

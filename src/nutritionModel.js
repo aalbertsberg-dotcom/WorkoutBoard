@@ -133,3 +133,32 @@ export function broaderFoodSearch(query){
     return words.slice(0,-1).join(' ');
   return '';
 }
+
+// Household measures must come from a food's own verified portion record.
+// Ounces and pounds are exact mass conversions, not fluid ounces.
+export function servingChoices(food){
+  const original=Number(food?.serving_grams)||(/^100\s*g$/i.test(String(food?.serving_label||'').trim())?100:0)
+  if(!food||!original||original>1500)return []
+  const choices=[]
+  const add=(label,grams)=>{
+    const name=String(label||'').trim(),weight=Number(grams)
+    if(!name||!Number.isFinite(weight)||weight<=0||weight>1500)return
+    if(name===food.serving_label&&Math.abs(weight-original)<.01)return
+    if(!choices.some(x=>x.label===name))choices.push({label:name,grams:weight})
+  }
+  for(const option of food.serving_options||[])add(option.label,option.grams)
+  add('1 oz (weight)',28.349523125)
+  add('4 oz (weight)',113.3980925)
+  add('1 lb (weight)',453.59237)
+  add('100 g',100)
+  return choices
+}
+export function hasMassServing(food){
+  return Number(food?.serving_grams)>0||/^100\s*g$/i.test(String(food?.serving_label||'').trim())
+}
+export function preferredServing(food){
+  if(!/^\d+(?:\.\d+)?\s*(?:g|grams?)$/i.test(String(food?.serving_label||'').trim()))return 'default'
+  const choices=servingChoices(food)
+  const index=choices.findIndex(x=>/\b(?:slice|slices|cup|cups|piece|pieces|egg|eggs|tbsp|tsp|tablespoon|teaspoon|container|package|sandwich|serving|item|bar|biscuit|roll|muffin|patty|patties|medium|large|small|unit|units)\b/i.test(x.label)&&!/^\d+(?:\.\d+)?\s*g$/i.test(x.label))
+  return index<0?'default':String(index)
+}

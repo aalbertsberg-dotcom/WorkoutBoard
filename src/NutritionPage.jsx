@@ -3,7 +3,7 @@ import {BarcodeDetector as BarcodeDetectorPonyfill} from 'barcode-detector/ponyf
 import {supabase} from './supabase';
 import {confirmWorkset,promptWorkset} from './worksetDialogs';
 import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline} from './offline';
-import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel} from './nutritionModel';
+import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,preferredServing} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
 import {searchAllFoodCatalog,foodSourceLabel} from './nutritionMultiSearch';
 import {planFoodSearch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
@@ -267,29 +267,29 @@ export default function NutritionPage({session,onBack,initialView='log'}){
   const history=useMemo(()=>nutritionHistory(data.entries,data.water,date,30),[data.entries,data.water,date]);
   const history7=history.slice(-7),last30=history;
   const avg=rows=>rows.length?Math.round(rows.reduce((s,r)=>s+r.calories,0)/rows.length):0;
-  const selectedOptions=selectedFood?.source==='usda'&&Array.isArray(selectedFood.serving_options)
-    ?selectedFood.serving_options.filter(item=>
-      item.label!==selectedFood.serving_label||Number(item.grams)!==Number(selectedFood.serving_grams)):[];
+  const selectedOptions=servingChoices(selectedFood);
+  const massServing=hasMassServing(selectedFood);
   const currentPortion=portionChoice==='custom'?{label:customGrams+' g',grams:Number(customGrams)}:
     portionChoice==='default'?{label:selectedFood?.serving_label,grams:selectedFood?.serving_grams}:
     selectedOptions.find((item,index)=>String(index)===portionChoice);
   const selectedForLog=useMemo(()=>{
     if(!selectedFood)return null;
-    if(!currentPortion?.grams||selectedFood.source!=='usda')return selectedFood;
-    try{return foodForPortion(selectedFood,currentPortion)}catch{return null}
+    if(portionChoice==='default')return selectedFood;
+    if(!massServing||!currentPortion?.grams)return null;
+    try{return foodForPortion({...selectedFood,serving_grams:Number(selectedFood.serving_grams)||100},currentPortion)}catch{return null}
   },[selectedFood,portionChoice,customGrams]);
   const selectedTotals=selectedForLog&&Number.isFinite(Number(servings))&&Number(servings)>0&&Number(servings)<=1000?
     multipliedNutrients(selectedForLog,servings):null;
   const broaderQuery=broaderFoodSearch(search);
   const restaurantPlan=planFoodSearch(resultsQuery||search);
   const searchRestaurantOnly=Boolean(resultsQuery&&!selectedFood&&!searching&&results.length===0&&restaurantPlan.restaurant&&restaurantPlan.itemTerms.length);
-  const totalUsdaGrams=selectedForLog?.source==='usda'&&Number.isFinite(Number(servings))&&Number(servings)>0
-    ?Number(selectedForLog.serving_grams||0)*Number(servings):0;
+  const totalUsdaGrams=hasMassServing(selectedForLog)&&Number.isFinite(Number(servings))&&Number(servings)>0
+    ?(Number(selectedForLog.serving_grams)||100)*Number(servings):0;
   const selectFood=(food)=>{
     const token=++foodDetailsRequest.current;
     searchInputRef.current?.blur();
     setSelectedFood(food);setEditEntry(null);setServings('1');
-    setPortionChoice('default');setCustomGrams('100');setNotice('');
+    setPortionChoice(preferredServing(food));setCustomGrams('100');setNotice('');
     const usdaId=String(food?.source_id||'');
     if(food?.source==='usda'&&/^[0-9]{1,12}$/.test(usdaId)&&isOnline()){
       setVerifyingFood(true);
@@ -298,7 +298,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
           if(token!==foodDetailsRequest.current||activeUser.current!==userId)return;
           if(!error&&data?.food?.source==='usda'&&String(data.food.source_id)===usdaId){
             setSelectedFood(data.food);
-            setPortionChoice('default');
+            setPortionChoice(preferredServing(data.food));
           }else setNotice('Using available USDA search information. Verify the serving label before logging.');
         })
         .catch(()=>{if(token===foodDetailsRequest.current)setNotice('USDA serving details could not load. Use the listed gram amount.')})
@@ -584,7 +584,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
             {needsNutritionReview(row)&&<small className="nutrition-review-tag">⚠ Verify USDA nutrition</small>}</div>
             <div><b>{fmt(row.calories)} kcal</b><span><button type="button" onClick={()=>{
               setSelectedMeal(row.meal);setSelectedFood(asFood({...row,id:row.food_id}));
-              setEditEntry(row);setServings(String(row.quantity));setView('search');
+              setEditEntry(row);setServings(String(row.quantity));setPortionChoice('default');setCustomGrams('100');setView('search');
             }}>Edit</button><button type="button" onClick={()=>remove('entries',row)}>Remove</button></span></div>
           </div>):<p className="nutrition-empty">No food added yet.</p>}
         </div>
@@ -625,12 +625,12 @@ export default function NutritionPage({session,onBack,initialView='log'}){
           'Enter a valid portion and amount to see nutrition.'}</p>
         {selectedFood.incomplete&&<p className="nutrition-caution">Some nutrients are missing from the public food record. Verify the package label.</p>}
         {needsNutritionReview(selectedForLog||selectedFood)&&<p className="nutrition-caution" role="alert">Calories and macros for this USDA entry are inconsistent. Choose another result or verify a manual food entry before logging.</p>}
-        {selectedFood.source==='usda'&&totalUsdaGrams>0&&<p className="nutrition-weight-note">
+        {totalUsdaGrams>0&&<p className="nutrition-weight-note">
           {fmt(servings)} × {selectedForLog?.serving_label||selectedFood.serving_label} = {fmt(totalUsdaGrams)} g total.
           {(selectedForLog?.serving_label||'').trim().toLowerCase()==='100 g'&&
             ' This is a weight-based amount, not a count of minis, slices, or pieces.'}
         </p>}
-        {selectedFood.source==='usda'&&<label className="nutrition-portion-label">Serving size
+        {massServing&&<label className="nutrition-portion-label">Serving size
           <select aria-label="Serving size" value={portionChoice} onChange={e=>setPortionChoice(e.target.value)}>
             <option value="default">{selectedFood.serving_label}</option>
             {selectedOptions.map((item,index)=>
@@ -638,6 +638,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
             <option value="custom">Custom grams</option>
           </select>
         </label>}
+        {massServing&&selectedOptions.every(item=>!(/\b(?:slice|cup|piece|egg|tbsp|tsp|serving|item|medium|large|small)\b/i.test(item.label)))&&/^\d+\s*g$/i.test(selectedFood.serving_label||'')&&<p className="nutrition-help">No verified household serving is available for this food. Choose ounces or grams, or use a package-label serving from another result.</p>}
         {portionChoice==='custom'&&<label>Grams
           <input type="number" inputMode="decimal" min="1" max="1500" step="1"
             value={customGrams} onChange={e=>setCustomGrams(e.target.value)}/>
