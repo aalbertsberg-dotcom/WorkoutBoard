@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
+import {readMessageDrafts,writeMessageDrafts,chatHasUnread,formatMessageTime} from './messagePresentation.js'
 
 // Web-first inbox. The badge polls while the tab is open; browser alerts are
 // optional and are never advertised as background push notifications.
@@ -22,7 +23,8 @@ function AccountInbox({
   const [activeChat,setActiveChat]=useState('')
   const [messages,setMessages]=useState([])
   const [groupNames,setGroupNames]=useState({})
-  const [drafts,setDrafts]=useState({})
+  const [drafts,setDrafts]=useState(()=>readMessageDrafts(userId))
+  useEffect(()=>{writeMessageDrafts(userId,drafts)},[userId,drafts])
   const draft=drafts[activeChat]||''
   const setDraft=value=>setDrafts(current=>({...current,[activeChat]:value}))
   const [newChat,setNewChat]=useState('')
@@ -136,7 +138,9 @@ function AccountInbox({
         if(activeChatRef.current)loadMessages(activeChatRef.current)
       }
     },10000)
-    return()=>clearInterval(interval)
+    const refresh=()=>{if(document.visibilityState==='hidden')return;loadChats();if(activeChatRef.current)loadMessages(activeChatRef.current)}
+    window.addEventListener('focus',refresh);window.addEventListener('online',refresh);document.addEventListener('visibilitychange',refresh)
+    return()=>{clearInterval(interval);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh);document.removeEventListener('visibilitychange',refresh)}
   },[userId,view,loadNotifications,loadChats,loadMessages])
 
   const markRead=async id=>{
@@ -336,8 +340,7 @@ function AccountInbox({
   }
   const displaySender=id=>id===userId?ownName:(groupNames[id]||friendName(id))
   const formatTime=value=>{
-    const date=new Date(value)
-    return Number.isNaN(date.getTime())?'':date.toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+    return formatMessageTime(value)
   }
 
   return <section className="ws-inbox-page" aria-label="WorkSet inbox">
@@ -347,7 +350,7 @@ function AccountInbox({
         <button type="button" className={view==='notifications'?'selected':''} onClick={()=>{setView('notifications');onNavigation?.('notifications')}}>Notifications{unread>0?' ('+unread+')':''}</button>
         <button type="button" className={view==='messages'?'selected':''} onClick={()=>{setView('messages');onNavigation?.('messages',activeChatRef.current||null);loadChats()}}>Messages</button>
       </div>
-      {error&&<p className="ws-inbox-error" role="alert">{error}</p>}
+      {error&&<div className="ws-inbox-error" role="alert"><p>Could not complete the request. Your saved messages and unsent drafts are unchanged.</p><button type="button" className="ws-chat-retry" onClick={()=>{setError('');loadNotifications();if(view==='messages'){loadChats();if(activeChatRef.current)loadMessages(activeChatRef.current)}}}>Retry loading</button></div>}
       {status&&<p className="ws-inbox-status" role="status">{status}</p>}
       {view==='notifications'?<>
         <div className="ws-inbox-toolbar">
@@ -406,7 +409,7 @@ function AccountInbox({
           </div>}
           {!chats.length&&<p className="ws-inbox-empty" role="status">{chatsLoaded?'No conversations yet. Start with a friend or a program group.':error?'Conversations could not load.':'Loading conversations…'}</p>}
           {chats.map(chat=><button type="button" className="ws-chat-list-row" key={chat.id} onClick={()=>selectChat(chat.id)}>
-            <strong>{chatLabel(chat)}</strong><span>{chat.kind==='direct'?'Private message':chat.kind==='program'?'Program group':'Group chat'}</span>
+            <strong>{chatLabel(chat)} {chatHasUnread(notifications,chat.id)&&<small className="ws-chat-unread">Unread</small>}</strong><span>{chat.kind==='direct'?'Private message':chat.kind==='program'?'Program group':'Group chat'}</span>
             <small>{formatTime(chat.updated_at)}</small>
           </button>)}
         </div>}

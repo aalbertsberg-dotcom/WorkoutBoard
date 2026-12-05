@@ -15,7 +15,16 @@ self.addEventListener('install', event => {
     const assets=[...html.matchAll(/(?:src|href)=["']([^"']+\.(?:js|css))["']/g)]
       .map(match=>new URL(match[1],shellUrl).href)
       .filter(url=>url.startsWith(self.registration.scope))
-    await cache.addAll([...new Set([scopedUrl('./manifest.webmanifest'),scopedUrl('./icon.svg'),...assets])])
+    // The production build publishes every code-split asset. A dev server has
+    // no manifest; keep the existing shell-only fallback there.
+    let deferred=[]
+    const manifest=await fetch(scopedUrl('./offline-assets.json'),{cache:'no-store'})
+    if(manifest.ok&&manifest.headers.get('content-type')?.includes('json')){
+      const list=await manifest.json()
+      if(!Array.isArray(list)||list.some(name=>typeof name!=='string'||!/^assets\/[a-zA-Z0-9_./-]+\.(?:js|css|wasm)$/.test(name)||name.includes('..')))throw new Error('Invalid offline asset list')
+      deferred=list.map(name=>scopedUrl('./'+name))
+    }
+    await cache.addAll([...new Set([scopedUrl('./manifest.webmanifest'),scopedUrl('./icon.svg'),...assets,...deferred])])
     await self.skipWaiting()
   })())
 })
@@ -44,14 +53,23 @@ self.addEventListener('fetch', event => {
     return
   }
 
-  // Prefer the network for app assets so refreshes still pick up new releases.
-  // Every successful response is cached and becomes the offline fallback.
-  event.respondWith(
-    fetch(event.request)
-      .then(response => {
-        if (response.ok) caches.open(CACHE).then(cache => cache.put(event.request,response.clone()))
-        return response
-      })
-      .catch(() => caches.match(event.request))
-  )
+  const url=new URL(event.request.url)
+  const scope=new URL(self.registration.scope)
+  if(!url.pathname.startsWith(scope.pathname))return
+  const relative=url.pathname.slice(scope.pathname.length)
+  // Never cache REST/API replies, account data, query results or version.json.
+  if(!/^(?:assets\/[a-zA-Z0-9_./-]+\.(?:js|css|wasm)|manifest\.webmanifest|icon\.svg|workset-icon-v1-[a-zA-Z0-9-]+\.png)$/.test(relative))return
+  event.respondWith((async()=>{
+    const cache=await caches.open(CACHE)
+    // Hashed build assets are immutable. No repeated radio/network work.
+    if(relative.startsWith('assets/')){
+      const hit=await cache.match(event.request)
+      if(hit)return hit
+    }
+    try{
+      const response=await fetch(event.request)
+      if(response.ok&&(!relative.startsWith('assets/')||!response.headers.get('content-type')?.includes('text/html')))await cache.put(event.request,response.clone())
+      return response
+    }catch(error){return (await cache.match(event.request))||Response.error()}
+  })())
 })

@@ -10,10 +10,12 @@ module.exports=defineConfig({
     baseURL:'http://127.0.0.1:4173',
     trace:'retain-on-failure'
   },
+  // All engines exercise the same real signed-in fixture; no production account data.
   projects:[
     {name:'android-sized',use:{browserName:'chromium',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2}},
     {name:'desktop',use:{browserName:'chromium',viewport:{width:1200,height:800}}},
-    {name:'iphone-webkit',grep:/iPhone regression/,use:{browserName:'webkit',baseURL:'http://127.0.0.1:4174',serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3}}
+    {name:'iphone-webkit',grep:/iPhone regression|Real signed-in WorkSet navigates|Real signed-in History and Progress|Five equal navigation|Food & Water opened from Me|Settings survives refresh|Shared screen layout|Finishing an untracked strength workout|My Team shows|Existing accounts never get auto tour/,use:{browserName:'webkit',baseURL:'http://127.0.0.1:4174',serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3}},
+    {name:'firefox-desktop',grep:/iPhone regression|Real signed-in WorkSet navigates|Real signed-in History and Progress|Food & Water opened from Me|Settings survives refresh|Shared screen layout|Finishing an untracked strength workout|My Team shows|Existing accounts never get auto tour/,use:{browserName:'firefox',baseURL:'http://127.0.0.1:4174',serviceWorkers:'block',viewport:{width:1200,height:800}}}
   ],
   webServer:[{
     command:'npm run dev -- --host 127.0.0.1 --port 4173 --strictPort',

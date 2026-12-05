@@ -173,3 +173,11 @@ export function preferredServing(food){
   const index=choices.findIndex(x=>/\b(?:slice|slices|cup|cups|piece|pieces|egg|eggs|tbsp|tsp|tablespoon|teaspoon|container|package|sandwich|serving|item|bar|biscuit|roll|muffin|patty|patties|medium|large|small|unit|units)\b/i.test(x.label)&&!/^\d+(?:\.\d+)?\s*g$/i.test(x.label))
   return index<0?'default':String(index)
 }
+
+// Copy a previously logged meal without rounding or guessing its nutrition again.
+export function repeatMealEntries(entries,{userId,fromDate,toDate,meal,uuid,now=new Date().toISOString()}){
+ if(!userId||!fromDate||!toDate||fromDate===toDate||!MEALS.includes(meal)||typeof uuid!=='function')return []
+ const owned=(entries||[]).filter(row=>row?.user_id===userId&&!row.deleted_at&&row.meal===meal)
+ if(owned.some(row=>row.entry_date===toDate))return []
+ return owned.filter(row=>row.entry_date===fromDate).map(row=>({id:uuid(),user_id:userId,entry_date:toDate,meal,name:row.name,brand:row.brand||'',serving_label:row.serving_label,quantity:row.quantity,...Object.fromEntries(nutrientFields.map(field=>[field,row[field]])),food_id:row.food_id||null,source:row.source||'manual',source_id:row.source_id||'',created_at:now,updated_at:now,deleted_at:null}))
+}

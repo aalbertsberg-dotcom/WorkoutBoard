@@ -148,7 +148,7 @@ const queueNetworkFailure=async opts=>{
 }
 export async function upsertOfflineFirst(supabase,{userId,table,payload,onConflict='id',dedupeKey=null,select=false,single=false}){
   const opts={userId,table,payload,onConflict,dedupeKey}
-  try{assertQueueOwner(userId,payload)}catch(error){return {data:null,error,offline:false}}
+  try{assertQueueOwner(userId,payload);await hydrateOfflineQueue()}catch(error){return {data:null,error,offline:false}}
   if(!isOnline())return queueNetworkFailure(opts)
   // Drain previous offline edits before sending a newer online edit. Otherwise
   // reconnects could write an old queued set over the latest set.

@@ -10,7 +10,11 @@ export default defineConfig({
     react(),
     {
       name:'workset-release-info',
-      generateBundle() {
+      enforce:'post',
+      generateBundle(_options,bundle) {
+        // Include deferred screens in the installed offline shell, not just initial scripts.
+        const assets=Object.keys(bundle).filter(name=>/^assets\//.test(name)&&/\.(?:js|css|wasm)$/.test(name))
+        this.emitFile({type:'asset',fileName:'offline-assets.json',source:JSON.stringify(assets)})
         this.emitFile({
           type:'asset',
           fileName:'version.json',
