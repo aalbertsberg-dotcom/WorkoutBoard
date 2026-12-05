@@ -3,7 +3,7 @@ import {BarcodeDetector as BarcodeDetectorPonyfill} from 'barcode-detector/ponyf
 import {supabase} from './supabase';
 import {confirmWorkset,promptWorkset} from './worksetDialogs';
 import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline} from './offline';
-import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,preferredServing} from './nutritionModel';
+import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
 import {searchAllFoodCatalog,foodSourceLabel} from './nutritionMultiSearch';
 import {planFoodSearch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
@@ -276,7 +276,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
     if(!selectedFood)return null;
     if(portionChoice==='default')return selectedFood;
     if(!massServing||!currentPortion?.grams)return null;
-    try{return foodForPortion({...selectedFood,serving_grams:Number(selectedFood.serving_grams)||100},currentPortion)}catch{return null}
+    try{return foodForPortion({...selectedFood,serving_grams:servingMassGrams(selectedFood)},currentPortion)}catch{return null}
   },[selectedFood,portionChoice,customGrams]);
   const selectedTotals=selectedForLog&&Number.isFinite(Number(servings))&&Number(servings)>0&&Number(servings)<=1000?
     multipliedNutrients(selectedForLog,servings):null;
@@ -284,7 +284,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
   const restaurantPlan=planFoodSearch(resultsQuery||search);
   const searchRestaurantOnly=Boolean(resultsQuery&&!selectedFood&&!searching&&results.length===0&&restaurantPlan.restaurant&&restaurantPlan.itemTerms.length);
   const totalUsdaGrams=hasMassServing(selectedForLog)&&Number.isFinite(Number(servings))&&Number(servings)>0
-    ?(Number(selectedForLog.serving_grams)||100)*Number(servings):0;
+    ?servingMassGrams(selectedForLog)*Number(servings):0;
   const selectFood=(food)=>{
     const token=++foodDetailsRequest.current;
     searchInputRef.current?.blur();

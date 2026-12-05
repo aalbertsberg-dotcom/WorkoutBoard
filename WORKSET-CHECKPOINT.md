@@ -211,3 +211,5 @@ Have a user check the public download link in a logged-out browser, install the 
 
 ## Serving choices and inbox stability — 2026-12-05
 - Previous a2fdb019 candidate passed build and mobile browser tests. Reviewed user screen recording: native and web version screens, loading during messaging, bread results with gram portions. Keep grams; add verified household servings, ounce/pound weight conversions, prefer verified household default when reference is grams, no fabricated slice/cup weights. Apply existing account-scoped inbox fixes from PR #82 (with isolation browser fixtures), skip web version checks in native builds, hide update banner while in Me, clear stale web notices when versions match. Exact cause of recorded reload not proven. CI and physical device testing required. PR #82 remains open until integration validated.
+
+- Initial serving/inbox candidate ran 330 passing unit tests with two outdated release-toast source assertions. Updated assertions for the stricter guard, added fluid-volume versus mass regression and saved portion-label recovery. No unverified household gram conversions. Retest required.

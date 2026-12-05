@@ -91,3 +91,15 @@ test('US serving choices preserve grams, exact weight conversions and verified h
  assert.equal(preferredServing({...food,serving_options:[]}),'default')
  assert.deepEqual(servingChoices({name:'Meal',serving_label:'1 serving'}),[])
 })
+
+
+test('fluid servings cannot be silently converted to mass, and saved weight labels remain editable',async()=>{
+ const {servingChoices,servingMassGrams}=await import('../src/nutritionModel.js')
+ const drink=normalizeOpenFoodFacts({product_name:'Juice',serving_size:'240 ml',serving_quantity:240,nutriments:{'energy-kcal_serving':100}})
+ assert.equal(drink.serving_label,'240 ml')
+ assert.equal(drink.serving_grams,null)
+ assert.deepEqual(servingChoices(drink),[])
+ assert.equal(servingMassGrams({serving_label:'1 slice (40 g)'}),40)
+ assert.equal(servingMassGrams({serving_label:'4 oz (weight)'}),113.3980925)
+ assert.equal(servingMassGrams({serving_label:'1 cup'}),0)
+})

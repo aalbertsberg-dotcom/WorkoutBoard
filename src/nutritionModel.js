@@ -82,7 +82,8 @@ export function normalizeOpenFoodFacts(product){
   return {name:name.slice(0,180),brand:String(product.brands||'').slice(0,120),
     source:'openfoodfacts',source_id:String(product.code||''),
     barcode:String(product.code||''),serving_label:hasServing?String(product.serving_size||serving+' g'):'100 g',
-    serving_grams:hasServing?serving:100,
+    // Do not interpret a drink's ml serving as a mass in grams.
+    serving_grams:hasServing?(/\b(?:ml|milliliters?|millilitres?|fl\.?\s*oz|fluid ounces?)\b/i.test(String(product.serving_size||''))?null:serving):100,
     calories:round1(calorie),protein_g:round1(protein),carbs_g:round1(carbs),fat_g:round1(fat),
     incomplete:[calorie,protein,carbs,fat].some(value=>value===null)};
 }
@@ -137,7 +138,7 @@ export function broaderFoodSearch(query){
 // Household measures must come from a food's own verified portion record.
 // Ounces and pounds are exact mass conversions, not fluid ounces.
 export function servingChoices(food){
-  const original=Number(food?.serving_grams)||(/^100\s*g$/i.test(String(food?.serving_label||'').trim())?100:0)
+  const original=servingMassGrams(food)
   if(!food||!original||original>1500)return []
   const choices=[]
   const add=(label,grams)=>{
@@ -153,9 +154,19 @@ export function servingChoices(food){
   add('100 g',100)
   return choices
 }
-export function hasMassServing(food){
-  return Number(food?.serving_grams)>0||/^100\s*g$/i.test(String(food?.serving_label||'').trim())
+export function servingMassGrams(food){
+  const label=String(food?.serving_label||'').trim()
+  if(/\b(?:ml|milliliters?|millilitres?|fl\.?\s*oz|fluid ounces?)\b/i.test(label))return 0
+  const original=Number(food?.serving_grams)
+  if(Number.isFinite(original)&&original>0)return original
+  // Diary entries store the serving label; recover an explicitly recorded
+  // mass for subsequent edits, never infer a slice or cup's weight.
+  const g=/(?:^|\(|\s)(\d+(?:\.\d+)?)\s*(?:g|grams?)(?:\)|$)/i.exec(label)
+  if(g)return Number(g[1])
+  const weight=/^(\d+(?:\.\d+)?)\s*(oz|lb)\s*\(weight\)$/i.exec(label)
+  return weight?Number(weight[1])*(weight[2].toLowerCase()==='oz'?28.349523125:453.59237):0
 }
+export function hasMassServing(food){return servingMassGrams(food)>0}
 export function preferredServing(food){
   if(!/^\d+(?:\.\d+)?\s*(?:g|grams?)$/i.test(String(food?.serving_label||'').trim()))return 'default'
   const choices=servingChoices(food)
