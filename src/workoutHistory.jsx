@@ -298,7 +298,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
           if(window.history.state?.tab==='history')window.history.replaceState({...window.history.state,historyReview:false},'',window.location.href)
           await onChanged?.(row)
         }}/>} 
-      {deleting&&!selected.__pendingSync&&<DialogPortal label="Delete this workout?" onDismiss={()=>{if(!busy)setDeleting(false)}}><section className="simple-card history-delete-confirm">
+      {!selected.__pendingSync&&deleting&&<DialogPortal label="Delete this workout?" onDismiss={()=>{if(!busy)setDeleting(false)}}><section className="simple-card history-delete-confirm">
         <h3>Delete this workout?</h3>
         <p>This removes only <strong>{selected.title}</strong> and its linked history. It cannot be undone.</p>
         <div className="history-detail-actions">

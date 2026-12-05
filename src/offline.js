@@ -194,8 +194,8 @@ export function syncOfflineQueue(supabase,userId){
     const pending=getPendingOfflineCount(userId)
     const error=lastError?.message||null
     emitOfflineChange({synced,pending,error})
-    if(synced>0&&pending===0){
-      try{window.dispatchEvent(new CustomEvent('workset:offline-synced',{detail:{synced}}))}catch{}
+    if(synced>0){
+      try{window.dispatchEvent(new CustomEvent('workset:offline-synced',{detail:{synced,pending}}))}catch{}
     }
     return {synced,pending,error:lastError}
   })()
