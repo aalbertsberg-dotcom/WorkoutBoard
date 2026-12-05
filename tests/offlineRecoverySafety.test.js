@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {persistWorkoutDraft,recoverWorkoutDraft,clearWorkoutDraft} from '../src/durableStore.js'
-import {queueUpsert,getPendingOfflineCount,syncOfflineQueue} from '../src/offline.js'
+import {queueUpsert,queueUpserts,pendingCompletedWorkouts,mergePendingHistory,getPendingOfflineCount,syncOfflineQueue} from '../src/offline.js'
 
 const map=new Map()
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
@@ -67,4 +67,21 @@ test('offline deduplication preserves different tables and retries an interrupte
  assert.deepEqual(sent.slice(-2).map(x=>x.table),['training_sessions','nutrition_entries'],
    'Both different table updates were synced')
  assert.equal(sent.at(-1).payload.calories,250)
+})
+
+
+test('finished workout queues its plan and history together and remains visible while offline',async()=>{
+ const userId='finish-batch-user',id='finish-batch-plan'
+ await queueUpserts([{userId,table:'planned_workouts',payload:{id,user_id:userId,status:'completed'},dedupeKey:'planned:'+id},{userId,table:'training_sessions',payload:{id,user_id:userId,planned_workout_id:id,completed_at:'2026-12-05T10:00:00Z',total_volume:18720,workout:{exercises:[{name:'Leg press'}]}},dedupeKey:'training:'+id}])
+ const pending=pendingCompletedWorkouts(userId)
+ assert.equal(pending.length,1)
+ assert.equal(pending[0].total_volume,18720)
+ assert.equal(pending[0].__pendingSync,true)
+ assert.equal(pendingCompletedWorkouts('other-user').length,0)
+ assert.equal(mergePendingHistory([{id,completed_at:'2026-12-05T10:00:00Z'}],pending).length,1)
+ const failed=await syncOfflineQueue({from:()=>({upsert:async()=>({error:new Error('network unavailable')})})},userId)
+ assert.equal(failed.pending,2)
+ assert.equal(pendingCompletedWorkouts(userId).length,1)
+ await syncOfflineQueue({from:()=>({upsert:async()=>({error:null})})},userId)
+ assert.equal(pendingCompletedWorkouts(userId).length,0)
 })

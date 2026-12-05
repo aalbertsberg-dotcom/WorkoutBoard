@@ -9,6 +9,7 @@ import {isLegacyWorkoutLink,legacyWorkoutDetail} from './historyNavigation.js'
 import { HISTORY_PAGE_SIZE,completedWorkoutKind,completedWorkoutSummary,workoutHistoryMatches,workoutHistoryDayKey } from './workoutHistoryUtils'
 import {completionCounts} from './completionReview.js'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
+import {hydrateOfflineQueue,pendingCompletedWorkouts,mergePendingHistory} from './offline.js'
 
 const dateKey=workoutHistoryDayKey
 const localDay=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
@@ -32,8 +33,11 @@ const monthGrid=date=>{
 
 export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onChanged,legacyHistory=[],fromProgress=false,fromCompletion=false,origin=null}){
   const returnOrigin=fromCompletion?'Workout summary':fromProgress?'Progress':origin==='today'?'Today':origin==='me'?'Me':null
-  const [rows,setRows]=useState([])
-  const [monthRows,setMonthRows]=useState([])
+  const [serverRows,setRows]=useState([])
+  const [serverMonthRows,setMonthRows]=useState([])
+  const [pendingRows,setPendingRows]=useState([])
+  const [refreshToken,setRefreshToken]=useState(0)
+  const rows=useMemo(()=>mergePendingHistory(serverRows,pendingRows),[serverRows,pendingRows])
   const [visibleCount,setVisibleCount]=useState(HISTORY_PAGE_SIZE)
   const [hasMore,setHasMore]=useState(false)
   const [loading,setLoading]=useState(true)
@@ -43,6 +47,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
   const [mode,setMode]=useState(()=>stored()?.mode||'calendar')
   const [month,setMonth]=useState(()=>stored()?.month?new Date(stored().month+'T12:00:00'):new Date())
   const [day,setDay]=useState(()=>stored()?.day||localDay())
+  const monthRows=useMemo(()=>{const grid=monthGrid(month);return mergePendingHistory(serverMonthRows,pendingRows.filter(row=>dateKey(row)>=grid[0].key&&dateKey(row)<=grid.at(-1).key))},[serverMonthRows,pendingRows,month])
   const [query,setQuery]=useState(()=>stored()?.query||'')
   const [categoryFilter,setCategoryFilter]=useState(()=>stored()?.categoryFilter||'All')
   const [selectedId,setSelectedId]=useState(()=>stored()?stored().selectedId:initialWorkoutId)
@@ -51,7 +56,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
   const [editing,setEditing]=useState(()=>Boolean(window.history.state?.historyReview))
   const [deleting,setDeleting]=useState(false)
   const [busy,setBusy]=useState(false)
-  const editMode=value=>{setEditing(value);if(window.history.state?.tab==='history')window.history.replaceState({...window.history.state,historyReview:value},'',window.location.href)}
+  const editMode=value=>{if(value&&selected?.__pendingSync)return;setEditing(value);if(window.history.state?.tab==='history')window.history.replaceState({...window.history.state,historyReview:value},'',window.location.href)}
 
   const load=async()=>{
     if(!session?.user?.id){setRows([]);setHasMore(false);setLoading(false);return}
@@ -66,7 +71,17 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
     }
     setLoading(false)
   }
-  useEffect(()=>{load()},[session?.user?.id,visibleCount])
+  useEffect(()=>{load()},[session?.user?.id,visibleCount,refreshToken])
+  useEffect(()=>{
+    let active=true
+    const update=()=>{if(active)setPendingRows(pendingCompletedWorkouts(session?.user?.id))}
+    const synced=()=>{update();setRefreshToken(v=>v+1)}
+    hydrateOfflineQueue().then(update).catch(()=>{})
+    window.addEventListener('workset:offline-change',update)
+    window.addEventListener('workset:offline-synced',synced)
+    window.addEventListener('focus',synced)
+    return()=>{active=false;window.removeEventListener('workset:offline-change',update);window.removeEventListener('workset:offline-synced',synced);window.removeEventListener('focus',synced)}
+  },[session?.user?.id])
   // Fetch calendar dates independently, including months older than list results.
   useEffect(()=>{
     if(!session?.user?.id){setMonthRows([]);setLoadingMonth(false);return}
@@ -85,7 +100,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
         setLoadingMonth(false)
       })
     return()=>{cancelled=true}
-  },[session?.user?.id,month])
+  },[session?.user?.id,month,refreshToken])
   const saveView=(id=selectedId,extra={})=>{
     const state=window.history.state
     if(state?.tab!=='history')return
@@ -161,7 +176,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
   }
 
   const deleteSelected=async()=>{
-    if(!selected||busy||!session?.user?.id)return
+    if(!selected||selected.__pendingSync||busy||!session?.user?.id)return
     setBusy(true);setMessage('')
     const sessionRow=selected
     const {data:deleted,error}=await supabase.from('training_sessions').delete()
@@ -202,7 +217,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
   const itemButton=row=><button type="button" className="history-entry" key={row.id} onClick={()=>select(row)}>
     <span className="history-entry-main"><strong>{row.title||'Workout'}</strong>
       <small>{prettyDate(dateKey(row))} · {row.program||category(row)}</small></span>
-    <span className="history-entry-meta"><b>{summary(row)}</b><span>View details ›</span></span>
+    <span className="history-entry-meta"><b>{summary(row)}</b><span>{row.__pendingSync?'Saved on device · waiting to sync':'View details ›'}</span></span>
   </button>
 
   useEffect(()=>{if(editing&&selected)requestAnimationFrame(()=>document.querySelector('.review-workout-editor')?.scrollIntoView({block:'start'}))},[editing,selected?.id])
@@ -233,7 +248,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
             <p>{prettyDate(dateKey(selected))}{selected.completed_at?' · '+new Date(selected.completed_at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}</p>
             {selected.program&&<small>{selected.program}</small>}
           </div>
-          {selected.__legacy
+          {selected.__pendingSync?<p className="history-legacy-badge">Saved on device · waiting to sync</p>:selected.__legacy
             ?<p className="history-legacy-badge">Older program workout · read-only history</p>
             :<div className="history-detail-actions" role="group" aria-label="Workout actions">
               <button type="button" className="secondary-action" onClick={()=>{editMode(!editing);setDeleting(false)}}>{editing?'Close editor':'Edit'}</button>
@@ -275,7 +290,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
           </div>
         </details>}
       </article>
-      {editing&&<EditableWorkout key={selected.id} sessionRow={selected}
+      {editing&&!selected.__pendingSync&&<EditableWorkout key={selected.id} sessionRow={selected}
         onCancel={()=>{editMode(false);window.scrollTo({top:0,behavior:'instant'})}} onSaved={async row=>{
           setRows(prev=>prev.map(x=>x.id===row.id?row:x))
           setMonthRows(prev=>prev.map(x=>x.id===row.id?row:x))
@@ -283,7 +298,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
           if(window.history.state?.tab==='history')window.history.replaceState({...window.history.state,historyReview:false},'',window.location.href)
           await onChanged?.(row)
         }}/>} 
-      {deleting&&<DialogPortal label="Delete this workout?" onDismiss={()=>{if(!busy)setDeleting(false)}}><section className="simple-card history-delete-confirm">
+      {deleting&&!selected.__pendingSync&&<DialogPortal label="Delete this workout?" onDismiss={()=>{if(!busy)setDeleting(false)}}><section className="simple-card history-delete-confirm">
         <h3>Delete this workout?</h3>
         <p>This removes only <strong>{selected.title}</strong> and its linked history. It cannot be undone.</p>
         <div className="history-detail-actions">
@@ -296,6 +311,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
         <button type="button" className={mode==='calendar'?'active':''} onClick={()=>setMode('calendar')}>Calendar</button>
         <button type="button" className={mode==='list'?'active':''} onClick={()=>setMode('list')}>List & search</button>
       </div>
+      {pendingRows.length>0&&<div className="status-message" role="status">{pendingRows.length} completed workout{pendingRows.length===1?'':'s'} saved on this device, waiting to sync. <button type="button" className="secondary-action" onClick={()=>window.dispatchEvent(new Event('workset:retry-offline-sync'))}>Retry sync</button></div>}
       <div className="history-filters">
         <label>Activity
           <select value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}>

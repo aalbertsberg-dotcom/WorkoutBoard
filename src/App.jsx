@@ -1740,7 +1740,7 @@ function App() {
       setOfflineStatus(v=>({...v,online:true,syncing:true,pending:getPendingOfflineCount(userId)}))
       try{
         const result=await syncOfflineQueue(supabase,userId)
-        if(!cancelled)setOfflineStatus({online:true,syncing:false,pending:result.pending||0,error:result.error?.message||null,ready:true})
+        if(!cancelled)setOfflineStatus({online:true,syncing:false,pending:result.pending||0,error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})
       }catch(error){
         if(!cancelled)setOfflineStatus(v=>({...v,syncing:false,error:error?.message||'Sync unavailable'}))
       }
@@ -3878,7 +3878,8 @@ function App() {
                 <div className="completion-review-actions">
                   <button type="button" className="primary-action" onClick={()=>{const together=completionSummary.returnToTogether;setCompletionSummary(null);setBaselineFinishReview(null);if(together){navigateTo('together',{replace:true})}else{window.scrollTo({top:0,behavior:'instant'})}}}>{completionSummary.returnToTogether?'Return to Together':'Done · back to Today'}</button>
                   {completionSummary.trainingSessionId&&!completionSummary.offline&&<button type="button" className="secondary-action" onClick={()=>openHistory(completionSummary.trainingSessionId,true,true)}>Edit workout</button>}
-                  {completionSummary.offline&&<p className="helper-text">Editing becomes available in History after this workout syncs.</p>}
+                  {completionSummary.offline&&<><p className="helper-text">Your completed workout is saved on this device and is visible in Workout History while waiting to sync.</p><button type="button" className="secondary-action" onClick={()=>window.dispatchEvent(new Event('workset:retry-offline-sync'))}>Retry sync</button></>}
+                  {completionSummary.trainingSessionId&&<button type="button" className="secondary-action" onClick={()=>openHistory(completionSummary.trainingSessionId,false,true)}>View saved workout</button>}
                 </div>
               </section></section>
           ) : plannedToday && !showRegularToday ? (
