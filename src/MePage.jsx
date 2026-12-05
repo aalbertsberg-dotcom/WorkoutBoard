@@ -302,7 +302,7 @@ export default function MePage({
     </div>
     <AppUpdateControls onRefresh={onRefreshWorkset} refreshBlocked={refreshBlocked}/>
     <button type="button" className="whats-new-link" onClick={()=>openMeView('updates')}>
-      <span><strong>What's New</strong><small>Update history · features, fixes and improvements</small></span><b aria-hidden="true">›</b>
+      <span><strong>What's New</strong><small>New features and improvements</small></span><b aria-hidden="true">›</b>
     </button>
     <div className="me-section-group">
       <MeSection id="shortcuts" title="Quick shortcuts" description="Pin up to two actions to Me" icon="★">

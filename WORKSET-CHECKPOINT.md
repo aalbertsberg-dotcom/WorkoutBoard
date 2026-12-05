@@ -191,3 +191,6 @@ Have a user check the public download link in a logged-out browser, install the 
 
 ## Browser regression correction — 2026-12-04
 - Latest combined candidate ac486c4e: build/unit tests passed; browser suite 208 passed, 10 failed. All failing tests expected exactly five Me submenu buttons, but approved Help & Tips adds a sixth. Updated only obsolete count assertions and explicitly check the new Help & Tips entry; five primary navigation destinations unchanged. Re-run full browser suite before merging PR #88. Production web 2.13.5 (51cc7a56) build/browser/deploy passed; latest signed APK 2.13.4/100018. My Team migration/security verification still pending.
+
+## User-facing What's New journal — 2026-12-05
+- Combined PR #88 f7c36a0a build and mobile browser suite passed. User requested What's New contain only user-facing improvements; rewrote every journal entry, removed admin/coaching implementation, internal build identifiers and raw Git commit history from screen and Vite bundle. Current app version retained; earlier notes collapsed; future features only when confirmed, no invented roadmap promises. Repository and checkpoint retain technical history. Updated browser assertions for both current and older user notes. Team migration still requires validation before release.

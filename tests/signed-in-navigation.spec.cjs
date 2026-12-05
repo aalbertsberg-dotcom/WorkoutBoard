@@ -973,19 +973,21 @@ test('Program exercise preview is collapsed by default, expands and collapses wi
 })
 
 
-test("What's New is a Settings subpage with build history, reload and correct Back",async({page})=>{
+test("What's New shows user-facing updates only, with reload and correct Back",async({page})=>{
   await signedIn(page)
   await page.getByRole('button',{name:'Me',exact:true}).click()
   await page.getByRole('button',{name:/Settings & Account/}).click()
   await page.getByRole('button',{name:/What's New/}).click()
   const journal=page.locator('.whats-new-page')
   await expect(journal.getByRole('heading',{name:"What's New"})).toBeVisible()
-  await expect(journal.getByText(/Installed build/)).toBeVisible()
+  await expect(journal.getByRole('region',{name:'Installed version'})).toContainText('WorkSet v')
+  await expect(journal.getByText('Find your way around WorkSet')).toBeVisible()
+  await expect(journal.getByText(/Installed build|Complete technical history|Administration|automated test|GitHub/i)).toHaveCount(0)
+  await expect(journal.getByText('Workout totals and easier navigation')).toHaveCount(0)
+  await journal.getByRole('button',{name:'See earlier updates'}).click()
   await expect(journal.getByText('Workout totals and easier navigation')).toBeVisible()
-  await journal.getByText('Complete technical history',{exact:false}).click()
-  await expect(journal.getByLabel('Search changes')).toBeVisible()
-  await journal.getByLabel('Search changes').fill('not-a-real-workset-commit-123')
-  await expect(journal.getByText('No matching changes.')).toBeVisible()
+  await expect(journal.locator('a[href*="github.com"]')).toHaveCount(0)
+  await expect(journal.getByText(/Administration|automated test|technical history|installed build/i)).toHaveCount(0)
   await page.reload()
   await expect(journal).toBeVisible()
   await page.goBack()
