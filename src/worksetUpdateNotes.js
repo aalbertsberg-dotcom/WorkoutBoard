@@ -2,6 +2,7 @@
 // Technical and administrator history stays in repository commits and checkpoints.
 // Only include features shipped in this build; label upcoming work separately if approved.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2026-12-05-ios-install',date:'2026-12-05',version:'2.13.5',title:'Easier home-screen installation',items:[['Improvement','Clear iPhone and iPad installation steps in Settings & Account → App & Data and Help & Tips.'],['Improvement','Other supported browsers can show the install prompt or manual installation instructions.']]},
   {id:'2026-12-05-me-flow',date:'2026-12-05',version:'2.13.5',title:'Find your personal tools faster',items:[['Improvement','Me groups training and account tools. Open your 1RM calculator or baseline tests directly from Training & Goals.'],['Improvement','Settings groups preferences, account data, app updates and support.']]},
   {id:'2026-12-04-welcome-tour',date:'2026-12-04',version:'2.13.5',title:'Find your way around WorkSet',items:[
     ['New','New members can take a short welcome tour of the five main tabs. Skip it or replay it whenever you like.'],

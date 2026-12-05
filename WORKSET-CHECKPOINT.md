@@ -200,3 +200,6 @@ Have a user check the public download link in a logged-out browser, install the 
 
 ## Mobile exercise-name suggestion regression — 2026-12-05
 - Me flow candidate 490b6547 build passed, browser 219 passed/1 failed on Android-sized exercise history matching. Logs confirmed fixed bottom Plan tab intercepted suggestion clicks; not a stale test assertion. Fixed dropdown placement using measured mobile nav top and clamped bounds; regression explicitly checks no overlap and still performs real click, link and unlink. No history data changed. Re-run CI before release.
+
+## Browser installation guidance — 2026-12-05
+- Prior e47dc644 candidate build and mobile browser checks passed. User reported iOS install did not create shortcut. Existing manifest standalone mode and Apple touch icon already present. Replaced disabled fallback with explicit Safari Share/Add to Home Screen/Open as Web App/Add steps for iOS/iPadOS, recognize navigator.standalone, and capture browser install prompt before the Settings section mounts. Added Help & Tips entry, user-facing release note and simulated iPhone browser regression. No native iOS app or physical iPhone test claimed. Combined candidate still requires CI and team-status database validation before release.

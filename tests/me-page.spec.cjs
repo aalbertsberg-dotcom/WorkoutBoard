@@ -301,3 +301,18 @@ test('Me groups common tools and opens the calculator without opening saved maxe
  await page.locator('[data-me-section="app-updates"] > .me-section-title > .me-section-toggle').click()
  await expect(page.getByRole('region',{name:'App updates'})).toBeVisible()
 })
+
+
+test('iPhone installation gives real Home Screen steps instead of a disabled button',async({page})=>{
+ await page.addInitScript(()=>{
+   Object.defineProperty(navigator,'userAgent',{configurable:true,get:()=> 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1'})
+ })
+ await openMe(page)
+ await openSettings(page)
+ await page.locator('[data-me-section="app-data"] > .me-section-title > .me-section-toggle').click()
+ const guide=page.getByRole('region',{name:'Install WorkSet on iPhone or iPad'})
+ await expect(guide).toContainText('Add to Home Screen')
+ await expect(guide).toContainText('Open as Web App')
+ await expect(guide).toContainText('tap Add')
+ await expect(page.getByRole('button',{name:'Install from your browser menu'})).toHaveCount(0)
+})

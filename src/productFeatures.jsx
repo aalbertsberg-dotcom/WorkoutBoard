@@ -1732,21 +1732,55 @@ function AndroidAppUpdateControls({refreshBlocked=false}){
   </section>;
 }
 
+// Capture the browser install prompt even before Me → App & Data is opened.
+let pendingInstallPrompt=null
+const installListeners=new Set()
+const notifyInstallListeners=()=>installListeners.forEach(fn=>fn())
+if(typeof window!=='undefined'){
+  window.addEventListener('beforeinstallprompt',event=>{
+    event.preventDefault()
+    pendingInstallPrompt=event
+    notifyInstallListeners()
+  })
+  window.addEventListener('appinstalled',()=>{
+    pendingInstallPrompt=null
+    notifyInstallListeners()
+  })
+}
 export function InstallAppButton(){
-  const [prompt,setPrompt]=useState(null)
-  const [installed,setInstalled]=useState(()=>window.matchMedia?.('(display-mode: standalone)').matches||false)
+  const isAppleMobile=/iPad|iPhone|iPod/i.test(navigator.userAgent)||
+    (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+  const standalone=()=>Boolean(navigator.standalone||window.matchMedia?.('(display-mode: standalone)')?.matches)
+  const [prompt,setPrompt]=useState(()=>pendingInstallPrompt)
+  const [installed,setInstalled]=useState(standalone)
+  const [showHelp,setShowHelp]=useState(false)
   useEffect(()=>{
-    const before=e=>{e.preventDefault();setPrompt(e)}
+    const update=()=>{setPrompt(pendingInstallPrompt);if(standalone())setInstalled(true)}
     const done=()=>{setInstalled(true);setPrompt(null)}
-    window.addEventListener('beforeinstallprompt',before)
+    installListeners.add(update)
     window.addEventListener('appinstalled',done)
-    return()=>{window.removeEventListener('beforeinstallprompt',before);window.removeEventListener('appinstalled',done)}
+    update()
+    return()=>{installListeners.delete(update);window.removeEventListener('appinstalled',done)}
   },[])
   if(installed)return <p className="me-inline-status">WorkSet is installed on this device.</p>
-  return <button type="button" className="wide-button" disabled={!prompt}
-    onClick={async()=>{if(!prompt)return;await prompt.prompt();setPrompt(null)}}>
-    {prompt?'Install WorkSet':'Install from your browser menu'}
-  </button>
+  if(isAppleMobile)return <section className="me-inner-card" aria-label="Install WorkSet on iPhone or iPad">
+    <strong>Add WorkSet to your Home Screen</strong>
+    <p>iPhone and iPad require a manual installation. Open WorkSet in Safari (not an in-app browser), then:</p>
+    <ol>
+      <li>Tap Share (the square with an upward arrow). If needed, open Safari’s page menu first.</li>
+      <li>Choose Add to Home Screen. If missing, look under Edit Actions.</li>
+      <li>Turn on Open as Web App if offered, then tap Add.</li>
+    </ol>
+    <p>Open the WorkSet icon on your Home Screen and sign in if needed.</p>
+  </section>
+  return <div>
+    <button type="button" className="wide-button" onClick={async()=>{
+      if(!prompt){setShowHelp(v=>!v);return}
+      try{await prompt.prompt()}catch{setShowHelp(true)}
+      finally{if(pendingInstallPrompt===prompt)pendingInstallPrompt=null;notifyInstallListeners();setShowHelp(true)}
+    }}>{prompt?'Install WorkSet':'How to install WorkSet'}</button>
+    {showHelp&&<p className="me-inline-status">Open your browser menu and choose Install app or Add to Home Screen, if available. Follow the browser’s confirmation steps.</p>}
+  </div>
 }
 
 function download(name,content,type='application/json') {

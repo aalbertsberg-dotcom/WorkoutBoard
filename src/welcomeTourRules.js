@@ -13,6 +13,7 @@ export const tourPages=[
  {name:'Me',icon:'○',title:'Make WorkSet yours',description:'Manage history, progress, 1RMs, measurements, food, water and settings. Find Help & Tips here any time.',tip:'Replay this tour whenever you need it.'}
 ]
 export const helpTips=[
+ ['Install on iPhone or iPad','Open WorkSet in Safari. Tap Share (open the page menu first if needed), select Add to Home Screen, turn on Open as Web App if offered, then tap Add. Open the new WorkSet icon and sign in if needed. If Add to Home Screen is missing, look under Edit Actions.'],
  ['Getting started','Open Plan to choose and track a program, or use Today to start a free workout. Me contains history, progress and personal settings.'],
  ['Training max vs. 1RM','Save your full actual or estimated 1RM in Me → Training & Goals. A program using 85% TM calculates 0.85 × your saved 1RM first, then applies the prescribed set percentage. Full-1RM programs skip that reduction. Check the program preview for its own rules.'],
  ['Friends and teams','Together → Friends & Live is for live sessions. My Team is for members following the same program on their own schedules. Choose which progress to share with your team. Community sharing is separate.'],
