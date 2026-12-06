@@ -553,7 +553,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
   return <section className="page-section nutrition-page" aria-label="Nutrition and hydration">
     <div className="nutrition-topline"><button type="button" className="secondary-action workset-back-control" onClick={onBack}>← Back</button>
       <span>{loading?'Syncing nutrition…':isOnline()?'Private to your account':'Offline logging available'}</span></div>
-    {data.partial&&!loading&&<p className="nutrition-status" role="status">Showing available saved entries. Reconnect to load the complete diary.</p>}
+    {data.partial&&!loading&&<p className="helper-text nutrition-cache-note">Showing available saved entries. Reconnect to load the complete diary.</p>}
     {view==='search'?
       <div className="nutrition-search-intro">
         <div><span className="card-label">QUICK FOOD LOG</span><strong>Adding to {selectedMeal}</strong></div>
