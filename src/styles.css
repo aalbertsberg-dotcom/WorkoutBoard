@@ -9747,3 +9747,14 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .quick-set-weight button { min-height:44px; padding:8px 12px; border:1px solid #4a6078; border-radius:9px; background:#17263a; color:#edf4ff; font-weight:700; font-size:13px; }
 .quick-set-weight button:disabled { opacity:.45; }
 .quick-set-weight button:focus-visible { outline:2px solid #d9f99d; outline-offset:2px; }
+
+/* Keep a readable conversation, without forcing readers back to the bottom. */
+.ws-chat-thread-head button{min-width:44px;min-height:44px;border-radius:8px}
+.ws-chat-thread-head{padding:4px 10px;flex-shrink:0}
+.ws-chat-messages{overscroll-behavior-y:contain;scrollbar-gutter:stable;min-height:0}
+.ws-chat-bubble{flex-shrink:0}
+.ws-chat-bubble div{font-size:14px;line-height:1.45}
+.ws-chat-composer{flex-shrink:0}
+.ws-chat-latest{align-self:center;flex-shrink:0;min-height:40px;margin:4px;padding:7px 12px;border:1px solid #548f80;border-radius:20px;background:#1c5546;color:#fff;font-size:13px;font-weight:700}
+
+.plan-week-navigation{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.plan-week-navigation strong{flex:1;text-align:center;min-width:115px;font-size:14px}.plan-week-navigation button,.schedule-tool-list button{min-height:44px;min-width:44px;border:1px solid #4a6078;border-radius:9px;background:#17263a;color:#edf4ff;padding:8px 12px}.nutrition-copy-day{display:grid;gap:5px;margin:8px 0 12px}.nutrition-copy-day small{color:#aabbd0;font-size:12px}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {progressWorkoutLink} from './historyNavigation.js'
 import {completedMainLiftSets,strengthTrendFromCompletedSets,completedStrengthSets} from './personalRecords.js'
 import { supabase } from './supabase'
@@ -878,6 +878,7 @@ export function PlanPage({
   onProgramCompleted,
   onStartStrengthBaseline,
   onScheduleClassicWorkout,
+  onScheduleChanged,
   oneRepMaxes,
   onOpenCommunity=null,
 }) {
@@ -892,7 +893,7 @@ export function PlanPage({
   const [showSubmit,setShowSubmit] = useState(false)
   const [submitMode,setSubmitMode] = useState('build')
   const [form,setForm] = useState({
-    scheduled_date:isoDate(new Date()), title:'Squat 3×10', lift:'Squat', scheme:'3x10', notes:'',
+    scheduled_date:localDateKey(), title:'Squat 3×10', lift:'Squat', scheme:'3x10', notes:'',
   })
   const [submission,setSubmission] = useState({name:'',description:'',source_url:'',visibility:'private'})
   const [message,setMessage] = useState('')
@@ -912,7 +913,7 @@ export function PlanPage({
   const [previewDay,setPreviewDay] = useState(0)
   const [expandedPreviewDay,setExpandedPreviewDay]=useState(null)
   useEffect(()=>setExpandedPreviewDay(null),[previewKey,previewWeek,previewDay])
-  const [scheduleDate,setScheduleDate] = useState(isoDate(new Date()))
+  const [scheduleDate,setScheduleDate] = useState(localDateKey())
   const [favorites,setFavorites] = useState(() => {
     const fromProfile=profile?.favorite_programs
     if (Array.isArray(fromProfile)) return fromProfile
@@ -985,14 +986,19 @@ export function PlanPage({
   const previewRunnable = Boolean(preview?.getWeek)
   const previewDays = previewRunnable ? preview.getWeek(previewWeek) : []
 
-  const days = useMemo(() => weekDays(),[])
-  const start = isoDate(days[0])
-  const end = isoDate(days[6])
+  const [weekOffset,setWeekOffset]=useState(0)
+  const days=useMemo(()=>{const d=new Date();d.setDate(d.getDate()+weekOffset*7);const start=startOfWeek(d);return Array.from({length:7},(_,i)=>{const day=new Date(start);day.setDate(day.getDate()+i);return day})},[weekOffset])
+  const start=localDateKey(days[0]),end=localDateKey(days[6])
+  const loadVersion=useRef(0)
+  const cacheKey='plan-data:'+start
+  const [calendarLoading,setCalendarLoading]=useState(true)
 
   const load = async () => {
     if (!session?.user) return
+    const request=++loadVersion.current
+    setCalendarLoading(true)
     if(navigator.onLine===false){
-      const cached=readOfflineState(session.user.id,'plan-data',null)
+      const cached=readOfflineState(session.user.id,cacheKey,null)||(weekOffset===0?readOfflineState(session.user.id,'plan-data',null):null)
       if(cached){
         setReady(true)
         setTrackingReady(true)
@@ -1000,7 +1006,8 @@ export function PlanPage({
         setLibrary(cached.library||[])
         setTracking(cached.tracking||[])
         setSessions(cached.sessions||[])
-      }
+      }else{setPlanned([])}
+      setCalendarLoading(false)
       return
     }
     const [plannedResult,libraryResult,trackingResult,sessionResult] = await Promise.all([
@@ -1010,6 +1017,8 @@ export function PlanPage({
       supabase.from('training_sessions').select('id,program,workout,completed_at').eq('user_id',session.user.id).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000),
     ])
 
+    if(request!==loadVersion.current)return
+    setCalendarLoading(false)
     if (plannedResult.error || libraryResult.error) {
       setReady(false)
       return
@@ -1030,7 +1039,7 @@ export function PlanPage({
       setTrackingError('')
       setTracking(nextTracking)
     }
-    writeOfflineState(session.user.id,'plan-data',{
+    writeOfflineState(session.user.id,cacheKey,{
       planned:plannedResult.data||[],
       library:libraryResult.data||[],
       tracking:nextTracking,
@@ -1038,7 +1047,7 @@ export function PlanPage({
     })
   }
 
-  useEffect(() => { load() },[session?.user?.id])
+  useEffect(() => { load();return()=>{++loadVersion.current} },[session?.user?.id,start])
 
   useEffect(() => {
     if(!session?.user)return
@@ -1185,13 +1194,18 @@ export function PlanPage({
     setShowAdd(false)
     setMessage('Workout added. If it is scheduled for today, tap Today to run it.')
     await load()
+    await onScheduleChanged?.()
   }
 
   const removePlanned = async id => {
     const row=planned.find(x=>x.id===id)
-    await supabase.from('planned_workouts').delete().eq('id',id)
-    if(row)setUndoAction({label:'Workout removed',run:async()=>{const copy={...row};delete copy.id;await supabase.from('planned_workouts').insert(copy);setUndoAction(null);await load()}})
+    if(!row||row.status!=='planned')return
+    if(!await confirmWorkset('Remove this scheduled workout? Completed workout history is unchanged.',{title:'Remove planned workout?',confirmLabel:'Remove',cancelLabel:'Keep'}))return
+    const {data,error}=await supabase.from('planned_workouts').delete().eq('id',id).eq('user_id',session.user.id).eq('status','planned').select('id').maybeSingle()
+    if(error||!data){setMessage('Workout was not removed. Refresh the calendar and try again.');return}
+    setUndoAction({label:'Workout removed',run:async()=>{const {error}=await supabase.from('planned_workouts').insert(row);if(error){setMessage('Could not restore workout.');return}setUndoAction(null);await load();await onScheduleChanged?.()}})
     await load()
+    await onScheduleChanged?.()
   }
 
   const toggleFavorite = async key => {
@@ -1482,6 +1496,7 @@ export function PlanPage({
       if(result?.error){setMessage(result.error);return}
       setMessage(`${preview.name} · ${chosen.title} added to ${scheduleDate}.`)
       await load()
+      await onScheduleChanged?.()
       return
     }
 
@@ -1539,10 +1554,12 @@ export function PlanPage({
         status:'planned',
       }
     }
+    payload.workout={...payload.workout,scheduled_explicitly:true,started_explicitly:false}
     const {error}=await supabase.from('planned_workouts').insert({...payload,user_id:session.user.id})
     if(error){setMessage(error.message);return}
     setMessage(`${preview.name} · ${payload.title} added to ${scheduleDate}.`)
     await load()
+    await onScheduleChanged?.()
   }
 
   const submitPlan = async e => {
@@ -1789,16 +1806,17 @@ export function PlanPage({
       </details>}
     </>:<>
       <section className="simple-card weekly-schedule-card">
-        <div className="section-heading"><div><span className="card-label">THIS WEEK</span><h3>Scheduled workouts</h3></div></div>
-        <div className="weekly-plan">{days.map(calendarDay=>{
-          const date=isoDate(calendarDay),rows=planned.filter(item=>item.scheduled_date===date)
+        <div className="section-heading"><div><span className="card-label">{weekOffset===0?'THIS WEEK':'CALENDAR'}</span><h3>Scheduled workouts</h3></div></div>
+        <div className="plan-week-navigation" aria-label="Schedule week"><button type="button" aria-label="Previous schedule week" onClick={()=>{setCalendarLoading(true);setWeekOffset(n=>n-1)}}>‹</button><strong>{days[0].toLocaleDateString(undefined,{month:'short',day:'numeric'})} – {days[6].toLocaleDateString(undefined,{month:'short',day:'numeric'})}</strong><button type="button" aria-label="Next schedule week" onClick={()=>{setCalendarLoading(true);setWeekOffset(n=>n+1)}}>›</button><button type="button" onClick={()=>{if(weekOffset!==0){setCalendarLoading(true);setWeekOffset(0)}}}>This week</button></div>
+        {calendarLoading?<p role="status">Loading schedule…</p>:<div className="weekly-plan">{days.map(calendarDay=>{
+          const date=localDateKey(calendarDay),rows=planned.filter(item=>item.scheduled_date===date)
           return <article className="day-plan" key={date}>
-            <div className="day-plan-head"><div><strong>{calendarDay.toLocaleDateString(undefined,{weekday:'short'})}</strong><span>{calendarDay.toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>{date===isoDate(new Date())&&<b>Today</b>}</div>
-            {rows.map(row=><div className="planned-item" key={row.id}><div><strong>{row.title}</strong><span>{row.source_program_name||row.workout?.scheme||'Workout'} · {row.status}</span></div><button onClick={()=>removePlanned(row.id)}>×</button></div>)}
+            <div className="day-plan-head"><div><strong>{calendarDay.toLocaleDateString(undefined,{weekday:'short'})}</strong><span>{calendarDay.toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>{date===localDateKey()&&<b>Today</b>}</div>
+            {rows.map(row=><div className="planned-item" key={row.id}><div><strong>{row.title}</strong><span>{row.source_program_name||row.workout?.scheme||'Workout'} · {row.status}</span></div>{row.status==='planned'&&<button type="button" aria-label={'Remove '+row.title} onClick={()=>removePlanned(row.id)}>×</button>}</div>)}
             {!rows.length&&<span className="rest-label">No workout planned</span>}
           </article>
-        })}</div>
-        <button className="primary-action" onClick={()=>setShowAdd(v=>!v)}>{showAdd?'Close':'+ Add one-off workout'}</button>
+        })}</div>}
+        <button className="primary-action" onClick={()=>{if(!showAdd)setForm(v=>({...v,scheduled_date:weekOffset===0?localDateKey():start}));setShowAdd(v=>!v)}}>{showAdd?'Close':'+ Add one-off workout'}</button>
       </section>
 
       {showAdd&&<form className="builder-card" onSubmit={addWorkout}>
@@ -1810,7 +1828,7 @@ export function PlanPage({
         <button className="primary-action">Add to calendar</button>
       </form>}
 
-      <PlannedWorkoutTools session={session} />
+      <PlannedWorkoutTools session={session} onChanged={async()=>{await load();await onScheduleChanged?.()}} />
       <ShareImportPanel session={session} />
       <WorkoutTemplates session={session} />
 

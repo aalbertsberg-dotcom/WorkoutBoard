@@ -79,13 +79,14 @@ export function normalizeOpenFoodFacts(product){
   const protein=perServing('proteins'),carbs=perServing('carbohydrates'),fat=perServing('fat');
   const name=String(product.product_name||product.product_name_en||'').trim();
   if(!name||[calorie,protein,carbs,fat].every(value=>value===null))return null;
-  return {name:name.slice(0,180),brand:String(product.brands||'').slice(0,120),
+  const food={name:name.slice(0,180),brand:String(product.brands||'').slice(0,120),
     source:'openfoodfacts',source_id:String(product.code||''),
     barcode:String(product.code||''),serving_label:hasServing?String(product.serving_size||serving+' g'):'100 g',
     // Do not interpret a drink's ml serving as a mass in grams.
     serving_grams:hasServing?(/\b(?:ml|milliliters?|millilitres?|fl\.?\s*oz|fluid ounces?)\b/i.test(String(product.serving_size||''))?null:serving):100,
     calories:round1(calorie),protein_g:round1(protein),carbs_g:round1(carbs),fat_g:round1(fat),
     incomplete:[calorie,protein,carbs,fat].some(value=>value===null)};
+  return needsNutritionReview(food)?{...food,can_log:false,validation_warning:'The listed nutrients exceed the stated serving weight. Verify the original nutrition label or choose another result.'}:food;
 }
 export function recipePerServing(ingredients=[],servings=1){
   if(!ingredients.length)throw new Error('Add ingredients first.');
@@ -99,7 +100,7 @@ export function recipePerServing(ingredients=[],servings=1){
 /** Explicitly label 100 g reference weights; they are NOT counts of menu items. */
 export function servingAmountLabel(food){
   const label=String(food?.serving_label||'').trim()
-  if(food?.source==='usda'&&/^100\s*(?:g|grams?)$/i.test(label))
+  if(['usda','openfoodfacts'].includes(food?.source)&&/^100\s*(?:g|grams?)$/i.test(label))
     return 'Amount (100 g portions)'
   return 'Amount'
 }
@@ -115,12 +116,17 @@ export function foodForPortion(food,portion){
     serving_grams:grams,...Object.fromEntries(nutrientFields.map(key=>
       [key,round1(nonnegative(food[key])*grams/original)]))};
 }
-/** Flags *existing* USDA diary entries with contradictory calorie/macronutrient totals. */
+/** Public catalog entries may be wrong. Check known mass, never guess a serving. */
 export function needsNutritionReview(entry){
-  if(entry?.source!=='usda')return false;
+  if(!['usda','openfoodfacts'].includes(entry?.source))return false;
   const kcal=Number(entry?.calories),p=Number(entry?.protein_g),
     c=Number(entry?.carbs_g),f=Number(entry?.fat_g);
   if(![kcal,p,c,f].every(Number.isFinite)||[kcal,p,c,f].some(n=>n<0))return false;
+  const quantity=Number(entry.quantity??1);
+  const grams=servingMassGrams(entry)*quantity;
+  // Small label rounding allowance; protein/carbs/fat cannot exceed total mass.
+  if(Number.isFinite(grams)&&grams>0&&p+c+f>grams+Math.max(2,grams*.05))return true;
+  if(entry.source!=='usda')return false;
   const expected=4*p+4*c+9*f;
   return expected>40&&(kcal>Math.max(80,expected*1.85)||kcal<expected*.38);
 }
@@ -180,4 +186,9 @@ export function repeatMealEntries(entries,{userId,fromDate,toDate,meal,uuid,now=
  const owned=(entries||[]).filter(row=>row?.user_id===userId&&!row.deleted_at&&row.meal===meal)
  if(owned.some(row=>row.entry_date===toDate))return []
  return owned.filter(row=>row.entry_date===fromDate).map(row=>({id:uuid(),user_id:userId,entry_date:toDate,meal,name:row.name,brand:row.brand||'',serving_label:row.serving_label,quantity:row.quantity,...Object.fromEntries(nutrientFields.map(field=>[field,row[field]])),food_id:row.food_id||null,source:row.source||'manual',source_id:row.source_id||'',created_at:now,updated_at:now,deleted_at:null}))
+}
+
+// A whole-day copy fills only empty meal slots. Existing destination meals, hydration and other accounts are never changed.
+export function repeatDayFoodEntries(entries,options){
+ return MEALS.flatMap(meal=>repeatMealEntries(entries,{...options,meal}))
 }

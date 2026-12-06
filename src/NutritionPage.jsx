@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabase';
 import {confirmWorkset,promptWorkset} from './worksetDialogs';
 import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,hydrateOfflineQueue,pendingUpsertsForTable} from './offline';
-import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries} from './nutritionModel';
+import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries,repeatDayFoodEntries} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
 import {searchAllFoodCatalog,foodSourceLabel} from './nutritionMultiSearch';
 import {planFoodSearch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
@@ -38,7 +38,7 @@ const cleanFood=(food,userId,id=offlineUuid())=>({
   is_recipe:Boolean(food.is_recipe),is_favorite:true,ingredients:food.ingredients||[],
   deleted_at:null,created_at:new Date().toISOString(),updated_at:new Date().toISOString()
 });
-const asFood=row=>({...row,can_log:!needsNutritionReview(row),validation_warning:needsNutritionReview(row)?'Previously logged USDA calories are inconsistent; verify against a reliable source.':'',...Object.fromEntries(['calories','protein_g','carbs_g','fat_g'].map(field=>[field,nonnegative(row[field])/Math.max(0.001,Number(row.quantity)||1)]))});
+const asFood=row=>({...row,quantity:1,can_log:!needsNutritionReview(row),validation_warning:needsNutritionReview(row)?'Previously logged nutrition values are inconsistent; verify against a reliable source.':'',...Object.fromEntries(['calories','protein_g','carbs_g','fat_g'].map(field=>[field,nonnegative(row[field])/Math.max(0.001,Number(row.quantity)||1)]))});
 const validCustom=fields=>String(fields.name||'').trim()&&['calories','protein_g','carbs_g','fat_g'].every(key=>validNumber(fields[key],50000));
 
 function ProgressMetric({label,value,goal,unit='',primary=false}){
@@ -301,7 +301,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
   const selectFood=(food)=>{
     const token=++foodDetailsRequest.current;
     searchInputRef.current?.blur();
-    setSelectedFood(food);setEditEntry(null);setServings(food.recent?String(food.last_quantity||1):'1');
+    setSelectedFood(needsNutritionReview(food)?{...food,can_log:false,validation_warning:'Nutrition values conflict with the listed portion. Verify the original label.'}:food);setEditEntry(null);setServings(food.recent?String(food.last_quantity||1):'1');
     setPortionChoice(food.recent?'default':preferredServing(food));setCustomGrams('100');setNotice('');
     const usdaId=String(food?.source_id||'');
     if(!food.recent&&food?.source==='usda'&&/^[0-9]{1,12}$/.test(usdaId)&&isOnline()){
@@ -328,7 +328,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
   const addFood=async()=>{
     if(!selectedForLog||selectedForLog.can_log===false||busy)return;
     if(needsNutritionReview(selectedForLog)){
-      setNotice('USDA nutrition values conflict with macros. Choose another result or enter a verified custom food.');
+      setNotice('Nutrition values conflict with the listed portion or macros. Choose another result or enter a verified custom food.');
       return;
     }
     setBusy(true);
@@ -438,7 +438,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
     }finally{if(token===searchRequest.current)setSearching(false)}
   };
   const saveFavorite=async(food)=>{
-    if(!food||!food.name||food.can_log===false)return;
+    if(!food||!food.name||food.can_log===false||needsNutritionReview(food))return;
     const previous=data.foods.find(row=>!row.deleted_at&&row.name===food.name&&row.brand===(food.brand||'')&&
       row.source===String(food.source||'manual')&&row.source_id===String(food.source_id||'')&&row.serving_label===food.serving_label);
     if(previous){setNotice('This food is already in your favorites.');return}
@@ -463,11 +463,14 @@ export default function NutritionPage({session,onBack,initialView='log'}){
     setBusy(true)
     try{
       const previousDate=dayShift(date,-1)
-      const rows=repeatMealEntries(dataRef.current.entries,{userId,fromDate:previousDate,toDate:date,meal,uuid:offlineUuid})
+      const allMeals=meal===null
+      const options={userId,fromDate:previousDate,toDate:date,meal,uuid:offlineUuid}
+      const rows=allMeals?repeatDayFoodEntries(dataRef.current.entries,options):repeatMealEntries(dataRef.current.entries,options)
       if(!rows.length){setNotice('No meal to repeat, or this meal already contains food.');return}
-      if(rows.some(needsNutritionReview)){setNotice('Review the original meal’s USDA nutrition before repeating it.');return}
-      if(!await confirmWorkset('Copy '+rows.length+' food '+(rows.length===1?'entry':'entries')+' from yesterday’s '+meal.toLowerCase()+'?',{title:'Repeat yesterday’s meal?',confirmLabel:'Repeat meal',cancelLabel:'Cancel'}))return
-      if(activeUser.current!==userId||dataRef.current.entries.some(row=>row.entry_date===date&&row.meal===meal&&!row.deleted_at))return
+      if(rows.some(needsNutritionReview)){setNotice('Review the original meal’s nutrition before repeating it.');return}
+      const targetMeals=new Set(rows.map(row=>row.meal))
+      if(!await confirmWorkset('Copy '+rows.length+' food '+(rows.length===1?'entry':'entries')+(allMeals?' from yesterday into empty meals? Existing meals and water will stay unchanged.':' from yesterday’s '+meal.toLowerCase()+'?'),{title:allMeals?'Repeat yesterday’s food?':'Repeat yesterday’s meal?',confirmLabel:allMeals?'Repeat food':'Repeat meal',cancelLabel:'Cancel'}))return
+      if(activeUser.current!==userId||dataRef.current.entries.some(row=>row.user_id===userId&&row.entry_date===date&&targetMeals.has(row.meal)&&!row.deleted_at)){setNotice('The diary changed. Review it before repeating food.');return}
       ++newest.current
       await queueUpserts(rows.map(payload=>({userId,table:'nutrition_entries',payload,dedupeKey:'nutrition:nutrition_entries:'+payload.id})))
       if(activeUser.current!==userId)return
@@ -475,10 +478,10 @@ export default function NutritionPage({session,onBack,initialView='log'}){
       const next={...dataRef.current,entries:[...rows,...dataRef.current.entries]}
       dataRef.current=next;writeOfflineState(userId,CACHE_KEY,next);setData(next)
       window.dispatchEvent(new Event('workset:nutrition-change'))
-      setNotice('Meal saved on this device. It will sync to your account.')
+      setNotice((allMeals?'Food':'Meal')+' saved on this device. It will sync to your account.')
       if(isOnline()){
         const result=await syncOfflineQueue(supabase,userId)
-        if(activeUser.current===userId&&result.pending===0)setNotice('Meal saved to your account.')
+        if(activeUser.current===userId&&result.pending===0)setNotice((allMeals?'Food':'Meal')+' saved to your account.')
       }
     }catch(error){if(activeUser.current===userId)setNotice('Could not complete the meal copy. Check the diary before retrying.')}
     finally{repeatLock.current=false;setBusy(false)}
@@ -486,6 +489,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
   const saveMeal=async(meal)=>{
     const items=dayFood.filter(row=>row.meal===meal);
     if(!items.length)return;
+    if(items.some(needsNutritionReview)){setNotice('Verify the meal’s nutrition before saving it as a reusable meal.');return;}
     const name=await promptWorkset('Name this reusable meal',meal+' meal');
     if(!String(name||'').trim())return;
     const food=cleanFood({...nutrientSum(items),name:String(name).trim(),serving_label:'1 meal',
@@ -612,9 +616,10 @@ export default function NutritionPage({session,onBack,initialView='log'}){
         </div>
       </div>}
       {dayFood.some(needsNutritionReview)&&<p className="nutrition-review-alert" role="status">
-        Some earlier USDA entries have calorie totals that conflict with their macros.
+        Some earlier food entries have nutrition values that conflict with their listed portions or macros.
         Review them against a trusted source; WorkSet has not changed your recorded history.
       </p>}
+      {MEALS.some(meal=>!dayFood.some(row=>row.meal===meal)&&data.entries.some(row=>row.user_id===userId&&!row.deleted_at&&row.meal===meal&&row.entry_date===dayShift(date,-1)))&&<div className="nutrition-copy-day"><button type="button" className="wide-button" disabled={busy} onClick={()=>repeatYesterday(null)}>Repeat yesterday’s food</button><small>Fills empty meals only. Keeps existing food and water.</small></div>}
       {MEALS.map(meal=>{
         const items=dayFood.filter(row=>row.meal===meal);
         return <div className="nutrition-meal" key={meal}><div className="nutrition-card-heading"><h3>{meal}</h3>
@@ -622,7 +627,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
           <button type="button" onClick={()=>{setSelectedMeal(meal);setLastLoggedMeal('');setSelectedFood(null);setNotice('');setView('search')}}>+ Add</button></div></div>
           {items.length?items.map(row=><div className="nutrition-entry" key={row.id}>
             <div><strong>{row.name}</strong><small>{fmt(row.quantity)} × {row.serving_label} · P {fmt(row.protein_g)} / C {fmt(row.carbs_g)} / F {fmt(row.fat_g)} g</small>
-            {needsNutritionReview(row)&&<small className="nutrition-review-tag">⚠ Verify USDA nutrition</small>}</div>
+            {needsNutritionReview(row)&&<small className="nutrition-review-tag">⚠ Verify nutrition</small>}</div>
             <div><b>{fmt(row.calories)} kcal</b><span><button type="button" onClick={()=>{
               setSelectedMeal(row.meal);setSelectedFood(asFood({...row,id:row.food_id}));
               setEditEntry(row);setServings(String(row.quantity));setPortionChoice('default');setCustomGrams('100');setView('search');
@@ -656,7 +661,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
         <p>{selectedFood.description||selectedFood.validation_warning||'This entry cannot be logged without verified nutrition details.'}</p>
         <p className="nutrition-caution">{selectedFood.source==='fatsecret'
           ?'FatSecret entries are previews only under its storage license. Use a USDA match or add your own food.'
-          :'USDA nutrition values need verification. Try a different result or enter a custom food using the package label.'}</p>
+          :'Nutrition values need verification. Try a different result or enter a custom food using a trusted nutrition label.'}</p>
         {selectedFood.source_url&&<a href={selectedFood.source_url} target="_blank" rel="noopener noreferrer">View on FatSecret</a>}
         <button type="button" onClick={()=>setSelectedFood(null)}>Close preview</button>
       </div>:selectedFood&&<div className="nutrition-selection">
@@ -665,7 +670,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
           fmt(selectedTotals.calories)+' kcal · P '+fmt(selectedTotals.protein_g)+' / C '+fmt(selectedTotals.carbs_g)+' / F '+fmt(selectedTotals.fat_g)+' g':
           'Enter a valid portion and amount to see nutrition.'}</p>
         {selectedFood.incomplete&&<p className="nutrition-caution">Some nutrients are missing from the public food record. Verify the package label.</p>}
-        {needsNutritionReview(selectedForLog||selectedFood)&&<p className="nutrition-caution" role="alert">Calories and macros for this USDA entry are inconsistent. Choose another result or verify a manual food entry before logging.</p>}
+        {needsNutritionReview(selectedForLog||selectedFood)&&<p className="nutrition-caution" role="alert">Nutrition values for this entry are inconsistent. Choose another result or verify a manual food entry before logging.</p>}
         {totalUsdaGrams>0&&<p className="nutrition-weight-note">
           {fmt(servings)} × {selectedForLog?.serving_label||selectedFood.serving_label} = {fmt(totalUsdaGrams)} g total.
           {(selectedForLog?.serving_label||'').trim().toLowerCase()==='100 g'&&
@@ -725,7 +730,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
             <button type="button" key={(food.source||'')+':'+(food.source_id||food.name)+i}
               onClick={()=>selectFood(food)}>
               <strong>{food.name}</strong>
-              <small>{foodSourceLabel(food)}{food.brand?' · '+food.brand:''}{food.can_log===false?' · Preview only':' · '+fmt(food.calories)+' kcal / '+food.serving_label}{food.source==='usda'&&food.serving_label?.trim().toLowerCase()==='100 g'?' (weight)':''}{food.incomplete?' · Check nutrition label':''}</small>
+              <small>{foodSourceLabel(food)}{food.brand?' · '+food.brand:''}{food.can_log===false?' · Preview only':' · '+fmt(food.calories)+' kcal / '+food.serving_label}{['usda','openfoodfacts'].includes(food.source)&&/^100\s*g$/i.test(food.serving_label?.trim()||'')?' (weight)':''}{food.incomplete?' · Check nutrition label':''}</small>
             </button>)}
         </div>
         {results.length>visibleResults&&<button type="button" className="nutrition-more-results"

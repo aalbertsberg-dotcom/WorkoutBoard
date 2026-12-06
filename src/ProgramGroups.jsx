@@ -32,6 +32,7 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
   const [form,setForm]=useState('')
   const [busy,setBusy]=useState(false)
   const [loading,setLoading]=useState(false)
+  const [groupsLoading,setGroupsLoading]=useState(true)
   const [message,setMessage]=useState('')
   const [error,setError]=useState('')
   const selected=groups.find(group=>group.id===selectedId)
@@ -42,10 +43,12 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
   const loadGroups=useCallback(async(preferId='')=>{
     if(!userId)return
     const version=++groupRequestVersion.current
+    setGroupsLoading(true)
     const {data,error:loadError}=await supabase.from('program_groups')
       .select('id,owner_user_id,name,program_name,join_code,created_at')
       .order('created_at',{ascending:false})
     if(activeUserRef.current!==userId||version!==groupRequestVersion.current)return
+    setGroupsLoading(false)
     if(loadError){setError('Could not load program groups: '+loadError.message);return}
     const next=data||[]
     setGroups(next)
@@ -107,9 +110,11 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
     setLoading(true)
     loadRecaps().finally(()=>{if(activeUserRef.current===userId&&activeGroupRef.current===selectedId)setLoading(false)})
     const interval=setInterval(()=>{if(document.visibilityState!=='hidden')loadRecaps()},12000)
-    const onFocus=()=>loadRecaps()
+    const onFocus=()=>{if(!document.hidden)loadRecaps()}
     window.addEventListener('focus',onFocus)
-    return()=>{++recapRequestVersion.current;clearInterval(interval);window.removeEventListener('focus',onFocus)}
+    window.addEventListener('online',onFocus)
+    document.addEventListener('visibilitychange',onFocus)
+    return()=>{++recapRequestVersion.current;clearInterval(interval);window.removeEventListener('focus',onFocus);window.removeEventListener('online',onFocus);document.removeEventListener('visibilitychange',onFocus)}
   },[userId,selectedId,loadRecaps])
 
   const execute=async(action,success,preferId='')=>{
@@ -230,7 +235,8 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
       <p className="helper-text">Joining opts you in to sharing future completed summaries for this program with group members. You can turn sharing off at any time.</p>
       <button type="button" className="primary-action" onClick={join} disabled={busy||!code.trim()}>Join private group</button>
     </div>}
-    {error&&<p className="status-message" role="alert">{error}</p>}
+    {groupsLoading&&!groups.length&&<p className="helper-text" role="status">Loading your teams…</p>}
+    {error&&<div className="status-message" role="alert"><p>{error}</p><button type="button" className="secondary-action" onClick={()=>{setError('');loadGroups();if(selectedId)loadRecaps()}}>Retry loading teams</button></div>}
     {message&&<p className="status-message" role="status">{message}</p>}
     {groups.length>0&&<>
       <label className="program-group-picker">My teams
@@ -241,7 +247,7 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
       {selected&&<div className="program-group-current">
         <div className="program-group-code"><span>Private invite code</span><strong>{selected.join_code}</strong><button type="button" onClick={shareCode}>Share</button></div>
         <button type="button" className="program-group-message-button" onClick={messageGroup}>Message group</button>
-        {selected.owner_user_id===userId&&friends.length>0&&<div className="program-group-invite-row">
+        {selected.owner_user_id===userId&&loadedGroup===selectedId&&friends.length>0&&<div className="program-group-invite-row">
           <select value={friendToInvite} onChange={e=>setFriendToInvite(e.target.value)} aria-label="Choose friend to invite">
             <option value="">Invite a WorkSet friend</option>
             {friends.filter(friend=>!members.some(m=>m.user_id===friend.user_id)).map(friend=>
@@ -251,6 +257,7 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
         </div>}
         <section className="team-member-progress" aria-label="Team member progress">
           <div className="program-group-feed-head"><strong>Team progress ({members.length})</strong><button type="button" className="mini-action" disabled={loading} onClick={loadRecaps}>Refresh</button></div>
+          {loading&&!members.length&&<p className="helper-text" role="status">Loading team progress…</p>}
           {members.map(member=>{
             const status=statuses.find(row=>row.user_id===member.user_id)
             const last=member.share_workouts?latestSharedTeamWorkout(member,posts,results):null
@@ -271,7 +278,7 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
             <span><strong>Share my current program status</strong><small>Week, day, workout title and progress only. Team members only.</small></span>
             <button type="button" className="secondary-action" onClick={toggleStatusSharing} disabled={busy||!me||!statusAvailable||loadedGroup!==selectedId}>{statuses.some(row=>row.user_id===userId)?'Turn off status':'Share status'}</button>
           </div>
-          {!statusAvailable&&!loading&&<small>Current status sharing is unavailable. Shared workout recaps still work.</small>}
+          {!statusAvailable&&!loading&&loadedGroup===selectedId&&<small>Current status sharing is unavailable. Shared workout recaps still work.</small>}
         </section>
         <div className="program-group-privacy">
           <span><strong>Share my completed workouts</strong><small>{me?.share_workouts?'On · Group members only':'Off · Previous group results removed'}</small></span>

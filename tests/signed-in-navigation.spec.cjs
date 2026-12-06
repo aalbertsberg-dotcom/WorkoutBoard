@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -24,6 +24,9 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         created_at:'2026-01-01T00:00:00Z',user_metadata:newSignup?{workset_welcome_tour:1,...(tourCompleted?{workset_welcome_completed:1}:{})}:{},app_metadata:{}}
     }))
   },{user:userId,newSignup,tourCompleted})
+  const scheduleDay=new Date();scheduleDay.setDate(scheduleDay.getDate()+7)
+  const localDay=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+  let scheduleRow={id:'00000000-0000-4000-8000-000000000456',user_id:userId,scheduled_date:localDay(scheduleDay),title:'Calendar test workout',status:'planned',workout:{scheduled_explicitly:true,exercises:[]}}
   let storedMaxes={squat:null,bench:197.33,deadlift:261.33,press:160}
   let storedAliases=[]
   let correctedSession=null
@@ -59,6 +62,20 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         await route.fulfill({status:204,headers})
       }else await route.fulfill({status:200,contentType:'application/json',headers,
         body:JSON.stringify(storedAliases)})
+      return
+    }
+    if(withSchedule&&url.includes('/rest/v1/planned_workouts')){
+      const params=new URL(url).searchParams
+      const dateValues=params.getAll('scheduled_date')
+      const owns=params.get('user_id')==='eq.'+userId
+      const dateMatches=dateValues.every(value=>value.startsWith('eq.')?scheduleRow.scheduled_date===value.slice(3):value.startsWith('gte.')?scheduleRow.scheduled_date>=value.slice(4):value.startsWith('lte.')?scheduleRow.scheduled_date<=value.slice(4):true)
+      const status=params.get('status')
+      const matches=owns&&dateMatches&&(!status||status==='eq.planned'||status.includes('planned'))
+      if(method==='PATCH'){
+        expect(owns).toBe(true);expect(status).toBe('eq.planned');expect(params.get('id')).toBe('eq.'+scheduleRow.id);expect(dateMatches).toBe(true)
+        scheduleRow={...scheduleRow,...req.postDataJSON()}
+        await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({id:scheduleRow.id})})
+      }else await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(matches?[scheduleRow]:[])})
       return
     }
     if(withStartedStrength&&method==='POST'&&url.includes('/rest/v1/training_sessions')){
@@ -1375,4 +1392,27 @@ test('Manual workout quick weights change only the current unfinished set',async
  await review.locator('.completion-exercise summary').first().click()
  await expect(review).toContainText('90 lb × 4 reps')
  await expect(review).toContainText('105 lb × 4 reps')
+})
+
+
+test('iPhone regression: browse next week and move an unstarted workout without copying it',async({page})=>{
+ await signedIn(page,{withSchedule:true})
+ await page.getByRole('button',{name:'Plan',exact:true}).click()
+ await page.getByRole('button',{name:'Schedule & tools'}).click()
+ const calendar=page.locator('.weekly-schedule-card')
+ await expect(calendar.getByRole('heading',{name:'Scheduled workouts'})).toBeVisible()
+ await page.getByRole('button',{name:'Next schedule week'}).click()
+ await expect(calendar.getByText('Calendar test workout',{exact:true})).toBeVisible()
+ const tools=page.locator('.schedule-tool-list').filter({hasText:'Calendar test workout'})
+ await tools.getByRole('button',{name:'Move',exact:true}).click()
+ const dialog=page.getByRole('alertdialog',{name:'Move scheduled workout'})
+ const future=await page.evaluate(()=>{const d=new Date();d.setDate(d.getDate()+21);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')})
+ await dialog.getByLabel('New workout date').fill(future)
+ await dialog.getByRole('button',{name:'Move workout',exact:true}).click()
+ await expect(dialog).toHaveCount(0)
+ await expect(calendar.getByText('Calendar test workout',{exact:true})).toHaveCount(0)
+ await expect(tools).toContainText(future)
+ await page.getByRole('button',{name:'Next schedule week'}).click()
+ await page.getByRole('button',{name:'Next schedule week'}).click()
+ await expect(calendar.getByText('Calendar test workout',{exact:true})).toHaveCount(1)
 })

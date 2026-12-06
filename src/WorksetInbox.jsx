@@ -54,11 +54,19 @@ function AccountInbox({
     }
   },[])
   const messagesEndRef=useRef(null)
+  const followLatest=useRef(true)
+  const [awayFromLatest,setAwayFromLatest]=useState(false)
   const unread=notifications.filter(n=>!n.read_at).length
-  useEffect(()=>{
+  const scrollLatest=()=>{
     const container=messagesEndRef.current?.parentElement
-    if(container){try{container.scrollTop=container.scrollHeight}catch{}}
-  },[activeChat,messages.length])
+    if(container){container.scrollTop=container.scrollHeight;followLatest.current=true;setAwayFromLatest(false)}
+  }
+  useLayoutEffect(()=>{if(followLatest.current)scrollLatest()},[activeChat,view,messages.at(-1)?.id])
+  const trackMessageScroll=e=>{
+    const el=e.currentTarget
+    const nearBottom=el.scrollHeight-el.scrollTop-el.clientHeight<=48
+    followLatest.current=nearBottom;setAwayFromLatest(!nearBottom)
+  }
   useEffect(()=>setEmailEnabled(profile?.workset_email_invites!==false),[profile?.workset_email_invites])
   const ownName=profile?.display_name||'You'
   const friendName=id=>friends.find(f=>f.user_id===id)?.display_name||'Member'
@@ -155,6 +163,7 @@ function AccountInbox({
     const selection=++selectionVersion.current
     const current=()=>mounted.current&&selectionVersion.current===selection&&activeChatRef.current===id
     activeChatRef.current=id
+    followLatest.current=true;setAwayFromLatest(false)
     onNavigation?.('messages',id)
     setMessagesLoaded(false)
     setActiveChat(id);setMessages([]);setGroupNames({});setNewChat('');setView('messages')
@@ -277,6 +286,7 @@ function AccountInbox({
       // Preserve edits made while the message was in flight and drafts in
       // other conversations. A delayed send must never clear another draft.
       setDrafts(current=>current[id]===original?({...current,[id]:''}):current)
+      if(activeChatRef.current===id){followLatest.current=true;setAwayFromLatest(false)}
       await Promise.all([activeChatRef.current===id?loadMessages(id):null,loadChats()])
     }catch(e){if(mounted.current)setError(e?.message||'Could not send message.')}
     finally{sending.current=false;if(mounted.current)setBusy(false)}
@@ -379,7 +389,7 @@ function AccountInbox({
       </>:<>
         {activeChat?<div className="ws-chat-thread">
           <div className="ws-chat-thread-head"><button type="button" onClick={()=>{++selectionVersion.current;++messagesVersion.current;activeChatRef.current='';onNavigation?.('messages');setActiveChat('');setMessages([]);setMessagesLoaded(false);setGroupNames({})}}>←</button><strong>{chatLabel(current)}</strong></div>
-          <div className="ws-chat-messages" aria-live="polite">
+          <div className="ws-chat-messages" aria-live="polite" onScroll={trackMessageScroll}>
             {!messages.length&&<p className="ws-inbox-empty" role="status">{messagesLoaded?'Start the conversation.':error?'Messages could not load.':'Loading messages…'}</p>}
             {messages.map(m=><div className={'ws-chat-bubble '+(m.sender_user_id===userId?'mine':'theirs')} key={m.id}>
               <small>{displaySender(m.sender_user_id)} · {formatTime(m.created_at)}</small>
@@ -387,8 +397,9 @@ function AccountInbox({
             </div>)}
             <div ref={messagesEndRef}/>
           </div>
+          {awayFromLatest&&<button type="button" className="ws-chat-latest" onClick={scrollLatest}>↓ Latest messages</button>}
           <form className="ws-chat-composer" onSubmit={send}>
-            <textarea value={draft} onChange={e=>setDraft(e.target.value)} maxLength={2000} rows={2} placeholder="Write a message…"/>
+            <textarea aria-label="Write a message" value={draft} onChange={e=>setDraft(e.target.value)} maxLength={2000} rows={2} placeholder="Write a message…"/>
             <button type="button" onClick={send} disabled={busy||!draft.trim()}>Send</button>
           </form>
         </div>:<div className="ws-inbox-scroll">
