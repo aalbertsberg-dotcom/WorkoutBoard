@@ -130,6 +130,10 @@ export async function queueUpserts(operations){
   })
 }
 export async function queueUpsert(operation){return (await queueUpserts([operation]))[0]}
+export function pendingUpsertsForTable(userId,table){
+  if(!userId||!table)return []
+  return queueRead().filter(op=>op.userId===userId&&op.table===table&&op.payload?.user_id===userId).map(op=>({...op.payload}))
+}
 export function pendingCompletedWorkouts(userId){
   if(!userId)return []
   return queueRead().filter(op=>op.userId===userId&&op.table==='training_sessions'&&
@@ -148,7 +152,7 @@ const queueNetworkFailure=async opts=>{
 }
 export async function upsertOfflineFirst(supabase,{userId,table,payload,onConflict='id',dedupeKey=null,select=false,single=false}){
   const opts={userId,table,payload,onConflict,dedupeKey}
-  try{assertQueueOwner(userId,payload)}catch(error){return {data:null,error,offline:false}}
+  try{assertQueueOwner(userId,payload);await hydrateOfflineQueue()}catch(error){return {data:null,error,offline:false}}
   if(!isOnline())return queueNetworkFailure(opts)
   // Drain previous offline edits before sending a newer online edit. Otherwise
   // reconnects could write an old queued set over the latest set.

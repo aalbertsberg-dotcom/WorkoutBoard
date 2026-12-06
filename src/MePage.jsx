@@ -10,6 +10,7 @@ import {ScreenErrorBoundary} from './WorksetErrorBoundary.jsx'
 import ExerciseHistoryManager from './ExerciseHistoryManager.jsx'
 import WhatsNewPage from './WhatsNewPage.jsx'
 import {HelpTips} from './WelcomeTour.jsx'
+import {downloadDiagnostics} from './diagnostics.js'
 
 /** The Me landing page is navigation-first, with secondary tools closed by default.
  * Existing tools are mounted only when explicitly expanded. */
@@ -372,6 +373,7 @@ export default function MePage({
           {inviteState&&<p role="status" className="me-inline-status">{inviteState}</p>}
         </div>
         <FeedbackPanel session={session} profile={profile}/>
+        <div className="me-inner-card"><h4>App diagnostics</h4><p>Export a small local report of app errors and version information. No messages, workouts, account identifiers or authentication data are included.</p><button type="button" className="wide-button" onClick={downloadDiagnostics}>Export diagnostics</button></div>
       </MeSection>
     </div>
 

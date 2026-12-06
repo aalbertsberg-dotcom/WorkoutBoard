@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {navigationTransition} from '../src/navigationHistory.js'
+import {navigationTransition,navigationReloadSnapshot,navigationReloadFallback} from '../src/navigationHistory.js'
 
 test('switching Progress sections replaces history instead of stacking',()=>{
   for(const targetSection of ['Strength','Cardio','Weight & Measurements','History','Overview']){
@@ -25,4 +25,17 @@ test('revisiting the same destination does not change history',()=>{
 })
 test('forced replacements reset to root for back navigation',()=>{
   assert.deepEqual(navigationTransition({fromTab:'history',toTab:'today',depth:3,replace:true}),{action:'replace',depth:0})
+})
+
+
+test('reload mirror is account and URL scoped and never overrides native history or a fresh visit',()=>{
+ const owner='owner',url='https://example.test/WorkoutBoard/',state={worksetApp:true,tab:'me',meView:'inbox',meInbox:{userId:owner,chatId:'chat'},worksetDepth:1,unexpected:'not retained'}
+ const saved=navigationReloadSnapshot(state,owner,url)
+ const opts={owner,url,reload:true,nativeState:null}
+ assert.equal(navigationReloadFallback(saved,opts).meView,'inbox')
+ assert.equal(navigationReloadFallback(saved,opts).unexpected,undefined)
+ assert.equal(navigationReloadFallback(saved,{...opts,owner:'other'}),null)
+ assert.equal(navigationReloadFallback(saved,{...opts,url:url+'?join=ABC'}),null)
+ assert.equal(navigationReloadFallback(saved,{...opts,reload:false}),null)
+ assert.equal(navigationReloadFallback(saved,{...opts,nativeState:{worksetApp:true,tab:'today'}}),null)
 })

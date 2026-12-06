@@ -1,19 +1,19 @@
 import { DialogPortal,OverlayPortal,confirmWorkset,noticeWorkset } from './worksetDialogs'
-import MePage from './MePage'
 import {WelcomeTourController} from './WelcomeTour.jsx'
 import {signupTourMetadata} from './welcomeTourRules.js'
-import NutritionPage from './NutritionPage'
 import ProgramGroups from './ProgramGroups.jsx'
 import {useTeamProgressPublisher} from './useTeamProgressPublisher.js'
 import InboxBell from './InboxBell.jsx'
 import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import LiveSessionRecaps from './LiveSessionRecaps.jsx'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import {syncPresentation} from './syncPresentation.js'
+import {writeMessageDrafts} from './messagePresentation.js'
+import {recordDiagnostic} from './diagnostics.js'
 import { supabase } from './supabase'
 import {screenCompromisedPassword} from './passwordExposure.js'
 import { PlatformProgress, PlanPage, AdminPanel, FeedbackPanel } from './platform'
 import { PlannedWorkoutRunner, ExerciseHistoryStrip, InstallAppButton, ExportDataButton, SharedTimer } from './productFeatures'
-import { WhiteboardPage } from './whiteboard'
 import { TrainingTimer } from './trainingTools'
 import { WorkoutCoach, MetconTracker, AccountSecurityPanel, BackupRestorePanel, WorkoutSettingsPanel } from './advancedFeatures'
 import { archiveProgramById, makePlannedFromArchive } from './archivePrograms'
@@ -22,7 +22,6 @@ import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalCh
 import {classic531TrainingMaxOffset} from './classic531Cycles.js'
 import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError } from './offline'
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
-import WorkoutHistory from './workoutHistory'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
 import {completionCounts} from './completionReview.js'
 import MobilitySession from './mobilitySession'
@@ -32,14 +31,16 @@ import {createQueuedPatchSaver} from './reliableSaves.js'
 import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
 import { androidBackAction } from './androidNavigation'
-import { navigationTransition } from './navigationHistory'
+import { navigationTransition,clearNavigationMirror } from './navigationHistory'
 import { emailRedirectUrl } from './nativeAuth'
 import {validFriendEmail,friendInviteMailto} from './inviteLinks'
 import { getActiveWorkoutId,setActiveWorkoutId,clearActiveWorkoutId,cancelledWorkoutIds,getWorkoutCancellationBarrier,rememberWorkoutCancellation,isOpenWorkout,selectWorkoutToRestore,isOvernightCardioToResume } from './workoutLifecycle'
 import './androidDownload.css'
-import QRCode from 'qrcode'
-import { BarcodeDetector as BarcodeDetectorPonyfill } from 'barcode-detector/ponyfill'
 
+const MePage=lazy(()=>import('./MePage.jsx'))
+const NutritionPage=lazy(()=>import('./NutritionPage.jsx'))
+const WorkoutHistory=lazy(()=>import('./workoutHistory.jsx'))
+const WhiteboardPage=lazy(()=>import('./whiteboard.jsx').then(module=>({default:module.WhiteboardPage})))
 const WORKSET_BUILD_ID = __WORKSET_BUILD_ID__
 
 const previousLocalDateKey=()=>{const day=new Date();day.setDate(day.getDate()-1);return localDateKey(day)}
@@ -1713,6 +1714,8 @@ function App() {
       if(event==='SIGNED_OUT'){
         // An explicit sign-out must not reauthenticate through the offline
         // session mirror, even when Android has no network connection.
+        writeMessageDrafts(readOfflineSession()?.user?.id,{})
+        clearNavigationMirror()
         clearOfflineSession()
         setSession(null)
         setAuthLoading(false)
@@ -1740,7 +1743,7 @@ function App() {
       setOfflineStatus(v=>({...v,online:true,syncing:true,pending:getPendingOfflineCount(userId)}))
       try{
         const result=await syncOfflineQueue(supabase,userId)
-        if(!cancelled)setOfflineStatus({online:true,syncing:false,pending:result.pending||0,error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})
+        if(!cancelled){if(result.error)recordDiagnostic('sync',result.error?.name);setOfflineStatus({online:true,syncing:false,pending:result.pending||0,error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})}
       }catch(error){
         if(!cancelled)setOfflineStatus(v=>({...v,syncing:false,error:error?.message||'Sync unavailable'}))
       }
@@ -3611,12 +3614,12 @@ function App() {
   useEffect(()=>{
     if(!showSessionQr||!activeSession?.join_code){setSessionQr('');return}
     let cancelled=false
-    QRCode.toDataURL(sessionJoinUrl(activeSession),{
+    import('qrcode').then(({default:QRCode})=>QRCode.toDataURL(sessionJoinUrl(activeSession),{
       width:300,
       margin:1,
       errorCorrectionLevel:'M',
       color:{dark:'#07101f',light:'#ffffff'},
-    }).then(url=>{if(!cancelled)setSessionQr(url)}).catch(()=>{if(!cancelled)setSessionQr('')})
+    })).then(url=>{if(!cancelled)setSessionQr(url)}).catch(()=>{if(!cancelled)setSessionQr('')})
     return()=>{cancelled=true}
   },[showSessionQr,activeSession?.id,activeSession?.join_code])
 
@@ -3646,10 +3649,13 @@ function App() {
 
     const start=async()=>{
       try{
-        const Detector=window.BarcodeDetector||BarcodeDetectorPonyfill
+        const Detector=window.BarcodeDetector||(await import('barcode-detector/ponyfill')).BarcodeDetector
+        if(stopped)return
         const detector=new Detector({formats:['qr_code']})
         stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})
+        if(stopped){stop();return}
         await new Promise(resolve=>setTimeout(resolve,50))
+        if(stopped){stop();return}
         const video=qrVideoRef.current
         if(!video){stop();return}
         video.srcObject=stream
@@ -3809,6 +3815,7 @@ function App() {
         {/* Remain mounted across tabs so active AMRAP, EMOM and Metcon timers keep running. */}
         <TrainingTimer showPanel={activeTab==='today'} onReveal={()=>navigateTo('today')} />
 
+        <Suspense fallback={<div className="loading-card" role="status">Opening screen…</div>}>
         {dataLoading ? (
           <div className="loading-card">Loading your workouts…</div>
         ) : activeTab === 'today' ? (
@@ -4766,6 +4773,8 @@ function App() {
                 // Sign out this device, not every other device's session.
                 const {error}=await supabase.auth.signOut({scope:'local'})
                 if(error)throw error
+                writeMessageDrafts(session.user.id,{})
+                clearNavigationMirror()
                 clearOfflineSession()
                 setSession(null)
               }catch(error){
@@ -4787,6 +4796,7 @@ function App() {
           />
         )}
 
+        </Suspense>
         <div className="bottom-space" />
       </main>
 
@@ -4801,14 +4811,8 @@ function App() {
       <WelcomeTourController key={session.user.id} session={session} ready={!dataLoading&&!plannedToday&&!activeSession} replay={tourReplayFor===session.user.id} onReplayClosed={()=>setTourReplayFor(null)}/>
 
       {(!offlineStatus.online||offlineStatus.pending>0||offlineStatus.syncing||offlineStatus.error)&&<div className={'offline-status-toast '+(!offlineStatus.online?'offline':offlineStatus.syncing?'syncing':'pending')} role="status">
-        <strong>{!offlineStatus.online?'Offline':offlineStatus.syncing?'Syncing':'Waiting to sync'}</strong>
-        <span>{!offlineStatus.online
-          ? (offlineStatus.pending?offlineStatus.pending+' change'+(offlineStatus.pending===1?'':'s')+' saved on this device':'Workouts and measurements save on this device')
-          : offlineStatus.syncing
-            ? 'Sending saved changes…'
-            : offlineStatus.error
-              ? 'Sync needs attention: '+offlineStatus.error
-              : offlineStatus.pending+' change'+(offlineStatus.pending===1?'':'s')+' waiting'}</span>
+        <strong>{syncPresentation(offlineStatus).title}</strong>
+        <span>{syncPresentation(offlineStatus).description}</span>
         {offlineStatus.online&&!offlineStatus.syncing&&(offlineStatus.pending>0||offlineStatus.error)&&
           <button type="button" className="offline-retry-button"
             onClick={()=>window.dispatchEvent(new Event('workset:retry-offline-sync'))}

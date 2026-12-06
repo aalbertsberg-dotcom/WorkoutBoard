@@ -13,7 +13,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       })
     }
     const expires=Math.floor(Date.now()/1000)+86400*365
-    localStorage.setItem(location.port==='4174'?'sb-127-auth-token':'sb-example-auth-token',JSON.stringify({
+    localStorage.setItem(['4174','4175'].includes(location.port)?'sb-127-auth-token':'sb-example-auth-token',JSON.stringify({
       access_token:'e2e.mock.access.token',
       refresh_token:'e2e-mock-refresh',
       expires_at:expires,
@@ -33,7 +33,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   const peerId='00000000-0000-4000-8000-000000000302'
   const chatMessages=[{id:'message-1',chat_id:chatId,sender_user_id:peerId,body:'Hello from your teammate',created_at:new Date().toISOString()}]
   // The WebKit test server uses a same-origin mock API, avoiding external DNS and CORS preflight differences. Chromium retains its existing mock endpoint.
-  await page.route(/^https:\/\/example\.supabase\.co\/|^http:\/\/127\.0\.0\.1:4174\/(?:auth|rest|storage|functions)\/v1\//,async route=>{
+  await page.route(/^https:\/\/example\.supabase\.co\/|^http:\/\/127\.0\.0\.1:417[45]\/(?:auth|rest|storage|functions)\/v1\//,async route=>{
     const req=route.request(),url=req.url(),method=req.method()
     const headers={
       'Access-Control-Allow-Origin':'*',
@@ -910,7 +910,9 @@ test('Settings survives refresh; browser Back returns to Me without leaving Work
   await page.getByRole('button',{name:/Settings & Account/}).click()
   await page.locator('[data-me-section="app-updates"] > .me-section-title > .me-section-toggle').click()
   await expect(page.getByRole('region',{name:'App updates'})).toBeVisible()
+  const beforeReload=await page.evaluate(()=>({length:history.length,tab:history.state?.tab,view:history.state?.meView}))
   await page.reload()
+  await expect.poll(()=>page.evaluate(()=>({length:history.length,tab:history.state?.tab,view:history.state?.meView}))).toEqual(beforeReload)
   await expect(page.locator('.me-view-settings')).toBeVisible()
   await page.goBack()
   await expect(page.locator('.me-view-home')).toBeVisible()
@@ -1022,10 +1024,11 @@ test("What's New shows user-facing updates only, with reload and correct Back",a
   const journal=page.locator('.whats-new-page')
   await expect(journal.getByRole('heading',{name:"What's New"})).toBeVisible()
   await expect(journal.getByRole('region',{name:'Installed version'})).toContainText('WorkSet v')
-  await expect(journal.getByText('Find your way around WorkSet')).toBeVisible()
+  await expect(journal.getByText('Faster, more dependable everyday training')).toBeVisible()
   await expect(journal.getByText(/Installed build|Complete technical history|Administration|automated test|GitHub/i)).toHaveCount(0)
   await expect(journal.getByText('Workout totals and easier navigation')).toHaveCount(0)
   await journal.getByRole('button',{name:'See earlier updates'}).click()
+  await expect(journal.getByText('Find your way around WorkSet')).toBeVisible()
   await expect(journal.getByText('Workout totals and easier navigation')).toBeVisible()
   await expect(journal.locator('a[href*="github.com"]')).toHaveCount(0)
   await expect(journal.getByText(/Administration|automated test|technical history|installed build/i)).toHaveCount(0)
@@ -1212,9 +1215,9 @@ test('My Team shows member-specific next workout and private fallback',async({pa
  const now=new Date().toISOString()
  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}
  const respond=(route,rows)=>route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(rows)})
- await page.route('https://example.supabase.co/rest/v1/program_groups?*',route=>respond(route,[{id:team,owner_user_id:userId,name:'Training crew',program_name:'12 Week Hybrid',join_code:'ABCDEF123456'}]))
- await page.route('https://example.supabase.co/rest/v1/program_group_members?*',route=>respond(route,[{user_id:userId,display_name:'Me',share_workouts:true},{user_id:friend,display_name:'Teammate',share_workouts:true},{user_id:other,display_name:'Private member',share_workouts:false}]))
- await page.route('https://example.supabase.co/rest/v1/program_group_member_status?*',route=>respond(route,[{user_id:friend,group_id:team,activity:'next',week:4,day_number:2,workout_title:'Bench Day',completed_count:13,total_count:48,updated_at:now}]))
+ await page.route(/\/rest\/v1\/program_groups\?/,route=>respond(route,[{id:team,owner_user_id:userId,name:'Training crew',program_name:'12 Week Hybrid',join_code:'ABCDEF123456'}]))
+ await page.route(/\/rest\/v1\/program_group_members\?/,route=>respond(route,[{user_id:userId,display_name:'Me',share_workouts:true},{user_id:friend,display_name:'Teammate',share_workouts:true},{user_id:other,display_name:'Private member',share_workouts:false}]))
+ await page.route(/\/rest\/v1\/program_group_member_status\?/,route=>respond(route,[{user_id:friend,group_id:team,activity:'next',week:4,day_number:2,workout_title:'Bench Day',completed_count:13,total_count:48,updated_at:now}]))
  const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
  await nav.getByRole('button',{name:'Together',exact:true}).click()
  await page.getByRole('button',{name:'My Team',exact:true}).click()
@@ -1313,4 +1316,37 @@ test('iPhone regression: recovered summary shows fifteen sets and readable exerc
  await row.locator('summary').click()
  await expect(row).toContainText('Individual weights and reps were not available')
  await expect(detail.getByRole('button',{name:'Edit',exact:true})).toHaveCount(0)
+})
+
+
+test('Production offline shell opens deferred screens without caching account APIs',async({page,context})=>{
+  test.setTimeout(60000)
+  await signedIn(page)
+  await expect(page.locator('.app-header h1')).toHaveText('Today')
+  await expect(page.locator('.loading-card')).toHaveCount(0)
+  await page.evaluate(()=>navigator.serviceWorker.ready)
+  await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:20000}).toBe(true)
+  const cached=await page.evaluate(async()=>{
+    const manifest=await (await fetch('/offline-assets.json',{cache:'no-store'})).json()
+    const cache=await caches.open('workset-offline-v2-'+manifest.buildId.slice(0,48))
+    const urls=(await cache.keys()).map(r=>new URL(r.url).pathname)
+    return {assets:manifest.assets,all:manifest.assets.every(name=>urls.includes('/'+name)),private:urls.filter(path=>/\/(?:rest|auth|functions|storage)\/v1\/|version\.json$/.test(path))}
+  })
+  expect(cached.assets.some(name=>name.includes('NutritionPage'))).toBe(true)
+  expect(cached.assets.some(name=>name.includes('MePage'))).toBe(true)
+  expect(cached.all).toBe(true)
+  expect(cached.private).toEqual([])
+  await context.setOffline(true)
+  await page.reload()
+  const nav=page.getByRole('navigation',{name:'Workset mobile navigation'})
+  await expect(nav).toBeVisible()
+  await nav.getByRole('button',{name:'Me',exact:true}).click()
+  await expect(page.getByRole('button',{name:/Food & Water/})).toBeVisible()
+  await page.getByRole('button',{name:/Food & Water/}).click()
+  await expect(page.locator('.nutrition-page')).toBeVisible()
+  await nav.getByRole('button',{name:'Board',exact:true}).click()
+  await expect(page.locator('.app-header h1')).toHaveText('Whiteboard')
+  await expect(page.locator('.loading-card')).toHaveCount(0)
+  await expect(page.locator('.workset-crash-screen')).toHaveCount(0)
+  await context.setOffline(false)
 })

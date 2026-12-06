@@ -1,9 +1,8 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {BarcodeDetector as BarcodeDetectorPonyfill} from 'barcode-detector/ponyfill';
 import {supabase} from './supabase';
 import {confirmWorkset,promptWorkset} from './worksetDialogs';
-import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline} from './offline';
-import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing} from './nutritionModel';
+import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,hydrateOfflineQueue,pendingUpsertsForTable} from './offline';
+import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
 import {searchAllFoodCatalog,foodSourceLabel} from './nutritionMultiSearch';
 import {planFoodSearch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
@@ -17,8 +16,18 @@ const tables={preferences:'nutrition_preferences',foods:'nutrition_foods',entrie
 const fmt=value=>round1(value).toLocaleString(undefined,{maximumFractionDigits:1});
 const validNumber=(value,max=100000)=>Number.isFinite(Number(value))&&Number(value)>=0&&Number(value)<=max;
 const dayShift=(date,days)=>{const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+days);return dateKey(d)};
-const cacheFor=id=>id?{...makeState(),...(readOfflineState(id,CACHE_KEY)||{})}:makeState();
+const cacheFor=id=>id?mergePendingNutrition({...makeState(),...(readOfflineState(id,CACHE_KEY)||{})},id):makeState();
 const updated=(rows,row)=>[row,...(rows||[]).filter(item=>item.id!==row.id)];
+function mergePendingNutrition(state,userId){
+  if(!userId)return state
+  let next=state
+  for(const [bucket,table] of Object.entries(tables)){
+    const queued=pendingUpsertsForTable(userId,table)
+    if(!queued.length)continue
+    next={...next,[bucket]:bucket==='preferences'?{...next.preferences,...queued.at(-1)}:queued.reduce((rows,row)=>updated(rows,row),next[bucket])}
+  }
+  return next
+}
 const emptyFields=()=>({name:'',brand:'',serving_label:'1 serving',calories:'',protein_g:'',carbs_g:'',fat_g:''});
 const cleanFood=(food,userId,id=offlineUuid())=>({
   id,user_id:userId,name:String(food.name||'').trim().slice(0,180),brand:String(food.brand||'').slice(0,120),
@@ -29,7 +38,7 @@ const cleanFood=(food,userId,id=offlineUuid())=>({
   is_recipe:Boolean(food.is_recipe),is_favorite:true,ingredients:food.ingredients||[],
   deleted_at:null,created_at:new Date().toISOString(),updated_at:new Date().toISOString()
 });
-const asFood=row=>({...row,can_log:!needsNutritionReview(row),validation_warning:needsNutritionReview(row)?'Previously logged USDA calories are inconsistent; verify against a reliable source.':'',...Object.fromEntries(['calories','protein_g','carbs_g','fat_g'].map(field=>[field,round1(nonnegative(row[field])/Math.max(0.001,Number(row.quantity)||1))]))});
+const asFood=row=>({...row,can_log:!needsNutritionReview(row),validation_warning:needsNutritionReview(row)?'Previously logged USDA calories are inconsistent; verify against a reliable source.':'',...Object.fromEntries(['calories','protein_g','carbs_g','fat_g'].map(field=>[field,nonnegative(row[field])/Math.max(0.001,Number(row.quantity)||1)]))});
 const validCustom=fields=>String(fields.name||'').trim()&&['calories','protein_g','carbs_g','fat_g'].every(key=>validNumber(fields[key],50000));
 
 function ProgressMetric({label,value,goal,unit='',primary=false}){
@@ -152,7 +161,11 @@ export default function NutritionPage({session,onBack,initialView='log'}){
     if(!userId)return;
     let cancelled=false;
     const sync=async()=>{
-      if(!isOnline()||activeUser.current!==userId)return;
+      await hydrateOfflineQueue();
+      if(cancelled||activeUser.current!==userId)return;
+      const pending=mergePendingNutrition(dataRef.current,userId);
+      if(pending!==dataRef.current){dataRef.current=pending;setData(pending);setGoals({...NUTRITION_DEFAULTS,...pending.preferences})}
+      if(!isOnline())return;
       const sequence=++newest.current;
       setLoading(true);
       try{
@@ -262,7 +275,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
     const seen=new Set();
     return [...data.entries].filter(row=>!row.deleted_at).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))
       .filter(row=>{const key=row.name+'|'+row.brand;if(seen.has(key))return false;seen.add(key);return true})
-      .slice(0,12).map(asFood);
+      .slice(0,12).map(row=>({...asFood({...row,id:row.food_id}),last_quantity:row.quantity,recent:true}));
   },[data.entries]);
   const history=useMemo(()=>nutritionHistory(data.entries,data.water,date,30),[data.entries,data.water,date]);
   const history7=history.slice(-7),last30=history;
@@ -288,10 +301,10 @@ export default function NutritionPage({session,onBack,initialView='log'}){
   const selectFood=(food)=>{
     const token=++foodDetailsRequest.current;
     searchInputRef.current?.blur();
-    setSelectedFood(food);setEditEntry(null);setServings('1');
-    setPortionChoice(preferredServing(food));setCustomGrams('100');setNotice('');
+    setSelectedFood(food);setEditEntry(null);setServings(food.recent?String(food.last_quantity||1):'1');
+    setPortionChoice(food.recent?'default':preferredServing(food));setCustomGrams('100');setNotice('');
     const usdaId=String(food?.source_id||'');
-    if(food?.source==='usda'&&/^[0-9]{1,12}$/.test(usdaId)&&isOnline()){
+    if(!food.recent&&food?.source==='usda'&&/^[0-9]{1,12}$/.test(usdaId)&&isOnline()){
       setVerifyingFood(true);
       supabase.functions.invoke('nutrition-search',{body:{action:'details',fdcId:usdaId}})
         .then(({data,error})=>{
@@ -427,7 +440,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
   const saveFavorite=async(food)=>{
     if(!food||!food.name||food.can_log===false)return;
     const previous=data.foods.find(row=>!row.deleted_at&&row.name===food.name&&row.brand===(food.brand||'')&&
-      row.source===String(food.source||'manual')&&row.source_id===String(food.source_id||''));
+      row.source===String(food.source||'manual')&&row.source_id===String(food.source_id||'')&&row.serving_label===food.serving_label);
     if(previous){setNotice('This food is already in your favorites.');return}
     await save('foods',cleanFood(food,userId));
   };
@@ -442,6 +455,33 @@ export default function NutritionPage({session,onBack,initialView='log'}){
       setRecipeIngredients(items=>[...items,{id:offlineUuid(),name:food.name,quantity:Number(qty),...nutrition}]);
       setNotice('Ingredient added to recipe.');
     }catch(error){setNotice(error.message)}
+  };
+  const repeatLock=useRef(false)
+  const repeatYesterday=async(meal)=>{
+    if(!userId||repeatLock.current||busy)return
+    repeatLock.current=true
+    setBusy(true)
+    try{
+      const previousDate=dayShift(date,-1)
+      const rows=repeatMealEntries(dataRef.current.entries,{userId,fromDate:previousDate,toDate:date,meal,uuid:offlineUuid})
+      if(!rows.length){setNotice('No meal to repeat, or this meal already contains food.');return}
+      if(rows.some(needsNutritionReview)){setNotice('Review the original meal’s USDA nutrition before repeating it.');return}
+      if(!await confirmWorkset('Copy '+rows.length+' food '+(rows.length===1?'entry':'entries')+' from yesterday’s '+meal.toLowerCase()+'?',{title:'Repeat yesterday’s meal?',confirmLabel:'Repeat meal',cancelLabel:'Cancel'}))return
+      if(activeUser.current!==userId||dataRef.current.entries.some(row=>row.entry_date===date&&row.meal===meal&&!row.deleted_at))return
+      ++newest.current
+      await queueUpserts(rows.map(payload=>({userId,table:'nutrition_entries',payload,dedupeKey:'nutrition:nutrition_entries:'+payload.id})))
+      if(activeUser.current!==userId)return
+      ++newest.current
+      const next={...dataRef.current,entries:[...rows,...dataRef.current.entries]}
+      dataRef.current=next;writeOfflineState(userId,CACHE_KEY,next);setData(next)
+      window.dispatchEvent(new Event('workset:nutrition-change'))
+      setNotice('Meal saved on this device. It will sync to your account.')
+      if(isOnline()){
+        const result=await syncOfflineQueue(supabase,userId)
+        if(activeUser.current===userId&&result.pending===0)setNotice('Meal saved to your account.')
+      }
+    }catch(error){if(activeUser.current===userId)setNotice('Could not complete the meal copy. Check the diary before retrying.')}
+    finally{repeatLock.current=false;setBusy(false)}
   };
   const saveMeal=async(meal)=>{
     const items=dayFood.filter(row=>row.meal===meal);
@@ -476,7 +516,8 @@ export default function NutritionPage({session,onBack,initialView='log'}){
         const video=videoRef.current;
         if(!video)throw new Error('Camera preview is unavailable.');
         video.srcObject=stream;await video.play();
-        const Detector=globalThis.BarcodeDetector||BarcodeDetectorPonyfill;
+        const Detector=globalThis.BarcodeDetector||(await import('barcode-detector/ponyfill')).BarcodeDetector;
+        if(cancelled)return;
         const detector=new Detector({formats:['ean_13','ean_8','upc_a','upc_e']});
         const scan=async()=>{
           if(cancelled)return;
@@ -577,7 +618,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
       {MEALS.map(meal=>{
         const items=dayFood.filter(row=>row.meal===meal);
         return <div className="nutrition-meal" key={meal}><div className="nutrition-card-heading"><h3>{meal}</h3>
-          <div className="nutrition-meal-actions">{items.length>0&&<button type="button" onClick={()=>saveMeal(meal)}>Save meal</button>}
+          <div className="nutrition-meal-actions">{!items.length&&data.entries.some(row=>row.user_id===userId&&!row.deleted_at&&row.meal===meal&&row.entry_date===dayShift(date,-1))&&<button type="button" disabled={busy} onClick={()=>repeatYesterday(meal)}>Repeat yesterday</button>}{items.length>0&&<button type="button" onClick={()=>saveMeal(meal)}>Save meal</button>}
           <button type="button" onClick={()=>{setSelectedMeal(meal);setLastLoggedMeal('');setSelectedFood(null);setNotice('');setView('search')}}>+ Add</button></div></div>
           {items.length?items.map(row=><div className="nutrition-entry" key={row.id}>
             <div><strong>{row.name}</strong><small>{fmt(row.quantity)} × {row.serving_label} · P {fmt(row.protein_g)} / C {fmt(row.carbs_g)} / F {fmt(row.fat_g)} g</small>
@@ -658,7 +699,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
         </div>
         <details className="nutrition-secondary-actions"><summary>More options</summary>
           <div>
-            <button type="button" onClick={()=>saveFavorite(selectedFood)}>☆ Save favorite</button>
+            <button type="button" onClick={()=>saveFavorite(selectedForLog||selectedFood)}>☆ Save favorite</button>
             <button type="button" onClick={()=>{addIngredient(selectedForLog||selectedFood,servings);setView('recipe')}}>+ Recipe ingredient</button>
           </div>
         </details>
@@ -700,7 +741,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
           <button type="button" key={term} onClick={()=>lookup('search',term)}>{term}</button>)}</div>
       </div>}
             {!selectedFood&&results.length===0&&recentFoods.length>0&&<div className="nutrition-suggestions"><span>Recently logged</span><div>{recentFoods.map((food,i)=>
-        <button type="button" key={i} onClick={()=>selectFood(food)}>{food.name}</button>)}</div></div>}
+        <button type="button" key={i} onClick={()=>selectFood(food)}>{food.name}<small> · {fmt(food.last_quantity||1)} × {food.serving_label}</small></button>)}</div></div>}
       {!selectedFood&&results.length===0&&favoriteFoods.length>0&&<div className="nutrition-suggestions"><span>Saved foods</span><div>{favoriteFoods.slice(0,12).map(food=>
         <button type="button" key={food.id} onClick={()=>selectFood(food)}>{food.name}</button>)}</div></div>}
       <details className="nutrition-custom" open={false}><summary>+ Create custom food</summary>

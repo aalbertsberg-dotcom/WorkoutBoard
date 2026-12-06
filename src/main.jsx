@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import {applyNativeNavigationInsets,isNativeAndroid} from './androidUpdates.js'
 import WorksetErrorBoundary from './WorksetErrorBoundary.jsx'
+import {installNavigationMirror} from './navigationHistory.js'
+import {readOfflineSession} from './offline.js'
 import './styles.css'
 
 // Android 15+ may extend the WebView behind the Samsung navigation buttons.
@@ -14,6 +16,8 @@ if(isNativeAndroid()){
   window.addEventListener('orientationchange',update);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)update();});
 }
+
+installNavigationMirror({owner:()=>readOfflineSession()?.user?.id||null})
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

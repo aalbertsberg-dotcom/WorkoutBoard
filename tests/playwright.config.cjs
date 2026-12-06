@@ -10,10 +10,15 @@ module.exports=defineConfig({
     baseURL:'http://127.0.0.1:4173',
     trace:'retain-on-failure'
   },
+  // All engines exercise the same real signed-in fixture; no production account data.
   projects:[
-    {name:'android-sized',use:{browserName:'chromium',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2}},
-    {name:'desktop',use:{browserName:'chromium',viewport:{width:1200,height:800}}},
-    {name:'iphone-webkit',grep:/iPhone regression/,use:{browserName:'webkit',baseURL:'http://127.0.0.1:4174',serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3}}
+    {name:'android-sized',grepInvert:/Production offline shell/,use:{browserName:'chromium',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2}},
+    {name:'desktop',grepInvert:/Production offline shell/,use:{browserName:'chromium',viewport:{width:1200,height:800}}},
+    {name:'iphone-webkit',grep:/iPhone regression|Real signed-in WorkSet navigates|Real signed-in History and Progress|Five equal navigation|Food & Water opened from Me|Settings survives refresh|Shared screen layout|Finishing an untracked strength workout|My Team shows|Existing accounts never get auto tour/,use:{browserName:'webkit',baseURL:'http://127.0.0.1:4174',serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3}},
+    // Playwright's default Firefox fission preference breaks reload/history state (microsoft/playwright#22640).
+    // No cross-process iframes in these fixtures; use normal isolation for real reload semantics.
+    {name:'firefox-desktop',grep:/iPhone regression|Real signed-in WorkSet navigates|Real signed-in History and Progress|Food & Water opened from Me|Settings survives refresh|Shared screen layout|Finishing an untracked strength workout|My Team shows|Existing accounts never get auto tour/,use:{browserName:'firefox',launchOptions:{firefoxUserPrefs:{'fission.webContentIsolationStrategy':1}},baseURL:'http://127.0.0.1:4174',serviceWorkers:'block',viewport:{width:1200,height:800}}},
+    {name:'production-offline',grep:/Production offline shell/,use:{browserName:'chromium',baseURL:'http://127.0.0.1:4175',viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'allow'}}
   ],
   webServer:[{
     command:'npm run dev -- --host 127.0.0.1 --port 4173 --strictPort',
@@ -30,5 +35,9 @@ module.exports=defineConfig({
     url:'http://127.0.0.1:4174/tests/fixtures/smoke.html',
     timeout:60000,
     reuseExistingServer:false
+  },{
+    command:'npm run build && npm run preview -- --host 127.0.0.1 --port 4175 --strictPort',
+    env:{...process.env,GITHUB_ACTIONS:'',VITE_SUPABASE_URL:'http://127.0.0.1:4175',VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_workset_smoke_test_only'},
+    url:'http://127.0.0.1:4175/',timeout:120000,reuseExistingServer:false
   }]
 })

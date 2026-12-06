@@ -1,4 +1,4 @@
-import {OverlayPortal} from './worksetDialogs'
+import {DialogPortal,OverlayPortal} from './worksetDialogs'
 import {isNativeAndroid, WorksetUpdater, checkAndroidUpdate,canDownloadAndroid} from './androidUpdates.js'
 import {recoverWorkoutDraft,persistWorkoutDraft,clearWorkoutDraft} from './durableStore.js'
 import {readWorkoutFocus,saveWorkoutFocus,clearWorkoutFocus,resolveWorkoutFocus} from './workoutFocusState.js'
@@ -1779,16 +1779,20 @@ export function InstallAppButton(){
     return()=>{installListeners.delete(update);window.removeEventListener('appinstalled',done)}
   },[])
   if(installed)return <p className="me-inline-status">WorkSet is installed on this device.</p>
-  if(isAppleMobile)return <section className="me-inner-card" aria-label="Install WorkSet on iPhone or iPad">
-    <strong>Add WorkSet to your Home Screen</strong>
-    <p>iPhone and iPad require a manual installation. Open WorkSet in Safari (not an in-app browser), then:</p>
-    <ol>
-      <li>Tap Share (the square with an upward arrow). If needed, open Safari’s page menu first.</li>
-      <li>Choose Add to Home Screen. If missing, look under Edit Actions.</li>
-      <li>Turn on Open as Web App if offered, then tap Add.</li>
-    </ol>
-    <p>Open the WorkSet icon on your Home Screen and sign in if needed.</p>
-  </section>
+  if(isAppleMobile)return <>
+    <button type="button" className="wide-button" aria-haspopup="dialog" aria-expanded={showHelp} onClick={()=>setShowHelp(true)}>Install WorkSet</button>
+    {showHelp&&<DialogPortal label="Install WorkSet on iPhone or iPad" onDismiss={()=>setShowHelp(false)}>
+      <h3>Install WorkSet</h3>
+      <p>Open this page in Safari, then follow these steps:</p>
+      <ol className="workset-install-steps">
+        <li>Tap <strong>Share</strong> <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15V2m-4 4 4-4 4 4M7 10H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"/></svg> (open Safari’s page menu first if needed).</li>
+        <li>Tap <strong>Add to Home Screen</strong>. If missing, look under Edit Actions.</li>
+        <li>Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</li>
+      </ol>
+      <p>Open the WorkSet icon on your Home Screen.</p>
+      <div className="workset-dialog-actions"><button type="button" className="primary-action" data-dialog-focus onClick={()=>setShowHelp(false)}>Got it</button></div>
+    </DialogPortal>}
+  </>
   return <div>
     <button type="button" className="wide-button" onClick={async()=>{
       if(!prompt){setShowHelp(v=>!v);return}
