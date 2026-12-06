@@ -1,7 +1,7 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useState} from 'react'
 import {supabase} from './supabase'
-import {readOfflineState,writeOfflineState,pendingUpsertsForTable,pendingCompletedWorkouts,hydrateOfflineQueue,isOnline,offlineUuid,queueUpsert,syncOfflineQueue} from './offline'
-import {dateKey,makeWaterEntry,NUTRITION_DEFAULTS} from './nutritionModel.js'
+import {readOfflineState,writeOfflineState,pendingUpsertsForTable,pendingCompletedWorkouts,hydrateOfflineQueue,isOnline} from './offline'
+import {dateKey} from './nutritionModel.js'
 import {todayNutritionView,todayNutritionText,weekWorkoutCount,mergeTodayNutritionCache} from './todayDashboard.js'
 
 const CACHE='nutrition-hydration-v1'
@@ -74,34 +74,4 @@ export function WeeklyWorkoutSummary({rows,todayRows,userId,onOpen}){
   },[userId])
   const count=weekWorkoutCount([...(rows||[]),...(todayRows||[]),...pendingCompletedWorkouts(userId)])
   return <button type="button" className="today-week-summary" onClick={onOpen}><span><b>This week</b><small>{count} recorded workout{count===1?'':'s'} · Mon–Sun</small></span><span aria-hidden="true">›</span></button>
-}
-
-// One deliberate tap, one stable row, persisted before success is shown. No optimistic success on storage failure.
-export function TodayQuickWater({userId}){
- const [busy,setBusy]=useState(false),[notice,setNotice]=useState('')
- const lock=useRef(false),mounted=useRef(false)
- useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[])
- const add=async()=>{
-  if(lock.current||!userId)return
-  lock.current=true;setBusy(true);setNotice('')
-  try{
-   const row=makeWaterEntry({id:offlineUuid(),userId,date:dateKey(),oz:8})
-   await queueUpsert({userId,table:'hydration_entries',payload:row,dedupeKey:'nutrition:hydration_entries:'+row.id})
-   const previous=readOfflineState(userId,CACHE,null)
-   const base=previous||{partial:true,preferences:{...NUTRITION_DEFAULTS},entries:[],foods:[],water:[]}
-   writeOfflineState(userId,CACHE,{...base,water:[row,...(base.water||[]).filter(item=>item.id!==row.id)]})
-   const daily=readOfflineState(userId,DAILY,null)
-   if(daily?.day===row.entry_date)writeOfflineState(userId,DAILY,{...daily,water:[row,...(daily.water||[]).filter(item=>item.id!==row.id)]})
-   window.dispatchEvent(new Event('workset:nutrition-change'))
-   if(mounted.current)setNotice('8 oz saved on this device.')
-   if(isOnline()&&mounted.current){
-    try{
-     const result=await syncOfflineQueue(supabase,userId)
-     if(mounted.current)setNotice(result.pending?'8 oz saved · waiting to sync.':'8 oz logged.')
-    }catch{if(mounted.current)setNotice('8 oz saved · waiting to sync.')}
-   }
-  }catch{if(mounted.current)setNotice('Water not saved. Try again.')}
-  finally{lock.current=false;if(mounted.current)setBusy(false)}
- }
- return <div className="today-quick-water"><button type="button" disabled={busy} onClick={add}>{busy?'Saving water…':'+ 8 oz water'}</button>{notice&&<small role="status">{notice}</small>}</div>
 }

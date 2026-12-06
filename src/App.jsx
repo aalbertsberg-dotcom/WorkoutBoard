@@ -8,7 +8,7 @@ import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import LiveSessionRecaps from './LiveSessionRecaps.jsx'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {syncPresentation} from './syncPresentation.js'
-import {TodayNutritionSummary,WeeklyWorkoutSummary,TodayQuickWater} from './TodayDashboard.jsx'
+import {TodayNutritionSummary,WeeklyWorkoutSummary} from './TodayDashboard.jsx'
 import {nextWorkoutSubtitle} from './todayDashboard.js'
 import {writeMessageDrafts} from './messagePresentation.js'
 import {recordDiagnostic} from './diagnostics.js'
@@ -3983,7 +3983,6 @@ function App() {
                   </button>
                 </div>
 
-                <TodayQuickWater key={session.user.id} userId={session.user.id}/>
                 <WeeklyWorkoutSummary rows={completedTrainingSessions} todayRows={todayCompletedWorkouts} userId={session.user.id} onOpen={()=>openHistory()}/>
                 <div className="today-choice-utility">
                   <button type="button" onClick={openStrengthBaselineOptions}>Strength baseline</button>
@@ -4111,7 +4110,6 @@ function App() {
                     <TodayNutritionSummary key={session.user.id} userId={session.user.id}/>
                   </button>
                 </div>
-                <TodayQuickWater key={session.user.id} userId={session.user.id}/>
                 <WeeklyWorkoutSummary rows={completedTrainingSessions} todayRows={todayCompletedWorkouts} userId={session.user.id} onOpen={()=>openHistory()}/>
                 <div className="today-choice-utility">
                   <button type="button" onClick={()=>setShowRegularToday(true)}>Classic Workset workout</button>
