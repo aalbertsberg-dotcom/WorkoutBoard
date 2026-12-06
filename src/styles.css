@@ -9727,3 +9727,8 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 }
 .ws-chat-list-row .ws-chat-unread{font-weight:700;color:#bef264;font-size:11px;display:inline}
 .ws-chat-retry{min-height:44px}
+
+/* User-requested iPhone/iPad install guide; only inside the install dialog. */
+.workset-install-steps { margin:0; padding-inline-start:24px; display:grid; gap:12px; font-size:15px; line-height:1.5; }
+.workset-install-steps li { padding-inline-start:3px; }
+.workset-install-steps svg { vertical-align:middle; margin-inline:2px; }
