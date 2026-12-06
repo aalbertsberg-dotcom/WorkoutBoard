@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  validWeightDraft,validRepsDraft,displayedSetWeight,recordedWeightValue,
+  quickSetWeight,validWeightDraft,validRepsDraft,displayedSetWeight,recordedWeightValue,
   canFinishQuickCardio,hasReliableOutdoorRoute,paceIsMeaningful,withoutUnreliableRoute,
   hasLiveGpsFix,gpsJitterFloorMeters,outdoorDistancePresentation,shouldSplitGpsTrack,hasRecordingGaps,hasVerifiedOutdoorRoute,gpsMovementAssessment,autosaveDelayMs,isNewGpsFix,parseManualCardioDurationSeconds,effectiveCardioDurationSeconds,quickCardioElapsedSeconds,parseManualCardioDistance,workoutDistancePresentation
 } from '../src/trackingRules.js'
@@ -304,4 +304,13 @@ test('running cardio uses wall time after screen sleep and freezes on pause or f
   assert.equal(quickCardioElapsedSeconds({quick_timer_elapsed_seconds:30,quick_timer_started_at:'2026-12-01T14:10:00Z'},now),30)
   const saved={...active,quick_timer_started_at:null,quick_timer_elapsed_seconds:quickCardioElapsedSeconds(active,now)}
   assert.equal(effectiveCardioDurationSeconds(saved),1500)
+})
+
+test('manual quick adjustment respects cleared values, zero and bounds',()=>{
+ assert.equal(quickSetWeight('105',5),'110')
+ assert.equal(quickSetWeight('105.5',-5),'100.5')
+ assert.equal(quickSetWeight('5',-5),'0')
+ for(const current of ['',null,undefined,'.','NaN','-1','2000'])assert.equal(quickSetWeight(current,5),null)
+ assert.equal(quickSetWeight('0',-5),null)
+ assert.equal(quickSetWeight('100',10),null)
 })

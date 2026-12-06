@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {keepTimerPanelVisible,canSwitchTimerMode,timerIsActive} from '../src/timerPolicies.js'
+import {keepTimerPanelVisible,canSwitchTimerMode,timerIsActive,resolveRestSeconds} from '../src/timerPolicies.js'
 
 test('AMRAP, EMOM, Metcon, Intervals and Stopwatch keep controls visible',()=>{
   for(const mode of ['AMRAP','EMOM','Metcon','Intervals','Stopwatch','Beats'])
@@ -17,4 +17,11 @@ test('timer active state includes Beats and timed modes only',()=>{
   assert.equal(timerIsActive({running:true,mode:'EMOM'}),true)
   assert.equal(timerIsActive({beatsRunning:true,mode:'Beats'}),true)
   assert.equal(timerIsActive({beatsRunning:true,mode:'Rest'}),false)
+})
+
+test('explicit no-rest settings are not replaced with default rest',()=>{
+ assert.equal(resolveRestSeconds(0,180,90),0)
+ assert.equal(resolveRestSeconds(undefined,'0',180),0)
+ assert.equal(resolveRestSeconds(null,'',180),180)
+ assert.equal(resolveRestSeconds(-1,NaN,90),90)
 })

@@ -15,12 +15,13 @@ import {useAndroidWorkoutSteps,readNativeSteps} from './androidWorkoutSteps.js'
 import {partnerSetTarget,missingWorkoutOneRms} from './programSetTargets.js'
 import {explainProgramSetWeight,adjustedManualSetWeight} from './programWeightNotes.js'
 import {ORIGINAL_CHALLENGE_KEY,ORIGINAL_CHALLENGE_NAME,ORIGINAL_CHALLENGE_ID,ORIGINAL_CHALLENGE_LIFTS,isOriginalChallengeMaxTest,isOriginalChallengeTestSet,originalChallengeCompletedTest,originalChallengeWeek6Estimates,originalChallengeProgramMaxes} from './originalChallengeCycle.js'
-import { validWeightDraft,validRepsDraft,displayedSetWeight,recordedWeightValue,canFinishQuickCardio,withoutUnreliableRoute,outdoorDistancePresentation,workoutDistancePresentation,effectiveCardioDurationSeconds,quickCardioElapsedSeconds,autosaveDelayMs } from './trackingRules'
+import { quickSetWeight,validWeightDraft,validRepsDraft,displayedSetWeight,recordedWeightValue,canFinishQuickCardio,withoutUnreliableRoute,outdoorDistancePresentation,workoutDistancePresentation,effectiveCardioDurationSeconds,quickCardioElapsedSeconds,autosaveDelayMs } from './trackingRules'
 import {pendingWorkoutSet,unfinishedWorkoutSets,completeExerciseEarly,completeExerciseSet,reopenExerciseSet,deleteWorkoutSet,addDropSet,addDropStage,validateDropStage} from './workoutSetActions.js'
 import {exerciseHistoryKey,resolveExerciseHistoryKey,exerciseAliasLookup,exerciseHistoryNames,preferredExerciseNames,aggregateExerciseHistory} from './exerciseIdentity.js'
 import ExerciseNamePicker from './ExerciseNamePicker.jsx'
 import {workoutStrengthMetrics} from './workoutMetrics.js'
 import {completionCounts} from './completionReview.js'
+import {resolveRestSeconds} from './timerPolicies.js'
 
 function parseVolume(value) {
   if (!value) return 0
@@ -1291,8 +1292,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       const isPR=Boolean(current&&hist&&(current.weight>(hist.bestWeight||0)||current.e1rm>(hist.bestE||0)+.5))
       const loadField=loadFieldForExercise(item.name)
       const fallbackRest=/squat|deadlift|bench|press|clean|snatch/i.test(item.name||'')?Number(localStorage.getItem('wb-setting-compound-rest')||180):Number(localStorage.getItem('wb-setting-accessory-rest')||90)
-      const programRest=Number(item.rest_seconds||fallbackRest)
-      const rest=timerPresets[key]||programRest
+      const rest=resolveRestSeconds(timerPresets[key],item.rest_seconds,fallbackRest)
       const sub=substitutions[key]?.[0]
       const firstIncompleteIndex=(workout.exercises||[]).findIndex(exerciseIncomplete)
       const focusedExerciseIndex=exerciseIncomplete((workout.exercises||[])[activeExerciseIndex]) ? activeExerciseIndex : firstIncompleteIndex
@@ -1316,7 +1316,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         tabIndex={cardActivatable?0:undefined}
         aria-label={cardActivatable?`Work on ${item.name}`:undefined}
         onClick={activateFromCard}
-        onKeyDown={e=>{if(cardActivatable&&(e.key==='Enter'||e.key===' ')){e.preventDefault();activateExercise(i,null,{scroll:false})}}}
+        onKeyDown={e=>{if(e.target===e.currentTarget&&cardActivatable&&(e.key==='Enter'||e.key===' ')){e.preventDefault();activateExercise(i,null,{scroll:false})}}}
       >
         <div className="flex-exercise-title">
           <div>
@@ -1444,6 +1444,17 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
                   </div>
                 </label>}
               </div>
+              {!weightNote&&loadField&&!isDistanceExercise(item.name)&&!activeSet.weight_lift&&!activeSet.drop_set&&<div className="quick-set-weight" aria-label="Quick weight adjustments">
+                {[-5,5].map(delta=><button type="button" key={delta} aria-label={delta<0?'Decrease current set weight by 5 lb':'Increase current set weight by 5 lb'} disabled={quickSetWeight(shownWeight,delta)===null} onClick={()=>{
+                  const value=quickSetWeight(shownWeight,delta)
+                  if(value===null)return
+                  changeExercise(i,{load:value,result:'',setProgress:item.setProgress.map((sp,k)=>k===activeIndex?{...sp,weight:value,weight_edited:true}:sp)})
+                }}>{delta>0?'+5':'−5'} lb</button>)}
+                {lastTimeWeight>0&&<button type="button" onClick={()=>{
+                  const value=String(lastTimeWeight)
+                  changeExercise(i,{load:value,result:'',setProgress:item.setProgress.map((sp,k)=>k===activeIndex?{...sp,weight:value,weight_edited:true}:sp)})
+                }}>Last time: {lastTimeWeight} lb</button>}
+              </div>}
               {activeSet&&!isDistanceExercise(item.name)&&<small className="rep-default-hint">{activeSet.drop_set?'Drop stage: enter the ACTUAL weight and reps. Reduce weight for the next stage with little or no rest.':isOriginalChallengeMaxTest(planned)&&isOriginalChallengeTestSet(activeSet)?'Test set: enter your ACTUAL completed reps. This calculates the next cycle.':'Leave blank = programmed reps. Enter only if different.'}</small>}
 
               {weightNote&&<div className="program-weight-note">
