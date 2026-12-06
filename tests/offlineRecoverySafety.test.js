@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {persistWorkoutDraft,recoverWorkoutDraft,clearWorkoutDraft} from '../src/durableStore.js'
-import {queueUpsert,queueUpserts,pendingCompletedWorkouts,mergePendingHistory,getPendingOfflineCount,syncOfflineQueue} from '../src/offline.js'
+import {queueUpsert,queueUpserts,pendingCompletedWorkouts,mergePendingHistory,getPendingOfflineCount,syncOfflineQueue,reconcileCachedWorkouts} from '../src/offline.js'
 
 const map=new Map()
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
@@ -85,3 +85,15 @@ test('finished workout queues its plan and history together and remains visible 
  await syncOfflineQueue({from:()=>({upsert:async()=>({error:null})})},userId)
  assert.equal(pendingCompletedWorkouts(userId).length,0)
 })
+
+
+test('offline reopen cannot resume a completed plan from a stale app-core snapshot',async()=>{
+ const userId='abrupt-close-user',id='abrupt-close-plan',day='2026-12-05';
+ const cached={plannedToday:{id,user_id:userId,status:'started'},resumeStandalonePlan:{id,user_id:userId,status:'started'},todayCompletedWorkouts:[],completedTrainingSessions:[]};
+ await queueUpserts([{userId,table:'planned_workouts',payload:{id,user_id:userId,status:'completed'}},{userId,table:'training_sessions',payload:{id,user_id:userId,planned_workout_id:id,completed_at:day+'T10:00:00Z',session_date:day,total_volume:1180}}]);
+ const recovered=reconcileCachedWorkouts(userId,cached,day);
+ assert.equal(recovered.plannedToday,null);assert.equal(recovered.resumeStandalonePlan,null);
+ assert.equal(recovered.todayCompletedWorkouts.length,1);assert.equal(recovered.completedTrainingSessions[0].total_volume,1180);
+ assert.equal(reconcileCachedWorkouts('unrelated',cached,day).completedTrainingSessions.length,0);
+ await syncOfflineQueue({from:()=>({upsert:async()=>({error:null})})},userId);
+});
