@@ -350,15 +350,16 @@ export default function NutritionPage({session,onBack,initialView='log'}){
       {title:'Remove saved nutrition entry?',confirmLabel:'Remove',cancelLabel:'Keep'}))return;
     await save(bucket,{...row,deleted_at:new Date().toISOString()});
   };
+  const waterSaveLock=useRef(false);
   const saveWater=async(oz=waterAmount)=>{
-    if(busy)return;
-    setBusy(true);
+    if(busy||waterSaveLock.current)return;
+    waterSaveLock.current=true;setBusy(true);
     try{
       const row=makeWaterEntry({id:editingWater?.id||offlineUuid(),userId,date,oz,
         now:editingWater?.created_at||new Date().toISOString()});
       const ok=await save('water',row);
       if(ok){setWaterAmount('');setEditingWater(null)}
-    }catch(error){setNotice(error.message)}finally{setBusy(false)}
+    }catch(error){setNotice(error.message)}finally{waterSaveLock.current=false;setBusy(false)}
   };
   const savePreferences=async(next=goals,fromEditor=false)=>{
     const keys=['calorie_goal','protein_goal','carbs_goal','fat_goal','water_goal_oz'];

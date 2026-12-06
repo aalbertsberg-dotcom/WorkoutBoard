@@ -9758,3 +9758,5 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .ws-chat-latest{align-self:center;flex-shrink:0;min-height:40px;margin:4px;padding:7px 12px;border:1px solid #548f80;border-radius:20px;background:#1c5546;color:#fff;font-size:13px;font-weight:700}
 
 .plan-week-navigation{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.plan-week-navigation strong{flex:1;text-align:center;min-width:115px;font-size:14px}.plan-week-navigation button,.schedule-tool-list button{min-height:44px;min-width:44px;border:1px solid #4a6078;border-radius:9px;background:#17263a;color:#edf4ff;padding:8px 12px}.nutrition-copy-day{display:grid;gap:5px;margin:8px 0 12px}.nutrition-copy-day small{color:#aabbd0;font-size:12px}
+
+.today-quick-water{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.today-quick-water button{min-height:44px;padding:8px 14px;border:1px solid #446a82;border-radius:10px;background:#162d40;color:#e7f5ff;font-weight:700;font-size:13px}.today-quick-water small{flex:1;min-width:120px;font-size:12px;color:#b8c7da}.today-quick-water button:disabled{opacity:.6}

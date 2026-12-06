@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -27,6 +27,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   const scheduleDay=new Date();scheduleDay.setDate(scheduleDay.getDate()+7)
   const localDay=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
   let scheduleRow={id:'00000000-0000-4000-8000-000000000456',user_id:userId,scheduled_date:localDay(scheduleDay),title:'Calendar test workout',status:'planned',workout:{scheduled_explicitly:true,exercises:[]}}
+  let quickWater=[]
   let storedMaxes={squat:null,bench:197.33,deadlift:261.33,press:160}
   let storedAliases=[]
   let correctedSession=null
@@ -62,6 +63,11 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         await route.fulfill({status:204,headers})
       }else await route.fulfill({status:200,contentType:'application/json',headers,
         body:JSON.stringify(storedAliases)})
+      return
+    }
+    if(withQuickWater&&url.includes('/rest/v1/hydration_entries')){
+      if(method==='POST'){const payload=req.postDataJSON();for(const row of (Array.isArray(payload)?payload:[payload])){expect(row.user_id).toBe(userId);quickWater=[row,...quickWater.filter(x=>x.id!==row.id)]}}
+      await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(quickWater)})
       return
     }
     if(withSchedule&&url.includes('/rest/v1/planned_workouts')){
@@ -1415,4 +1421,20 @@ test('iPhone regression: browse next week and move an unstarted workout without 
  await page.getByRole('button',{name:'Next schedule week'}).click()
  await page.getByRole('button',{name:'Next schedule week'}).click()
  await expect(calendar.getByText('Calendar test workout',{exact:true})).toHaveCount(1)
+})
+
+
+test('iPhone regression: one tap water logging updates Today and opens the same diary without duplicates',async({page})=>{
+ await signedIn(page,{withQuickWater:true})
+ const summary=page.locator('.today-choice-nutrition')
+ await expect(summary).toContainText('0 / 64 oz water')
+ await page.getByRole('button',{name:'+ 8 oz water',exact:true}).click()
+ await expect(page.locator('.today-quick-water')).toContainText('8 oz logged.')
+ await expect(summary).toContainText('8 / 64 oz water')
+ await summary.click()
+ await expect(page.locator('.nutrition-water-card')).toContainText('8 / 64 oz')
+ await page.getByText('Water entries (1)',{exact:true}).click()
+ await expect(page.locator('.nutrition-water-entries')).toContainText('8 oz')
+ await page.reload()
+ await expect(page.locator('.nutrition-water-card')).toContainText('8 / 64 oz')
 })
