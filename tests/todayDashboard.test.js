@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {nextWorkoutSubtitle,weekWorkoutCount,todayNutritionView,todayNutritionText,mergeTodayNutritionCache} from '../src/todayDashboard.js'
+import {nextWorkoutSubtitle,weekWorkoutCount,todayNutritionView,todayNutritionText,mergeTodayNutritionCache,mergeTodayIntoDiary} from '../src/todayDashboard.js'
 test('next program shows the exact upcoming week and day without changing targets',()=>{
  assert.equal(nextWorkoutSubtitle([{name:'Program',upcoming:[{title:'Bench',week:4,dayIndex:1}]}]),'Bench · Week 4 · Day 2')
  assert.match(nextWorkoutSubtitle([{name:'Program',complete:true}]),/complete/)
@@ -33,4 +33,17 @@ test('daily summary retains known totals, does not invent food zero from partial
  const merged=mergeTodayNutritionCache(daily,{...partial,water:[{...row,amount_oz:16,updated_at:'2026-12-05T13:00:00Z'}]},day);
  assert.equal(todayNutritionView({cached:merged,day}).totals.water_oz,16);assert.equal(todayNutritionView({cached:merged,day}).totals.calories,300);
  assert.equal(mergeTodayNutritionCache(daily,null,'2026-12-06'),null);
+});
+
+
+test('newer server snapshot wins; daily rows preserve other days and saved foods',()=>{
+ const day='2026-12-05',older=Date.parse('2026-12-05T12:00:00Z'),newer=Date.parse('2026-12-05T13:00:00Z');
+ const old={id:'old',entry_date:day,updated_at:'2026-12-05T11:00:00Z',calories:100};
+ const past={id:'past',entry_date:'2026-12-04',calories:200};
+ const daily={day,fullRows:true,fetchedAt:newer,entries:[],water:[{id:'w',entry_date:day,amount_oz:8}]};
+ const full={fetchedAt:older,entries:[old,past],water:[],foods:[{id:'saved'}]};
+ const merged=mergeTodayIntoDiary(full,daily,day);
+ assert.deepEqual(merged.entries,[past]);assert.deepEqual(merged.foods,full.foods);assert.equal(merged.water.length,1);
+ assert.equal(mergeTodayNutritionCache(daily,{...full,fetchedAt:newer+1},day).fetchedAt,newer+1);
+ assert.equal(mergeTodayIntoDiary(full,{...daily,fullRows:false},day),full);
 });

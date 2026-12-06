@@ -22,6 +22,7 @@ export function TodayNutritionSummary({userId}){
       const request=++sequence
       day=dateKey()
       const requestedDay=day
+      const fetchedAt=Date.now()
       fetching=true
       try{await hydrateOfflineQueue()}catch{fetching=false;return}
       if(cancelled||request!==sequence)return
@@ -30,11 +31,11 @@ export function TodayNutritionSummary({userId}){
       try{
         const [preferences,entries,water]=await Promise.all([
           supabase.from('nutrition_preferences').select('*').eq('user_id',userId).maybeSingle(),
-          supabase.from('nutrition_entries').select('id,entry_date,calories,protein_g,carbs_g,fat_g,deleted_at,updated_at').eq('user_id',userId).eq('entry_date',requestedDay),
-          supabase.from('hydration_entries').select('id,entry_date,amount_oz,deleted_at,updated_at').eq('user_id',userId).eq('entry_date',requestedDay)
+          supabase.from('nutrition_entries').select('*').eq('user_id',userId).eq('entry_date',requestedDay),
+          supabase.from('hydration_entries').select('*').eq('user_id',userId).eq('entry_date',requestedDay)
         ])
         if(cancelled||request!==sequence||[preferences,entries,water].some(x=>x.error)||dateKey()!==requestedDay)return
-        const daily={day:requestedDay,preferences:preferences.data,entries:entries.data||[],water:water.data||[]}
+        const daily={day:requestedDay,fetchedAt,fullRows:true,preferences:preferences.data,entries:entries.data||[],water:water.data||[]}
         writeOfflineState(userId,DAILY,daily)
         setView(snapshot(userId,requestedDay,daily));lastFetch=Date.now()
       }catch{}finally{if(request===sequence)fetching=false}
@@ -94,8 +95,10 @@ export function TodayQuickWater({userId}){
    window.dispatchEvent(new Event('workset:nutrition-change'))
    if(mounted.current)setNotice('8 oz saved on this device.')
    if(isOnline()&&mounted.current){
-    const result=await syncOfflineQueue(supabase,userId)
-    if(mounted.current)setNotice(result.pending?'8 oz saved · waiting to sync.':'8 oz logged.')
+    try{
+     const result=await syncOfflineQueue(supabase,userId)
+     if(mounted.current)setNotice(result.pending?'8 oz saved · waiting to sync.':'8 oz logged.')
+    }catch{if(mounted.current)setNotice('8 oz saved · waiting to sync.')}
    }
   }catch{if(mounted.current)setNotice('Water not saved. Try again.')}
   finally{lock.current=false;if(mounted.current)setBusy(false)}

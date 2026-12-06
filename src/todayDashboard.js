@@ -48,10 +48,26 @@ export function todayNutritionText(view){
 export function mergeTodayNutritionCache(daily,full,day){
  if(!daily||daily.day!==day)return full||null
  if(!full)return daily
+ // A newer complete diary snapshot is authoritative, including missing rows.
+ if(!full.partial&&full.fetchedAt&&daily.fetchedAt&&full.fetchedAt>=daily.fetchedAt)return full
  const merge=(a,b)=>{
   const map=new Map((a||[]).map(row=>[row.id,row]))
-  for(const row of b||[]){if(row.entry_date!==day||!row.id)continue;const old=map.get(row.id);if(!old||String(row.updated_at||'')>=String(old.updated_at||''))map.set(row.id,row)}
+  for(const row of b||[]){
+   if(row.entry_date!==day||!row.id)continue
+   const old=map.get(row.id)
+   // Do not resurrect rows absent from a more recent successful server read.
+   if(!old&&daily.fetchedAt&&Date.parse(row.updated_at||'')<=daily.fetchedAt)continue
+   if(!old||String(row.updated_at||'')>=String(old.updated_at||''))map.set(row.id,row)
+  }
   return [...map.values()]
  }
- return {day,partial:false,preferences:String(full.preferences?.updated_at||'')>String(daily.preferences?.updated_at||'')?full.preferences:daily.preferences,entries:merge(daily.entries,full.entries),water:merge(daily.water,full.water)}
+ return {day,fetchedAt:daily.fetchedAt,partial:false,preferences:String(full.preferences?.updated_at||'')>String(daily.preferences?.updated_at||'')?full.preferences:daily.preferences,entries:merge(daily.entries,full.entries),water:merge(daily.water,full.water)}
+}
+
+// A daily read includes full rows. Reuse it in the diary without discarding saved foods or other days.
+export function mergeTodayIntoDiary(full,daily,day){
+ if(!daily||daily.day!==day||daily.fullRows!==true)return full
+ const merged=mergeTodayNutritionCache(daily,full,day)
+ if(merged===full)return full
+ return {...full,preferences:merged.preferences||full.preferences,entries:[...(full.entries||[]).filter(row=>row.entry_date!==day),...merged.entries],water:[...(full.water||[]).filter(row=>row.entry_date!==day),...merged.water]}
 }

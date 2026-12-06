@@ -4,6 +4,7 @@ import {confirmWorkset,promptWorkset} from './worksetDialogs';
 import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,hydrateOfflineQueue,pendingUpsertsForTable} from './offline';
 import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries,repeatDayFoodEntries} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
+import {mergeTodayIntoDiary} from './todayDashboard.js';
 import {searchAllFoodCatalog,foodSourceLabel} from './nutritionMultiSearch';
 import {planFoodSearch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
 import {ACTIVITY_LABELS,WEIGHT_GOALS,cmToHeight,heightFeetInchesToCm,estimateNutritionTargets} from './nutritionCalculator.js';
@@ -16,7 +17,7 @@ const tables={preferences:'nutrition_preferences',foods:'nutrition_foods',entrie
 const fmt=value=>round1(value).toLocaleString(undefined,{maximumFractionDigits:1});
 const validNumber=(value,max=100000)=>Number.isFinite(Number(value))&&Number(value)>=0&&Number(value)<=max;
 const dayShift=(date,days)=>{const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+days);return dateKey(d)};
-const cacheFor=id=>id?mergePendingNutrition({...makeState(),...(readOfflineState(id,CACHE_KEY)||{})},id):makeState();
+const cacheFor=id=>{if(!id)return makeState();const cached=readOfflineState(id,CACHE_KEY,null);const full={...makeState(),partial:!cached,...cached};return mergePendingNutrition(mergeTodayIntoDiary(full,readOfflineState(id,'today-nutrition-summary-v1',null),dateKey()),id)};
 const updated=(rows,row)=>[row,...(rows||[]).filter(item=>item.id!==row.id)];
 function mergePendingNutrition(state,userId){
   if(!userId)return state
@@ -173,6 +174,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
           const flushed=await syncOfflineQueue(supabase,userId);
           if(flushed.pending>0)throw new Error('Some offline entries are still waiting to sync.');
         }
+        const fetchedAt=Date.now();
         const [prefs,foods,entries,water]=await Promise.all([
           supabase.from(tables.preferences).select('*').eq('user_id',userId).maybeSingle(),
           readAll(tables.foods,userId,'updated_at'),
@@ -182,7 +184,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
         if(prefs.error)throw prefs.error;
         if(cancelled||sequence!==newest.current||activeUser.current!==userId)return;
         const merged={preferences:prefs.data||{...NUTRITION_DEFAULTS},
-          foods,entries,water};
+          foods,entries,water,fetchedAt,partial:false};
         dataRef.current=merged;
         setData(merged);setGoals({...NUTRITION_DEFAULTS,...merged.preferences});
         setHeightEntry(cmToHeight(merged.preferences?.height_cm));
@@ -551,6 +553,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
   return <section className="page-section nutrition-page" aria-label="Nutrition and hydration">
     <div className="nutrition-topline"><button type="button" className="secondary-action workset-back-control" onClick={onBack}>← Back</button>
       <span>{loading?'Syncing nutrition…':isOnline()?'Private to your account':'Offline logging available'}</span></div>
+    {data.partial&&!loading&&<p className="nutrition-status" role="status">Showing available saved entries. Reconnect to load the complete diary.</p>}
     {view==='search'?
       <div className="nutrition-search-intro">
         <div><span className="card-label">QUICK FOOD LOG</span><strong>Adding to {selectedMeal}</strong></div>
