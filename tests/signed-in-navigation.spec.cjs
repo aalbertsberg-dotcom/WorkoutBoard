@@ -1521,3 +1521,32 @@ test('iPhone regression: first-time tour offers an optional direct path to Plan'
  await page.reload()
  await expect(dialog).toHaveCount(0)
 })
+
+
+test('iPhone regression: Today activity cards align in pairs and full-width summaries fit',async({page})=>{
+ await signedIn(page)
+ await expect(page.locator('.today-choice-grid')).toBeVisible()
+ const cards=page.locator('.today-choice-grid > button')
+ const rects=await cards.evaluateAll(items=>items.map(el=>{
+  const r=el.getBoundingClientRect(),s=getComputedStyle(el)
+  return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,full:s.gridColumnEnd==='-1'||s.gridColumnEnd==='auto'&&el.classList.contains('today-choice-program')}
+ }))
+ for(const r of rects){
+  expect(r.height).toBeGreaterThanOrEqual(80)
+  expect(r.scrollWidth).toBeLessThanOrEqual(r.clientWidth+2)
+  expect(r.right).toBeLessThanOrEqual(page.viewportSize().width+1)
+ }
+ for(let i=0;i<rects.length-1;i++){
+  const a=rects[i],b=rects[i+1]
+  if(Math.abs(a.y-b.y)<1){
+   expect(Math.abs(a.height-b.height)).toBeLessThanOrEqual(1)
+   expect(Math.abs(a.width-b.width)).toBeLessThanOrEqual(1)
+   expect(Math.abs(b.x-a.right-10)).toBeLessThanOrEqual(1)
+  }
+ }
+ const nutrition=await cards.last().boundingBox()
+ const weekly=await page.locator('.today-week-summary').boundingBox()
+ expect(Math.abs(nutrition.x-weekly.x)).toBeLessThanOrEqual(1)
+ expect(Math.abs(nutrition.width-weekly.width)).toBeLessThanOrEqual(1)
+ for(const button of await page.locator('.today-choice-utility button').all())expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
+})
