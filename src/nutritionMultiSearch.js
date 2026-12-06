@@ -1,4 +1,5 @@
 import {searchFoodCatalog} from './nutritionCatalog.js';
+import {needsNutritionReview} from './nutritionModel.js';
 import {normalizeFoodText,planFoodSearch,rankFoodMatch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
 
 const keyFor=food=>food?.source==='fatsecret'
@@ -9,7 +10,7 @@ export const foodSourceLabel=food=>{
   switch(food?.source){
     case 'usda':return food.can_log===false?'USDA · Needs verification':food.data_type==='Branded'?'USDA · Branded food':'USDA · Common food';
     case 'fatsecret':return 'FatSecret · Restaurant/brand preview';
-    case 'openfoodfacts':return 'Open Food Facts · Packaged food';
+    case 'openfoodfacts':return food.can_log===false?'Open Food Facts · Needs verification':'Open Food Facts · Packaged food';
     default:return food?.source||'Custom food';
   }
 };
@@ -25,7 +26,7 @@ export function mergeFoodResults(groups,query=''){
       const rank=query?rankFoodMatch(food,plan):0;
       if(rank<0)continue;
       seen.add(key);
-      found.push({food,rank});
+      found.push({food:needsNutritionReview(food)?{...food,can_log:false,validation_warning:'Nutrition values are inconsistent with the stated portion or macros. Verify the original label.'}:food,rank});
     }
   }
   if(query)found.sort((a,b)=>b.rank-a.rank

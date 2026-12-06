@@ -103,3 +103,16 @@ test('fluid servings cannot be silently converted to mass, and saved weight labe
  assert.equal(servingMassGrams({serving_label:'4 oz (weight)'}),113.3980925)
  assert.equal(servingMassGrams({serving_label:'1 cup'}),0)
 })
+
+
+test('public catalog weight contradicting macros is preview only, without changing prior diary rows',()=>{
+ const food=normalizeOpenFoodFacts({product_name:'Burrito',nutriments:{'energy-kcal_100g':682,'proteins_100g':35,'carbohydrates_100g':50,'fat_100g':38}})
+ assert.equal(food.can_log,false)
+ assert.equal(needsNutritionReview(food),true)
+ const row={source:'openfoodfacts',serving_label:'100g',quantity:1,calories:682,protein_g:35,carbs_g:50,fat_g:38}
+ assert.equal(needsNutritionReview(row),true)
+ assert.equal(needsNutritionReview({...row,serving_label:'1 burrito'}),false)
+ assert.equal(needsNutritionReview({...row,quantity:2}),false)
+ assert.equal(needsNutritionReview({...row,serving_label:'240 ml'}),false)
+ assert.equal(servingAmountLabel(food),'Amount (100 g portions)')
+})
