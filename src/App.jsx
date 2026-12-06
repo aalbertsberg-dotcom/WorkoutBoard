@@ -4646,6 +4646,7 @@ function App() {
             onProgramCompleted={track=>setProgramCompletionPrompt({name:track?.program_name||'Program'})}
             onStartStrengthBaseline={startStrengthBaseline}
             onScheduleClassicWorkout={scheduleClassicWorkoutFromPlan}
+            onScheduleChanged={refreshPlannedToday}
             onOpenCommunity={()=>{setTogetherView('feed');navigateTo('together')}}
             oneRepMaxes={oneRepMaxes}
           />

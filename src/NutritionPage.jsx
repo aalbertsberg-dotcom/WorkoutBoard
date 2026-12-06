@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabase';
 import {confirmWorkset,promptWorkset} from './worksetDialogs';
 import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,hydrateOfflineQueue,pendingUpsertsForTable} from './offline';
-import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries} from './nutritionModel';
+import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries,repeatDayFoodEntries} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
 import {searchAllFoodCatalog,foodSourceLabel} from './nutritionMultiSearch';
 import {planFoodSearch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
@@ -463,11 +463,14 @@ export default function NutritionPage({session,onBack,initialView='log'}){
     setBusy(true)
     try{
       const previousDate=dayShift(date,-1)
-      const rows=repeatMealEntries(dataRef.current.entries,{userId,fromDate:previousDate,toDate:date,meal,uuid:offlineUuid})
+      const allMeals=meal===null
+      const options={userId,fromDate:previousDate,toDate:date,meal,uuid:offlineUuid}
+      const rows=allMeals?repeatDayFoodEntries(dataRef.current.entries,options):repeatMealEntries(dataRef.current.entries,options)
       if(!rows.length){setNotice('No meal to repeat, or this meal already contains food.');return}
       if(rows.some(needsNutritionReview)){setNotice('Review the original meal’s nutrition before repeating it.');return}
-      if(!await confirmWorkset('Copy '+rows.length+' food '+(rows.length===1?'entry':'entries')+' from yesterday’s '+meal.toLowerCase()+'?',{title:'Repeat yesterday’s meal?',confirmLabel:'Repeat meal',cancelLabel:'Cancel'}))return
-      if(activeUser.current!==userId||dataRef.current.entries.some(row=>row.entry_date===date&&row.meal===meal&&!row.deleted_at))return
+      const targetMeals=new Set(rows.map(row=>row.meal))
+      if(!await confirmWorkset('Copy '+rows.length+' food '+(rows.length===1?'entry':'entries')+(allMeals?' from yesterday into empty meals? Existing meals and water will stay unchanged.':' from yesterday’s '+meal.toLowerCase()+'?'),{title:allMeals?'Repeat yesterday’s food?':'Repeat yesterday’s meal?',confirmLabel:allMeals?'Repeat food':'Repeat meal',cancelLabel:'Cancel'}))return
+      if(activeUser.current!==userId||dataRef.current.entries.some(row=>row.user_id===userId&&row.entry_date===date&&targetMeals.has(row.meal)&&!row.deleted_at)){setNotice('The diary changed. Review it before repeating food.');return}
       ++newest.current
       await queueUpserts(rows.map(payload=>({userId,table:'nutrition_entries',payload,dedupeKey:'nutrition:nutrition_entries:'+payload.id})))
       if(activeUser.current!==userId)return
@@ -475,10 +478,10 @@ export default function NutritionPage({session,onBack,initialView='log'}){
       const next={...dataRef.current,entries:[...rows,...dataRef.current.entries]}
       dataRef.current=next;writeOfflineState(userId,CACHE_KEY,next);setData(next)
       window.dispatchEvent(new Event('workset:nutrition-change'))
-      setNotice('Meal saved on this device. It will sync to your account.')
+      setNotice((allMeals?'Food':'Meal')+' saved on this device. It will sync to your account.')
       if(isOnline()){
         const result=await syncOfflineQueue(supabase,userId)
-        if(activeUser.current===userId&&result.pending===0)setNotice('Meal saved to your account.')
+        if(activeUser.current===userId&&result.pending===0)setNotice((allMeals?'Food':'Meal')+' saved to your account.')
       }
     }catch(error){if(activeUser.current===userId)setNotice('Could not complete the meal copy. Check the diary before retrying.')}
     finally{repeatLock.current=false;setBusy(false)}
@@ -616,6 +619,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
         Some earlier food entries have nutrition values that conflict with their listed portions or macros.
         Review them against a trusted source; WorkSet has not changed your recorded history.
       </p>}
+      {MEALS.some(meal=>!dayFood.some(row=>row.meal===meal)&&data.entries.some(row=>row.user_id===userId&&!row.deleted_at&&row.meal===meal&&row.entry_date===dayShift(date,-1)))&&<div className="nutrition-copy-day"><button type="button" className="wide-button" disabled={busy} onClick={()=>repeatYesterday(null)}>Repeat yesterday’s food</button><small>Fills empty meals only. Keeps existing food and water.</small></div>}
       {MEALS.map(meal=>{
         const items=dayFood.filter(row=>row.meal===meal);
         return <div className="nutrition-meal" key={meal}><div className="nutrition-card-heading"><h3>{meal}</h3>

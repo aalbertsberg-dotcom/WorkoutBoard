@@ -433,27 +433,57 @@ export function AdvancedProgressCenter({session,photoOnly=false}) {
 }
 function scheduleByDateSafe(map,key){return map[key]?.length||0}
 
-export function PlannedWorkoutTools({session}) {
-  const [rows,setRows]=useState([]),[message,setMessage]=useState(''),[undo,setUndo]=useState(null)
-  const load=async()=>{const {data}=await supabase.from('planned_workouts').select('*').eq('user_id',session.user.id).in('status',['planned','started']).order('scheduled_date');setRows(data||[])}
-  useEffect(()=>{if(session?.user)load()},[session?.user?.id])
-  const move=async(row,delta)=>{
-    const oldDate=row.scheduled_date,d=new Date(oldDate+'T12:00:00');d.setDate(d.getDate()+delta)
-    await supabase.from('planned_workouts').update({scheduled_date:d.toISOString().slice(0,10),updated_at:new Date().toISOString()}).eq('id',row.id)
-    setMessage('');setUndo({label:'Workout moved',run:async()=>{await supabase.from('planned_workouts').update({scheduled_date:oldDate,updated_at:new Date().toISOString()}).eq('id',row.id);setUndo(null);await load()}});await load()
+export function PlannedWorkoutTools({session,onChanged}) {
+  const userId=session?.user?.id
+  const [rows,setRows]=useState([]),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[moveRow,setMoveRow]=useState(null),[targetDate,setTargetDate]=useState('')
+  const lock=useRef(false)
+  const load=async()=>{
+    const {data,error}=await supabase.from('planned_workouts').select('*').eq('user_id',userId).eq('status','planned').order('scheduled_date')
+    if(error){setMessage('Could not load scheduled workouts. Try again online.');return}
+    setRows(data||[])
+  }
+  useEffect(()=>{if(userId)load()},[userId])
+  const move=async()=>{
+    if(lock.current||!moveRow||!targetDate||targetDate===moveRow.scheduled_date)return
+    lock.current=true;setBusy(true);setMessage('')
+    try{
+      const {data,error}=await supabase.from('planned_workouts').update({scheduled_date:targetDate,updated_at:new Date().toISOString()})
+        .eq('id',moveRow.id).eq('user_id',userId).eq('status','planned').eq('scheduled_date',moveRow.scheduled_date).select('id').maybeSingle()
+      if(error||!data){setMessage('Workout was not moved. It may have changed; refresh and try again.');return}
+      setMoveRow(null);setMessage('Workout moved to '+targetDate+'.');await load();await onChanged?.()
+    }catch{setMessage('Could not move workout. Check the connection.')}
+    finally{lock.current=false;setBusy(false)}
   }
   const duplicate=async row=>{
-    const d=new Date(row.scheduled_date+'T12:00:00');d.setDate(d.getDate()+1)
-    const copy={...row};delete copy.id;delete copy.created_at;delete copy.updated_at;copy.scheduled_date=d.toISOString().slice(0,10);copy.status='planned'
-    const {data}=await supabase.from('planned_workouts').insert(copy).select('id').single()
-    setMessage('');if(data?.id)setUndo({label:'Workout duplicated',run:async()=>{await supabase.from('planned_workouts').delete().eq('id',data.id);setUndo(null);await load()}});await load()
+    if(lock.current||row.status!=='planned')return
+    // A tracked program day or a partially recorded workout is not a template.
+    if(row.workout?.tracking_program_key||row.workout?.started_explicitly||row.workout?.exercises?.some(x=>x.done||x.setProgress?.some(s=>s.done||s.skipped))){
+      setMessage('Schedule another program day from its preview, or use a fresh workout template.');return
+    }
+    if(!await confirmWorkset('Create another copy of this unstarted workout for the following day?',{title:'Duplicate scheduled workout?',confirmLabel:'Duplicate',cancelLabel:'Cancel',danger:false}))return
+    if(lock.current)return
+    lock.current=true;setBusy(true)
+    try{
+      const d=new Date(row.scheduled_date+'T12:00:00');d.setDate(d.getDate()+1)
+      const date=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+      const copy={...row,user_id:userId,scheduled_date:date,status:'planned'};delete copy.id;delete copy.created_at;delete copy.updated_at
+      const {error}=await supabase.from('planned_workouts').insert(copy)
+      if(error){setMessage('Workout was not duplicated. Check the connection.');return}
+      setMessage('Workout duplicated for '+date+'.');await load();await onChanged?.()
+    }catch{setMessage('Could not duplicate workout.')}
+    finally{lock.current=false;setBusy(false)}
   }
   return <section className="simple-card">
-    <div className="section-heading"><div><span className="card-label">SCHEDULE TOOLS</span><h3>Move or duplicate workouts</h3></div></div>
-    <div className="schedule-tool-list">{rows.slice(0,20).map(r=><div key={r.id}><div><strong>{r.title}</strong><span>{r.scheduled_date}</span></div><div><button onClick={()=>move(r,-1)}>← Day</button><button onClick={()=>move(r,1)}>Day →</button><button onClick={()=>duplicate(r)}>Duplicate</button></div></div>)}</div>
+    <div className="section-heading"><div><span className="card-label">SCHEDULE TOOLS</span><h3>Move or duplicate workouts</h3></div><button type="button" className="mini-action" onClick={load} disabled={busy}>Refresh</button></div>
+    <p className="helper-text">Change an unstarted workout’s date without modifying its exercises or program. Active and completed workouts stay where they are.</p>
+    <div className="schedule-tool-list">{rows.slice(0,20).map(r=><div key={r.id}><div><strong>{r.title}</strong><span>{r.scheduled_date}</span></div><div><button type="button" disabled={busy} onClick={()=>{setMoveRow(r);setTargetDate(r.scheduled_date);setMessage('')}}>Move</button><button type="button" disabled={busy} onClick={()=>duplicate(r)}>Duplicate</button></div></div>)}</div>
     {!rows.length&&<div className="empty-state action-empty"><strong>No planned workouts.</strong><span>Add one from a program preview or the weekly calendar above.</span></div>}
-    {undo&&<div className="undo-toast"><span>{undo.label}</span><button onClick={undo.run}>Undo</button></div>}
-    {message&&<div className="status-message">{message}</div>}
+    {moveRow&&<DialogPortal label="Move scheduled workout" onDismiss={()=>{if(!busy)setMoveRow(null)}}>
+      <h3>Move {moveRow.title}</h3><label>New workout date<input className="workset-dialog-input" type="date" value={targetDate} onChange={e=>setTargetDate(e.target.value)} disabled={busy}/></label>
+      {message&&<p role="status">{message}</p>}
+      <div className="workset-dialog-actions"><button type="button" className="secondary-action" disabled={busy} onClick={()=>setMoveRow(null)}>Cancel</button><button type="button" className="primary-action" disabled={busy||!targetDate||targetDate===moveRow.scheduled_date} onClick={move}>{busy?'Moving…':'Move workout'}</button></div>
+    </DialogPortal>}
+    {message&&!moveRow&&<div className="status-message" role="status">{message}</div>}
   </section>
 }
 

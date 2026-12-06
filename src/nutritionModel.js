@@ -187,3 +187,8 @@ export function repeatMealEntries(entries,{userId,fromDate,toDate,meal,uuid,now=
  if(owned.some(row=>row.entry_date===toDate))return []
  return owned.filter(row=>row.entry_date===fromDate).map(row=>({id:uuid(),user_id:userId,entry_date:toDate,meal,name:row.name,brand:row.brand||'',serving_label:row.serving_label,quantity:row.quantity,...Object.fromEntries(nutrientFields.map(field=>[field,row[field]])),food_id:row.food_id||null,source:row.source||'manual',source_id:row.source_id||'',created_at:now,updated_at:now,deleted_at:null}))
 }
+
+// A whole-day copy fills only empty meal slots. Existing destination meals, hydration and other accounts are never changed.
+export function repeatDayFoodEntries(entries,options){
+ return MEALS.flatMap(meal=>repeatMealEntries(entries,{...options,meal}))
+}

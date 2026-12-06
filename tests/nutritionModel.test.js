@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   dateKey,makeFoodEntry,makeWaterEntry,summarizeDay,multipliedNutrients,
-  normalizeOpenFoodFacts,recipePerServing,nutritionHistory,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel
+  normalizeOpenFoodFacts,recipePerServing,nutritionHistory,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,repeatDayFoodEntries
 } from '../src/nutritionModel.js';
 
 const userId='11111111-1111-4111-8111-111111111111', id='22222222-2222-4222-8222-222222222222';
@@ -116,3 +116,12 @@ test('public catalog weight contradicting macros is preview only, without changi
  assert.equal(needsNutritionReview({...row,serving_label:'240 ml'}),false)
  assert.equal(servingAmountLabel(food),'Amount (100 g portions)')
 })
+
+test('repeat day fills only empty meal slots for the same account',()=>{
+ const prev='2026-12-04',next='2026-12-05';let n=0;
+ const row=(meal,entry_date,user=userId)=>({id:String(++n),user_id:user,entry_date,meal,name:meal,quantity:1,serving_label:'1 cup',calories:123.4,protein_g:5,carbs_g:15,fat_g:2});
+ const rows=[row('Breakfast',prev),row('Lunch',prev),row('Lunch',next),row('Dinner',prev,'another'),{...row('Snacks',prev),deleted_at:'now'}];
+ const result=repeatDayFoodEntries(rows,{userId,fromDate:prev,toDate:next,uuid:()=>String(++n)});
+ assert.equal(result.length,1);assert.equal(result[0].meal,'Breakfast');assert.equal(result[0].calories,123.4);
+ assert.equal(repeatDayFoodEntries([...rows,...result],{userId,fromDate:prev,toDate:next,uuid:()=>String(++n)}).length,0);
+});
