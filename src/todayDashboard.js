@@ -34,11 +34,40 @@ export function todayNutritionView({cached=null,remote=null,queued={},day}){
   const foods=merge(entries,queued.entries),drinks=merge(water,queued.water)
   const prefs={...NUTRITION_DEFAULTS,...base?.preferences,...queued.preferences}
   const known=Boolean(base)||Boolean(foods.some(x=>x.entry_date===day)||drinks.some(x=>x.entry_date===day))
-  return {known,source:remote?'live':cached?'cached':'local',totals:summarizeDay(foods,drinks,day),prefs}
+  const complete=Boolean(base&&!base.partial)
+  return {known,complete,source:remote?'live':cached&&!cached.partial?'cached':'local',totals:summarizeDay(foods,drinks,day),prefs}
 }
 export function todayNutritionText(view){
   if(!view.known)return null
   const {totals:t,prefs:p}=view
   const fmt=value=>round1(value).toLocaleString(undefined,{maximumFractionDigits:1})
-  return {food:p.mode==='macros'?'P '+fmt(t.protein_g)+' / '+fmt(p.protein_goal)+' g · C '+fmt(t.carbs_g)+' / '+fmt(p.carbs_goal)+' g · F '+fmt(t.fat_g)+' / '+fmt(p.fat_goal)+' g':fmt(t.calories)+' / '+fmt(p.calorie_goal)+' kcal',water:fmt(t.water_oz)+' / '+fmt(p.water_goal_oz)+' oz water'}
+  return {food:!view.complete?'Food totals unavailable':p.mode==='macros'?'P '+fmt(t.protein_g)+' / '+fmt(p.protein_goal)+' g · C '+fmt(t.carbs_g)+' / '+fmt(p.carbs_goal)+' g · F '+fmt(t.fat_g)+' / '+fmt(p.fat_goal)+' g':fmt(t.calories)+' / '+fmt(p.calorie_goal)+' kcal',water:fmt(t.water_oz)+' / '+fmt(p.water_goal_oz)+' oz water'}
+}
+
+// Merge confirmed/durably queued local edits by ID. Older cached rows cannot replace newer daily reads.
+export function mergeTodayNutritionCache(daily,full,day){
+ if(!daily||daily.day!==day)return full||null
+ if(!full)return daily
+ // A newer complete diary snapshot is authoritative, including missing rows.
+ if(!full.partial&&full.fetchedAt&&daily.fetchedAt&&full.fetchedAt>=daily.fetchedAt)return full
+ const merge=(a,b)=>{
+  const map=new Map((a||[]).map(row=>[row.id,row]))
+  for(const row of b||[]){
+   if(row.entry_date!==day||!row.id)continue
+   const old=map.get(row.id)
+   // Do not resurrect rows absent from a more recent successful server read.
+   if(!old&&daily.fetchedAt&&Date.parse(row.updated_at||'')<=daily.fetchedAt)continue
+   if(!old||String(row.updated_at||'')>=String(old.updated_at||''))map.set(row.id,row)
+  }
+  return [...map.values()]
+ }
+ return {day,fetchedAt:daily.fetchedAt,partial:false,preferences:String(full.preferences?.updated_at||'')>String(daily.preferences?.updated_at||'')?full.preferences:daily.preferences,entries:merge(daily.entries,full.entries),water:merge(daily.water,full.water)}
+}
+
+// A daily read includes full rows. Reuse it in the diary without discarding saved foods or other days.
+export function mergeTodayIntoDiary(full,daily,day){
+ if(!daily||daily.day!==day||daily.fullRows!==true)return full
+ const merged=mergeTodayNutritionCache(daily,full,day)
+ if(merged===full)return full
+ return {...full,preferences:merged.preferences||full.preferences,entries:[...(full.entries||[]).filter(row=>row.entry_date!==day),...merged.entries],water:[...(full.water||[]).filter(row=>row.entry_date!==day),...merged.water]}
 }

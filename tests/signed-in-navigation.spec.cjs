@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -27,10 +27,12 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   const scheduleDay=new Date();scheduleDay.setDate(scheduleDay.getDate()+7)
   const localDay=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
   let scheduleRow={id:'00000000-0000-4000-8000-000000000456',user_id:userId,scheduled_date:localDay(scheduleDay),title:'Calendar test workout',status:'planned',workout:{scheduled_explicitly:true,exercises:[]}}
+  let quickWater=[]
   let storedMaxes={squat:null,bench:197.33,deadlift:261.33,press:160}
   let storedAliases=[]
   let correctedSession=null
   let finishedTestSession=null
+  const workoutWrites=[]
   let chatRead=false
   const chatId='00000000-0000-4000-8000-000000000301'
   const peerId='00000000-0000-4000-8000-000000000302'
@@ -64,6 +66,11 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         body:JSON.stringify(storedAliases)})
       return
     }
+    if(withQuickWater&&url.includes('/rest/v1/hydration_entries')){
+      if(method==='POST'){const payload=req.postDataJSON();for(const row of (Array.isArray(payload)?payload:[payload])){expect(row.user_id).toBe(userId);quickWater=[row,...quickWater.filter(x=>x.id!==row.id)]}}
+      await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(quickWater)})
+      return
+    }
     if(withSchedule&&url.includes('/rest/v1/planned_workouts')){
       const params=new URL(url).searchParams
       const dateValues=params.getAll('scheduled_date')
@@ -81,6 +88,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     if(withStartedStrength&&method==='POST'&&url.includes('/rest/v1/training_sessions')){
       const payload=req.postDataJSON()
       finishedTestSession=Array.isArray(payload)?payload[0]:payload
+      workoutWrites.push(finishedTestSession)
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
       await route.fulfill({status:201,contentType:'application/json',headers,body:JSON.stringify(singular?{id:finishedTestSession.id}:[{id:finishedTestSession.id}])})
       return
@@ -156,7 +164,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
           {set:1,done:true,weight:40+i*5,actual_reps:10}
         ]}]}
       }))
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(rows)})
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(finishedTestSession?[finishedTestSession,...rows]:rows)})
       return
     }
     if(withStrengthSession && method==='POST' && url.includes('/rpc/update_my_training_session')){
@@ -259,6 +267,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     // Fail immediately if a worker ever takes control of this fixture.
     expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
   }
+  return {workoutWrites}
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -1415,4 +1424,75 @@ test('iPhone regression: browse next week and move an unstarted workout without 
  await page.getByRole('button',{name:'Next schedule week'}).click()
  await page.getByRole('button',{name:'Next schedule week'}).click()
  await expect(calendar.getByText('Calendar test workout',{exact:true})).toHaveCount(1)
+})
+
+
+test('iPhone regression: one tap water logging updates Today and opens the same diary without duplicates',async({page})=>{
+ await signedIn(page,{withQuickWater:true})
+ const summary=page.locator('.today-choice-nutrition')
+ await expect(summary).toContainText('0 / 64 oz water')
+ await page.getByRole('button',{name:'+ 8 oz water',exact:true}).click()
+ await expect(page.locator('.today-quick-water')).toContainText('8 oz logged.')
+ await expect(summary).toContainText('8 / 64 oz water')
+ await summary.click()
+ await expect(page.locator('.nutrition-water-card')).toContainText('8 / 64 oz')
+ await page.getByText('Water entries (1)',{exact:true}).click()
+ await expect(page.locator('.nutrition-water-entries')).toContainText('8 oz')
+ await page.reload()
+ await expect(page.locator('.nutrition-water-card')).toContainText('8 / 64 oz')
+})
+
+
+test('iPhone regression: quick water survives offline reload and reconnects exactly once',async({page})=>{
+ await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>sessionStorage.getItem('test-offline')!=='yes'}))
+ await signedIn(page,{withQuickWater:true})
+ const summary=page.locator('.today-choice-nutrition')
+ await expect(summary).toContainText('0 / 64 oz water')
+ await page.evaluate(()=>{sessionStorage.setItem('test-offline','yes');window.dispatchEvent(new Event('offline'))})
+ await page.getByRole('button',{name:'+ 8 oz water',exact:true}).click()
+ await expect(page.locator('.today-quick-water')).toContainText('8 oz saved on this device.')
+ await expect(summary).toContainText('8 / 64 oz water')
+ await page.reload()
+ await expect(summary).toContainText('8 / 64 oz water')
+ await summary.click()
+ await expect(page.locator('.nutrition-water-card')).toContainText('8 / 64 oz')
+ await page.evaluate(()=>{sessionStorage.removeItem('test-offline');window.dispatchEvent(new Event('online'))})
+ await expect(page.locator('.nutrition-water-card')).toContainText('8 / 64 oz')
+ await expect.poll(()=>page.evaluate(async()=>{const {getPendingOfflineCount}=await import('/src/offline.js');return getPendingOfflineCount('00000000-0000-4000-8000-000000000001')})).toBe(0)
+ await page.reload()
+ await expect(page.locator('.nutrition-water-card')).toContainText('8 / 64 oz')
+ await page.getByText('Water entries (1)',{exact:true}).click()
+ await expect(page.locator('.nutrition-water-entries')).toContainText('8 oz')
+})
+
+
+test('iPhone regression: completed offline strength workout survives abrupt close and syncs one record',async({page})=>{
+ await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>sessionStorage.getItem('test-offline')!=='yes'}))
+ const {workoutWrites}=await signedIn(page,{withStartedStrength:true})
+ const panel=page.locator('.current-set-panel').first()
+ await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+ const key='workset-offline-state-v1:'+userId+':app-core'
+ await expect.poll(()=>page.evaluate(k=>Boolean(JSON.parse(localStorage.getItem(k)||'null')?.value?.plannedToday),key)).toBe(true)
+ const stale=await page.evaluate(k=>localStorage.getItem(k),key)
+ await page.evaluate(()=>{sessionStorage.setItem('test-offline','yes');window.dispatchEvent(new Event('offline'))})
+ await panel.locator('.current-set-weight input').first().fill('100')
+ await panel.getByRole('button',{name:'Complete Set 3'}).click()
+ await expect(panel.getByRole('heading',{name:'Set 4 of 4'})).toBeVisible()
+ await page.getByRole('button',{name:'FINISH WORKOUT',exact:true}).click()
+ const review=page.getByRole('region',{name:'Workout summary'})
+ await expect(review).toContainText('1,180 lb')
+ await expect(review).toContainText('Saved on device')
+ expect(workoutWrites).toHaveLength(0)
+ await page.evaluate(({k,raw})=>localStorage.setItem(k,raw),{k:key,raw:stale})
+ await page.reload()
+ await expect(page.getByRole('heading',{name:'What are we doing today?'})).toBeVisible()
+ await expect(page.getByRole('button',{name:'FINISH WORKOUT',exact:true})).toHaveCount(0)
+ await page.evaluate(()=>{sessionStorage.removeItem('test-offline');window.dispatchEvent(new Event('online'))})
+ await expect.poll(()=>workoutWrites.length).toBe(1)
+ expect(workoutWrites[0].total_volume).toBe(1180)
+ expect(workoutWrites[0].id).toBe(workoutWrites[0].planned_workout_id)
+ await expect.poll(()=>page.evaluate(async()=>{const {getPendingOfflineCount}=await import('/src/offline.js');return getPendingOfflineCount('00000000-0000-4000-8000-000000000001')})).toBe(0)
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+ await page.waitForTimeout(300)
+ expect(workoutWrites).toHaveLength(1)
 })

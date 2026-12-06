@@ -8,7 +8,7 @@ import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import LiveSessionRecaps from './LiveSessionRecaps.jsx'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {syncPresentation} from './syncPresentation.js'
-import {TodayNutritionSummary,WeeklyWorkoutSummary} from './TodayDashboard.jsx'
+import {TodayNutritionSummary,WeeklyWorkoutSummary,TodayQuickWater} from './TodayDashboard.jsx'
 import {nextWorkoutSubtitle} from './todayDashboard.js'
 import {writeMessageDrafts} from './messagePresentation.js'
 import {recordDiagnostic} from './diagnostics.js'
@@ -22,7 +22,7 @@ import { archiveProgramById, makePlannedFromArchive } from './archivePrograms'
 import {importedProgramFromLibrary,makePlannedFromImported} from './importedPrograms.js'
 import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalChallengeCycle.js'
 import {classic531TrainingMaxOffset} from './classic531Cycles.js'
-import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError } from './offline'
+import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts } from './offline'
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
 import {completionCounts} from './completionReview.js'
@@ -1836,17 +1836,18 @@ function App() {
         setLift(cached.lift||'Squat')
         setHistory(cached.history||[])
         const cancelledIds=cancelledWorkoutIds(userId)
-        const cachedPlan=cached.plannedToday||null
+        const recovered=reconcileCachedWorkouts(userId,cached,today)
+        const cachedPlan=recovered.plannedToday
         const opts={preferredId:getActiveWorkoutId(userId),cancelledIds,
           cancelledBefore:getWorkoutCancellationBarrier(userId)}
         const resumable=selectWorkoutToRestore(cachedPlan?[cachedPlan]:[],opts)
         setPlannedToday(resumable)
         setResumeStandalonePlan(resumable?.workout?.standalone?null:
-          selectWorkoutToRestore(cached.resumeStandalonePlan?[cached.resumeStandalonePlan]:[],opts))
+          selectWorkoutToRestore(recovered.resumeStandalonePlan?[recovered.resumeStandalonePlan]:[],opts))
         setTrackedProgramsInfo(cached.trackedProgramsInfo||[])
         setTrackedTodayInfo(cached.trackedTodayInfo||null)
-        setTodayCompletedWorkouts(cached.todayCompletedWorkouts||[])
-        setCompletedTrainingSessions(cached.completedTrainingSessions||[])
+        setTodayCompletedWorkouts(recovered.todayCompletedWorkouts)
+        setCompletedTrainingSessions(recovered.completedTrainingSessions)
         setTogetherTracking(cached.togetherTracking||[])
         updateImportedPrograms(cached.importedProgramRows||[])
         latestOneRmsRef.current=cached.oneRepMaxes||defaultOneRms
@@ -1858,6 +1859,8 @@ function App() {
         return true
       }
       if(navigator.onLine===false){
+        await hydrateOfflineQueue().catch(()=>{})
+        if(cancelled)return
         restoreCached()
         setDataLoading(false)
         return
@@ -4031,6 +4034,7 @@ function App() {
                   </button>
                 </div>
 
+                <TodayQuickWater key={session.user.id} userId={session.user.id}/>
                 <WeeklyWorkoutSummary rows={completedTrainingSessions} todayRows={todayCompletedWorkouts} userId={session.user.id} onOpen={()=>openHistory()}/>
                 <div className="today-choice-utility">
                   <button type="button" onClick={openStrengthBaselineOptions}>Strength baseline</button>
@@ -4158,6 +4162,7 @@ function App() {
                     <TodayNutritionSummary key={session.user.id} userId={session.user.id}/>
                   </button>
                 </div>
+                <TodayQuickWater key={session.user.id} userId={session.user.id}/>
                 <WeeklyWorkoutSummary rows={completedTrainingSessions} todayRows={todayCompletedWorkouts} userId={session.user.id} onOpen={()=>openHistory()}/>
                 <div className="today-choice-utility">
                   <button type="button" onClick={()=>setShowRegularToday(true)}>Classic Workset workout</button>

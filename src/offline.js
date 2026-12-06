@@ -207,3 +207,16 @@ export function syncOfflineQueue(supabase,userId){
   run.finally(()=>{if(syncInFlight.get(userId)===run)syncInFlight.delete(userId)}).catch(()=>{})
   return run
 }
+
+// Durable completion takes precedence over a stale app-core snapshot after an abrupt close.
+export function reconcileCachedWorkouts(userId,cached,today){
+ const pending=pendingCompletedWorkouts(userId)
+ const plans=pendingUpsertsForTable(userId,'planned_workouts')
+ const completedIds=new Set(pending.map(row=>row.planned_workout_id).filter(Boolean))
+ const restore=row=>{
+  if(!row?.id||completedIds.has(row.id))return null
+  const latest=plans.findLast(item=>item.id===row.id)||row
+  return ['planned','started'].includes(latest.status)?latest:null
+ }
+ return {plannedToday:restore(cached.plannedToday),resumeStandalonePlan:restore(cached.resumeStandalonePlan),completedTrainingSessions:mergePendingHistory(cached.completedTrainingSessions,pending),todayCompletedWorkouts:mergePendingHistory((cached.todayCompletedWorkouts||[]).filter(row=>row.session_date===today||(!row.session_date&&String(row.completed_at||'').slice(0,10)===today)),pending.filter(row=>row.session_date===today))}
+}
