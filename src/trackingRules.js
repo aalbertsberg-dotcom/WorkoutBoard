@@ -233,3 +233,11 @@ export function workoutDistancePresentation(workout={}){
   }
   return {...gps,manual:false}
 }
+
+// Deliberate quick adjustment to the active manual set only. Never invent a starting load.
+export function quickSetWeight(current,delta){
+  if(current===null||current===undefined||String(current).trim()===''||!validWeightDraft(current)||![-5,5].includes(delta))return null
+  const base=Number(current),next=base+delta
+  if(!Number.isFinite(base)||base<0||base>2000||next<0||next>2000)return null
+  return String(Number(next.toFixed(2)))
+}

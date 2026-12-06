@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import BeatTimer from './BeatTimer.jsx'
-import {keepTimerPanelVisible,canSwitchTimerMode,timerIsActive} from './timerPolicies'
+import {keepTimerPanelVisible,canSwitchTimerMode,timerIsActive,resolveRestSeconds} from './timerPolicies'
 import {buildPersonalRecords} from './personalRecords'
 import { readOfflineState, writeOfflineState, upsertOfflineFirst } from './offline'
 
@@ -165,7 +165,7 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
   }
 
   useEffect(()=>{
-    const listener=e=>startRest(Number(e.detail?.seconds||restSeconds))
+    const listener=e=>{const seconds=resolveRestSeconds(e.detail?.seconds,restSeconds);if(seconds>0)startRest(seconds)}
     window.addEventListener('workoutboard:rest-timer',listener)
     return()=>window.removeEventListener('workoutboard:rest-timer',listener)
   },[restSeconds])
