@@ -9732,3 +9732,13 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .workset-install-steps { margin:0; padding-inline-start:24px; display:grid; gap:12px; font-size:15px; line-height:1.5; }
 .workset-install-steps li { padding-inline-start:3px; }
 .workset-install-steps svg { vertical-align:middle; margin-inline:2px; }
+
+/* Today: compact existing nutrition choice, no duplicate dashboard cards. */
+.today-choice-grid .today-choice-nutrition .today-nutrition-summary { display:grid; gap:4px; min-width:0; }
+.today-nutrition-summary small { font-size:12px; color:#b8c7da; overflow-wrap:anywhere; }
+.today-nutrition-summary .today-nutrition-source { font-size:10px; color:#99a9bc; }
+.today-choice-grid .today-choice-program small { font-size:12px; line-height:1.35; color:#afc1a7; }
+.today-week-summary { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:48px; border:1px solid #34465f; border-radius:12px; padding:10px 12px; background:#101a2a; color:#e5edf8; text-align:left; }
+.today-week-summary span { display:grid; gap:3px; min-width:0; }
+.today-week-summary small { font-size:12px; color:#aabbd0; }
+.today-week-summary b { font-size:14px; }

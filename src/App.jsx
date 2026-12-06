@@ -8,6 +8,8 @@ import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import LiveSessionRecaps from './LiveSessionRecaps.jsx'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {syncPresentation} from './syncPresentation.js'
+import {TodayNutritionSummary,WeeklyWorkoutSummary} from './TodayDashboard.jsx'
+import {nextWorkoutSubtitle} from './todayDashboard.js'
 import {writeMessageDrafts} from './messagePresentation.js'
 import {recordDiagnostic} from './diagnostics.js'
 import { supabase } from './supabase'
@@ -3999,9 +4001,7 @@ function App() {
                   <button type="button" className="today-choice-program" onClick={openProgramContinuation}>
                     <span className="quick-start-icon">▦</span>
                     <strong>{trackedProgramsInfo.length>1?'Continue a program':'Continue with program'}</strong>
-                    <small>{trackedProgramsInfo.length>1
-                      ? trackedProgramsInfo.length+' programs tracked'
-                      : (trackedProgramsInfo[0]?.nextTitle||trackedProgramsInfo[0]?.name||'Open your program')}</small>
+                    <small>{nextWorkoutSubtitle(trackedProgramsInfo)}</small>
                   </button>
                   <button type="button" className="today-choice-mobility" onClick={()=>openMobility('warmup')}>
                     <span className="quick-start-icon">◌</span><strong>Warm-up / Cool-down</strong><small>Agile 8 mobility · recovery</small>
@@ -4024,10 +4024,11 @@ function App() {
                   <button type="button" className="today-choice-nutrition" onClick={()=>openNutrition('log')}>
                     <span className="quick-start-icon" aria-hidden="true">◈</span>
                     <strong>Food &amp; Water</strong>
-                    <small>Log meals, calories, macros &amp; hydration</small>
+                    <TodayNutritionSummary key={session.user.id} userId={session.user.id}/>
                   </button>
                 </div>
 
+                <WeeklyWorkoutSummary rows={completedTrainingSessions} todayRows={todayCompletedWorkouts} userId={session.user.id} onOpen={()=>openHistory()}/>
                 <div className="today-choice-utility">
                   <button type="button" onClick={openStrengthBaselineOptions}>Strength baseline</button>
                   <button type="button" onClick={()=>navigateTo('program')}>Plan / programs</button>
@@ -4151,9 +4152,10 @@ function App() {
                   <button type="button" className="today-choice-nutrition" onClick={()=>openNutrition('log')}>
                     <span className="quick-start-icon" aria-hidden="true">◈</span>
                     <strong>Food &amp; Water</strong>
-                    <small>Log meals, calories, macros &amp; hydration</small>
+                    <TodayNutritionSummary key={session.user.id} userId={session.user.id}/>
                   </button>
                 </div>
+                <WeeklyWorkoutSummary rows={completedTrainingSessions} todayRows={todayCompletedWorkouts} userId={session.user.id} onOpen={()=>openHistory()}/>
                 <div className="today-choice-utility">
                   <button type="button" onClick={()=>setShowRegularToday(true)}>Classic Workset workout</button>
                 </div>

@@ -669,6 +669,8 @@ test('Today keeps workouts first and offers Food & Water as the final activity c
   const nutrition=choices.last()
   await expect(nutrition).toHaveClass(/today-choice-nutrition/)
   await expect(nutrition).toContainText('Food & Water')
+  await expect(page.locator('.today-week-summary')).toContainText('recorded workouts')
+  await expect(nutrition).toContainText('oz water')
   await expect(page.getByRole('button',{name:/Walk Time, distance or both/})).toBeVisible()
   await nutrition.click()
   await expect(page.locator('.app-header h1')).toHaveText('Nutrition')
