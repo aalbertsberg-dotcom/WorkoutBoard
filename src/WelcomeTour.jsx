@@ -3,7 +3,7 @@ import {DialogPortal} from './worksetDialogs'
 import {supabase} from './supabase'
 import {WELCOME_TOUR_VERSION,tourPending,tourStorageKey,tourPages,helpTips} from './welcomeTourRules.js'
 
-export function WelcomeTour({onClose}){
+export function WelcomeTour({onClose,onExplorePrograms}){
  const [step,setStep]=useState(0)
  const page=tourPages[step]
  const previous=()=>step>0?setStep(n=>n-1):onClose()
@@ -18,13 +18,14 @@ export function WelcomeTour({onClose}){
    </div>
    <div className="welcome-tour-nav" aria-hidden="true">{tourPages.map((p,i)=><span className={i===step?'active':''} key={p.name}><b>{p.icon}</b>{p.name}</span>)}</div>
    <div className="welcome-tour-actions"><button type="button" className="secondary-action" disabled={step===0} onClick={previous}>Back</button><button type="button" className="primary-action" onClick={()=>step===tourPages.length-1?onClose():setStep(n=>n+1)}>{step===tourPages.length-1?'Get started':'Next'}</button></div>
+   {step===tourPages.length-1&&onExplorePrograms&&<button type="button" className="secondary-action welcome-explore" onClick={()=>{onClose();onExplorePrograms()}}>Explore training programs</button>}
   </div>
  </DialogPortal>
 }
 
 // Keyed by signed-in user in App. Local dismissal is immediate even offline;
 // an account metadata update synchronizes completion across devices.
-export function WelcomeTourController({session,ready,replay,onReplayClosed}){
+export function WelcomeTourController({session,ready,replay,onReplayClosed,onExplorePrograms}){
  const user=session.user
  const id=user.id
  const eligible=tourPending(user)
@@ -54,7 +55,7 @@ export function WelcomeTourController({session,ready,replay,onReplayClosed}){
   }
   onReplayClosed()
  }
- return (replay||(ready&&eligible&&!dismissed))?<WelcomeTour onClose={close}/>:null
+ return (replay||(ready&&eligible&&!dismissed))?<WelcomeTour onClose={close} onExplorePrograms={!replay?onExplorePrograms:null}/>:null
 }
 export function HelpTips({onReplay}){
  return <section className="simple-card help-tips-card">

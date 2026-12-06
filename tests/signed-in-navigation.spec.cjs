@@ -1496,3 +1496,18 @@ test('iPhone regression: completed offline strength workout survives abrupt clos
  await page.waitForTimeout(300)
  expect(workoutWrites).toHaveLength(1)
 })
+
+
+test('iPhone regression: first-time tour offers an optional direct path to Plan',async({page})=>{
+ await signedIn(page,{newSignup:true})
+ const dialog=page.getByRole('alertdialog',{name:'WorkSet welcome tour'})
+ await expect(dialog).toBeVisible()
+ for(let i=0;i<4;i++)await dialog.getByRole('button',{name:'Next'}).click()
+ await expect(dialog.getByRole('button',{name:'Get started'})).toBeVisible()
+ await dialog.getByRole('button',{name:'Explore training programs'}).click()
+ await expect(dialog).toHaveCount(0)
+ await expect(page.locator('.app-header h1')).toHaveText('Plan')
+ await expect.poll(()=>page.evaluate(id=>localStorage.getItem('workset:welcome-tour:v1:'+id),userId)).toBe('done')
+ await page.reload()
+ await expect(dialog).toHaveCount(0)
+})

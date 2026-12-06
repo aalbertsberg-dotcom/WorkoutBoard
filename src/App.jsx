@@ -1006,138 +1006,87 @@ function NumericInput({value,onChange,placeholder,step=1}) {
 }
 
 function AuthScreen() {
-  const [mode,setMode] = useState('signin')
-  const [email,setEmail] = useState('')
-  const [password,setPassword] = useState('')
-  const [message,setMessage] = useState('')
-  const [busy,setBusy] = useState(false)
-
-  const submit = async e => {
+  const [mode,setMode]=useState('signin')
+  const [email,setEmail]=useState('')
+  const [password,setPassword]=useState('')
+  const [showPassword,setShowPassword]=useState(false)
+  const [confirmationEmail,setConfirmationEmail]=useState('')
+  const [message,setMessage]=useState('')
+  const [busy,setBusy]=useState(false)
+  const lock=useRef(false)
+  const changeMode=next=>{
+    if(lock.current)return
+    setMode(next);setMessage('');setConfirmationEmail('');setPassword('');setShowPassword(false)
+  }
+  const request=async(task)=>{
+    if(lock.current)return
+    lock.current=true;setBusy(true);setMessage('')
+    try{await task()}catch(error){setMessage(error?.message||'Could not connect. Please try again.')}
+    finally{lock.current=false;setBusy(false)}
+  }
+  const submit=e=>{
     e.preventDefault()
-    setBusy(true)
-    setMessage('')
-
-    const cleanEmail = email.trim()
-
-    if (mode === 'signup') {
-      const passwordScreen=await screenCompromisedPassword(password)
-      if(passwordScreen.status==='compromised'){
-        setMessage('This password has appeared in a known data breach. Choose a different password.')
-        setBusy(false)
-        return
+    const cleanEmail=email.trim()
+    return request(async()=>{
+      if(mode==='signup'){
+        const passwordScreen=await screenCompromisedPassword(password)
+        if(passwordScreen.status==='compromised'){setMessage('This password has appeared in a known data breach. Choose a different password.');return}
+        const {data,error}=await supabase.auth.signUp({email:cleanEmail,password,options:{emailRedirectTo:appUrl(),data:{active_program:'andy-hybrid-12',...signupTourMetadata()}}})
+        if(error){setMessage(error.message);return}
+        setPassword('');setShowPassword(false)
+        if(!data.session)setConfirmationEmail(cleanEmail)
+      }else{
+        const {error}=await supabase.auth.signInWithPassword({email:cleanEmail,password})
+        if(error)setMessage(error.message)
       }
-      const {data,error} = await supabase.auth.signUp({
-        email:cleanEmail,
-        password,
-        options:{
-          emailRedirectTo:appUrl(),
-          data:{active_program:'andy-hybrid-12',...signupTourMetadata()}
-        }
-      })
-
-      if (error) {
-        setMessage(error.message)
-      } else if (data.session) {
-        setMessage('')
-      } else {
-        setMessage('Account created. Check your email and click the confirmation link, then sign in.')
-      }
-    } else {
-      const {error} = await supabase.auth.signInWithPassword({
-        email:cleanEmail,
-        password
-      })
-      if (error) setMessage(error.message)
-    }
-
-    setBusy(false)
-  }
-
-  const forgotPassword = async () => {
-    if (!email.trim()) {
-      setMessage('Enter the account email first.')
-      return
-    }
-    setBusy(true)
-    setMessage('')
-    const {error} = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: appUrl()
     })
-    setMessage(error ? error.message : 'Password reset requested. Check the inbox/spam folder for that account.')
-    setBusy(false)
   }
-
-  const resendConfirmation = async () => {
-    if (!email.trim()) { setMessage('Enter the account email first.'); return }
-    setBusy(true)
-    const {error}=await supabase.auth.resend({
-      type:'signup',
-      email:email.trim(),
-      options:{emailRedirectTo:appUrl()}
+  const forgotPassword=()=>{
+    if(!email.trim()){setMessage('Enter the account email first.');return}
+    return request(async()=>{
+      const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:appUrl()})
+      setMessage(error?error.message:'Password reset requested. Check the inbox or spam folder for that account.')
     })
-    setMessage(error?error.message:'Confirmation email requested. Check inbox/spam.')
-    setBusy(false)
   }
-
-  return (
-    <main className="auth-shell">
-      <section className="auth-card">
-        <div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt="" /><span>Work<b>set</b></span></div>
-        <h1>{mode === 'signin' ? 'Sign in' : 'Create account'}</h1>
-        <p className="auth-sub">{mode === 'signin' ? 'Use your Workset email and password.' : 'Just enter an email and password.'}</p>
-
-        <div className="auth-tabs">
-          <button className={mode === 'signin' ? 'active' : ''} onClick={() => {setMode('signin');setMessage('')}}>Sign in</button>
-          <button className={mode === 'signup' ? 'active' : ''} onClick={() => {setMode('signup');setMessage('')}}>Create account</button>
-        </div>
-
-        <form onSubmit={submit}>
-          <label>Email
-            <input
-              type="email"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              autoComplete="email"
-              required
-            />
-          </label>
-
-          <label>Password
-            <input
-              type="password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-              minLength="10"
-              required
-            />
-          </label>
-
-          <button className="primary" disabled={busy}>
-            {busy ? 'Working…' : mode === 'signin' ? 'Sign in' : 'Create account'}
-          </button>
-        </form>
-
-        {mode === 'signin' && (
-          <button className="forgot-button visible-forgot" type="button" onClick={forgotPassword} disabled={busy}>
-            Forgot password?
-          </button>
-        )}
-        {mode === 'signup' && message && (
-          <button className="forgot-button visible-forgot" type="button" onClick={resendConfirmation} disabled={busy}>
-            Resend confirmation email
-          </button>
-        )}
-
-        {message && <div className="auth-message">{message}</div>}
-        {!Capacitor.isNativePlatform() && <p className="auth-android-download">
-          <a href={import.meta.env.BASE_URL+'android/'}>Download WorkSet for Android (.apk)</a>
-          <small>No WorkSet account required to download.</small>
-        </p>}
-        <p className="auth-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p>
-      </section>
-    </main>
-  )
+  const resendConfirmation=()=>{
+    const recipient=confirmationEmail||email.trim()
+    if(!recipient){setMessage('Enter the account email first.');return}
+    return request(async()=>{
+      const {error}=await supabase.auth.resend({type:'signup',email:recipient,options:{emailRedirectTo:appUrl()}})
+      setMessage(error?error.message:'Confirmation email requested. Check your inbox or spam folder.')
+    })
+  }
+  return <main className="auth-shell"><section className="auth-card">
+    <div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/><span>Work<b>set</b></span></div>
+    {confirmationEmail?<section className="auth-confirmation" aria-labelledby="auth-confirmation-title">
+      <span className="card-label">ONE LAST STEP</span>
+      <h1 id="auth-confirmation-title">Check your email</h1>
+      <p>Open the confirmation link sent to <strong>{confirmationEmail}</strong>. Then sign in to WorkSet and get started.</p>
+      <p className="helper-text">Can't find it? Check your spam folder, or request another email.</p>
+      <button type="button" className="primary" disabled={busy} onClick={()=>changeMode('signin')}>Back to sign in</button>
+      <button type="button" className="forgot-button visible-forgot" disabled={busy} onClick={resendConfirmation}>Resend confirmation email</button>
+      <button type="button" className="forgot-button visible-forgot" disabled={busy} onClick={()=>changeMode('signup')}>Use a different email</button>
+    </section>:<>
+      <h1>{mode==='signin'?'Sign in':'Create account'}</h1>
+      <p className="auth-sub">{mode==='signin'?'Welcome back. Your workouts and progress are here.':'Track workouts, food and progress. Train on your own or with friends.'}</p>
+      <div className="auth-tabs">
+        <button type="button" aria-pressed={mode==='signin'} disabled={busy} className={mode==='signin'?'active':''} onClick={()=>changeMode('signin')}>Sign in</button>
+        <button type="button" aria-pressed={mode==='signup'} disabled={busy} className={mode==='signup'?'active':''} onClick={()=>changeMode('signup')}>Create account</button>
+      </div>
+      <form onSubmit={submit} aria-label={mode==='signin'?'Sign in form':'Create account form'}>
+        <label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" autoCapitalize="none" spellCheck={false} disabled={busy} required/></label>
+        <label htmlFor="workset-auth-password">Password</label>
+        <div className="auth-password-row"><input id="workset-auth-password" type={showPassword?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} autoComplete={mode==='signin'?'current-password':'new-password'} minLength={mode==='signup'?10:undefined} aria-describedby={mode==='signup'?'auth-password-hint':undefined} disabled={busy} required/><button type="button" aria-label={showPassword?'Hide password':'Show password'} aria-pressed={showPassword} disabled={busy} onClick={()=>setShowPassword(v=>!v)}>{showPassword?'Hide':'Show'}</button></div>
+        {mode==='signup'&&<small id="auth-password-hint">Use at least 10 characters. You'll confirm your email before getting started.</small>}
+        <button type="submit" className="primary" disabled={busy}>{busy?'Working…':mode==='signin'?'Sign in':'Create account'}</button>
+      </form>
+      {mode==='signin'&&<button className="forgot-button visible-forgot" type="button" onClick={forgotPassword} disabled={busy}>Forgot password?</button>}
+      {mode==='signup'&&message&&<button className="forgot-button visible-forgot" type="button" onClick={resendConfirmation} disabled={busy}>Resend confirmation email</button>}
+    </>}
+    {message&&<div className="auth-message" role="status">{message}</div>}
+    {!Capacitor.isNativePlatform()&&<p className="auth-android-download"><a href={import.meta.env.BASE_URL+'android/'}>Download WorkSet for Android (.apk)</a><small>No WorkSet account required to download.</small></p>}
+    <p className="auth-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p>
+  </section></main>
 }
 
 function RecoveryScreen({onDone}) {
@@ -4819,7 +4768,7 @@ function App() {
         <button type="button" className={meNavActive?'active':''} aria-current={meNavActive?'page':undefined} onClick={openMe}><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg><span>Me</span></button>
       </nav>
 
-      <WelcomeTourController key={session.user.id} session={session} ready={!dataLoading&&!plannedToday&&!activeSession} replay={tourReplayFor===session.user.id} onReplayClosed={()=>setTourReplayFor(null)}/>
+      <WelcomeTourController key={session.user.id} session={session} ready={!dataLoading&&!plannedToday&&!activeSession} replay={tourReplayFor===session.user.id} onReplayClosed={()=>setTourReplayFor(null)} onExplorePrograms={()=>navigateTo('program')}/>
 
       {(!offlineStatus.online||offlineStatus.pending>0||offlineStatus.syncing||offlineStatus.error)&&<div className={'offline-status-toast '+(!offlineStatus.online?'offline':offlineStatus.syncing?'syncing':'pending')} role="status">
         <strong>{syncPresentation(offlineStatus).title}</strong>
