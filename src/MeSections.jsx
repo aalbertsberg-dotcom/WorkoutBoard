@@ -46,7 +46,7 @@ export function MeDisplayNameEditor({name,email,onSave}){
   }
   return <section className="me-identity-card" aria-label="Your profile">
     <div className="me-identity-main">
-      <div className="me-identity-avatar" aria-hidden="true">●</div>
+      <div className="me-identity-avatar" aria-hidden="true">{String(name||'You').trim().split(/\s+/).filter(Boolean).slice(0,2).map(part=>Array.from(part)[0]).join('').toUpperCase()||'U'}</div>
       <div className="me-identity-text">
         <span className="card-label">YOUR PROFILE</span>
         <h2>{name||'You'}</h2>

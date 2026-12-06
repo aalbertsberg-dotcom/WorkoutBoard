@@ -44,3 +44,56 @@ test('Shared destructive buttons have rounded borders, safe tap targets and resp
   await button.click()
   await expect(page.getByRole('status')).toContainText('Template removal action reached')
 })
+
+
+test('iPhone regression: signup explains confirmation, supports resend and returns to sign in',async({page})=>{
+ const requests=[]
+ await page.route('https://api.pwnedpasswords.com/range/**',route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},body:''}))
+ await page.route(/^https:\/\/example\.supabase\.co\/|^http:\/\/127\.0\.0\.1:4174\/(?:auth|rest)\/v1\//,async route=>{
+  const req=route.request(),url=req.url(),headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info,x-supabase-api-version'}
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(url.includes('/auth/v1/signup')){requests.push({kind:'signup',data:req.postDataJSON()});return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({id:'00000000-0000-4000-8000-000000000111',email:'new@example.test',aud:'authenticated',user_metadata:{workset_welcome_tour:1}})})}
+  if(url.includes('/auth/v1/resend')){requests.push({kind:'resend',data:req.postDataJSON()});return route.fulfill({status:200,headers,contentType:'application/json',body:'{}'})}
+  return route.fulfill({status:200,headers,contentType:'application/json',body:'{}'})
+ })
+ await page.goto('/')
+ await page.locator('.auth-tabs').getByRole('button',{name:'Create account'}).click()
+ const form=page.getByRole('form',{name:'Create account form'})
+ await form.getByLabel('Email').fill('new@example.test')
+ await form.getByLabel('Password',{exact:true}).fill('A-unique-testing-password-123')
+ await form.getByRole('button',{name:'Show password'}).click()
+ await expect(form.getByLabel('Password',{exact:true})).toHaveAttribute('type','text')
+ await form.getByRole('button',{name:'Hide password'}).click()
+ await form.getByRole('button',{name:'Create account',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Check your email'})).toBeVisible()
+ await expect(page.locator('.auth-confirmation')).toContainText('new@example.test')
+ expect(requests.filter(x=>x.kind==='signup')).toHaveLength(1)
+ expect(requests[0].data.data.workset_welcome_tour).toBe(1)
+ await page.getByRole('button',{name:'Resend confirmation email'}).click()
+ await expect(page.getByRole('status')).toContainText('Confirmation email requested')
+ expect(requests.filter(x=>x.kind==='resend')).toHaveLength(1)
+ await page.getByRole('button',{name:'Back to sign in'}).click()
+ await expect(page.getByRole('form',{name:'Sign in form'}).getByLabel('Email')).toHaveValue('new@example.test')
+ await expect(page.getByRole('form',{name:'Sign in form'}).getByLabel('Password',{exact:true})).toHaveValue('')
+})
+
+
+test('iPhone regression: existing sign-in does not call external password screening',async({page})=>{
+ let screening=0,signins=0
+ await page.route('https://api.pwnedpasswords.com/range/**',route=>{screening++;return route.abort()})
+ await page.route(/^https:\/\/example\.supabase\.co\/|^http:\/\/127\.0\.0\.1:4174\/(?:auth|rest)\/v1\//,async route=>{
+  const req=route.request(),headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info,x-supabase-api-version'}
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(req.url().includes('/auth/v1/token')){signins++;return route.fulfill({status:400,headers,contentType:'application/json',body:JSON.stringify({message:'Invalid login credentials',error_code:'invalid_credentials'})})}
+  return route.fulfill({status:200,headers,contentType:'application/json',body:'{}'})
+ })
+ await page.goto('/')
+ const form=page.getByRole('form',{name:'Sign in form'})
+ await form.getByLabel('Email').fill('existing@example.test')
+ await form.getByLabel('Password',{exact:true}).fill('existing123')
+ await form.getByRole('button',{name:'Sign in',exact:true}).click()
+ await expect(page.locator('.auth-message')).toContainText('Invalid login credentials')
+ expect(signins).toBe(1)
+ expect(screening).toBe(0)
+ await expect(form.getByRole('button',{name:'Sign in',exact:true})).toBeEnabled()
+})
