@@ -380,3 +380,26 @@ test('iPhone regression: Help links to installation and sharing without automati
  await page.getByRole('button',{name:'Back to Me'}).click()
  await expect(page.locator('.me-main-menu button')).toHaveCount(6)
 })
+
+
+test('iPhone regression: Settings menu cards share width, row height and label alignment',async({page})=>{
+ await openMe(page)
+ await openSettings(page)
+ const rows=page.locator('.me-view-settings .me-section-group > .me-collapsible, .me-view-settings .me-section-group > .me-settings-link')
+ await expect(rows).toHaveCount(7)
+ const geometry=await rows.evaluateAll(items=>items.map(el=>{
+  const box=el.getBoundingClientRect()
+  const label=el.querySelector('.me-section-label').getBoundingClientRect()
+  return {x:box.x,width:box.width,height:box.height,y:box.y,labelX:label.x,labelRight:label.right,right:box.right}
+ }))
+ for(const row of geometry){
+  expect(Math.abs(row.x-geometry[0].x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(row.width-geometry[0].width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(row.labelX-geometry[0].labelX)).toBeLessThanOrEqual(1)
+  expect(row.labelRight).toBeLessThan(row.right)
+  expect(row.height).toBeGreaterThanOrEqual(65)
+ }
+ const update=geometry[4],whatsNew=geometry[5]
+ expect(Math.abs(update.height-whatsNew.height)).toBeLessThanOrEqual(2)
+ expect(Math.abs(whatsNew.y-update.y-update.height-8)).toBeLessThanOrEqual(2)
+})

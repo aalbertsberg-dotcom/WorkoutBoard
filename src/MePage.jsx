@@ -363,8 +363,10 @@ export default function MePage({
       <MeSection id="app-updates" title="App updates" description={'WorkSet v'+__WORKSET_APP_VERSION__+' · Check or install updates'} icon="↻" openOnRequest={trackTarget==='app-updates'?trackRequest:0}>
         <AppUpdateControls onRefresh={onRefreshWorkset} refreshBlocked={refreshBlocked}/>
       </MeSection>
-      <button type="button" className="whats-new-link" onClick={()=>openMeView('updates')}>
-        <span><strong>What's New</strong><small>New features and improvements</small></span><b aria-hidden="true">›</b>
+      <button type="button" className="whats-new-link me-settings-link" onClick={()=>openMeView('updates')}>
+        <span className="me-section-icon" aria-hidden="true">✦</span>
+        <span className="me-section-label"><strong>What's New</strong><small>New features and improvements</small></span>
+        <span className="me-section-chevron" aria-hidden="true">›</span>
       </button>
       <MeSection id="community" title="Community & Support"
         description="Invitations and feedback" icon="♧" openOnRequest={trackTarget==='community'?trackRequest:0}>
