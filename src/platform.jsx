@@ -893,7 +893,7 @@ export function PlanPage({
   const [showSubmit,setShowSubmit] = useState(false)
   const [submitMode,setSubmitMode] = useState('build')
   const [form,setForm] = useState({
-    scheduled_date:isoDate(new Date()), title:'Squat 3×10', lift:'Squat', scheme:'3x10', notes:'',
+    scheduled_date:localDateKey(), title:'Squat 3×10', lift:'Squat', scheme:'3x10', notes:'',
   })
   const [submission,setSubmission] = useState({name:'',description:'',source_url:'',visibility:'private'})
   const [message,setMessage] = useState('')
@@ -913,7 +913,7 @@ export function PlanPage({
   const [previewDay,setPreviewDay] = useState(0)
   const [expandedPreviewDay,setExpandedPreviewDay]=useState(null)
   useEffect(()=>setExpandedPreviewDay(null),[previewKey,previewWeek,previewDay])
-  const [scheduleDate,setScheduleDate] = useState(isoDate(new Date()))
+  const [scheduleDate,setScheduleDate] = useState(localDateKey())
   const [favorites,setFavorites] = useState(() => {
     const fromProfile=profile?.favorite_programs
     if (Array.isArray(fromProfile)) return fromProfile
@@ -1554,6 +1554,7 @@ export function PlanPage({
         status:'planned',
       }
     }
+    payload.workout={...payload.workout,scheduled_explicitly:true,started_explicitly:false}
     const {error}=await supabase.from('planned_workouts').insert({...payload,user_id:session.user.id})
     if(error){setMessage(error.message);return}
     setMessage(`${preview.name} · ${payload.title} added to ${scheduleDate}.`)

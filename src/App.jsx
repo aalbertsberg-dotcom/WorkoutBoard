@@ -1948,6 +1948,7 @@ function App() {
           (row.status==='planned'||row.status==='started') &&
           activeTrackKeys.has(row.workout?.tracking_program_key) &&
           !row.workout?.started_explicitly &&
+          !row.workout?.scheduled_explicitly &&
           !plannedWorkoutHasProgress(row)
         )
         if(staleAutoRows.length){
@@ -2389,6 +2390,7 @@ function App() {
       ? (activePlans||[]).filter(row=>
           row.workout?.tracking_program_key &&
           !row.workout?.started_explicitly &&
+          !row.workout?.scheduled_explicitly &&
           !plannedWorkoutHasProgress(row)
         )
       : []
@@ -2396,6 +2398,7 @@ function App() {
     const staleTrackedPlan=(completedRows||[]).length>0 &&
       Boolean(activePlan?.workout?.tracking_program_key) &&
       !activePlan?.workout?.started_explicitly &&
+      !activePlan?.workout?.scheduled_explicitly &&
       !plannedWorkoutHasProgress(activePlan)
     if(staleTrackedPlan){
       await supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',activePlan.id)
