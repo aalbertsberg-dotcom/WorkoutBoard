@@ -1617,3 +1617,32 @@ test('iPhone regression: Today program day previews show readable full prescript
  await days.first().click()
  await expect(card.locator('.tracked-next-content>strong')).toHaveText(firstTitle)
 })
+
+
+test('iPhone regression: Ranger program long source filename and workout details fit the preview',async({page})=>{
+ await signedIn(page)
+ await page.getByRole('button',{name:'Plan',exact:true}).click()
+ const search=page.locator('.program-search')
+ await search.fill('Ranger Assessment')
+ const card=page.locator('.simplified-program-card').filter({has:page.getByRole('heading',{name:'12 Week Ranger Assessment & Selection',exact:true})})
+ await card.getByRole('button',{name:'Preview',exact:true}).click()
+ const modal=page.getByRole('dialog',{name:'12 Week Ranger Assessment & Selection'})
+ await expect(modal).toBeVisible()
+ await expect(modal.locator('.source-pill')).toContainText('12 Week Ranger Assessment and Selection Program Training Plan2.pdf')
+ await modal.locator('.preview-day-toggle').click()
+ await expect(modal.locator('.sample-exercise').first()).toBeVisible()
+ const geometry=await modal.evaluate(el=>{
+  const box=el.getBoundingClientRect()
+  const nodes=[el,...el.querySelectorAll('.program-preview-card,.source-pill,.preview-facts,.preview-facts>div,.preview-controls,.preview-controls select,.program-weight-preview-note,.sample-workout,.sample-exercise,.schedule-row,.schedule-row input,.program-preview-actions')]
+  return nodes.map(n=>{const r=n.getBoundingClientRect();return {name:n.className||n.tagName,left:r.left-box.left,right:r.right-box.right,overflow:n.scrollWidth-n.clientWidth}})
+ })
+ for(const node of geometry){
+  expect(node.left,node.name).toBeGreaterThanOrEqual(-1)
+  expect(node.right,node.name).toBeLessThanOrEqual(1)
+  expect(node.overflow,node.name).toBeLessThanOrEqual(2)
+ }
+ await modal.getByRole('button',{name:'Back to program list'}).click()
+ await expect(modal).toHaveCount(0)
+ await expect(search).toHaveValue('Ranger Assessment')
+ await expect(card.getByRole('button',{name:'Preview',exact:true})).toBeFocused()
+})
