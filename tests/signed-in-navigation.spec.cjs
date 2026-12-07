@@ -1663,3 +1663,35 @@ test('iPhone regression: optional difficulty rating leaves recorded workout tota
  await review.getByRole('button',{name:'Done · back to Today'}).click()
  await expect(page.locator('.today-choice-grid')).toBeVisible()
 })
+
+
+test('iPhone regression: difficulty feedback is optional and editable in history without changing workout totals',async({page})=>{
+ await signedIn(page,{withStrengthSession:true})
+ await page.getByRole('button',{name:/View latest workout summary/}).click()
+ const summary=page.locator('.history-workout-summary')
+ await expect(summary).toContainText('990 lb')
+ const disclosure=summary.locator('.guidance-history')
+ await disclosure.locator('summary').click()
+ const rating=disclosure.getByRole('region',{name:'Workout difficulty feedback'})
+ await rating.getByRole('button',{name:'Hard',exact:true}).click()
+ await expect(rating).toContainText('Feedback saved on this device.')
+ await rating.getByRole('button',{name:'About right',exact:true}).click()
+ await expect(rating.getByRole('button',{name:'About right',exact:true})).toHaveAttribute('aria-pressed','true')
+ await page.reload()
+ await expect(summary).toContainText('990 lb')
+ await expect(disclosure.locator('summary')).toHaveText('Workout felt: About right')
+ await expect(page.locator('.review-workout-editor')).toHaveCount(0)
+})
+
+test('iPhone regression: compact viewport retains usable primary screens',async({page})=>{
+ await page.setViewportSize({width:320,height:700})
+ await signedIn(page)
+ const nav=page.getByRole('navigation',{name:'Workset mobile navigation'})
+ for(const [name,title] of [['Today','Today'],['Together','Together'],['Plan','Plan'],['Board','Whiteboard'],['Me','Me']]){
+  await nav.getByRole('button',{name,exact:true}).click()
+  await expect(page.locator('.app-header h1')).toHaveText(title)
+  const geometry=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,body:document.documentElement.scrollWidth,nav:document.querySelector('.app-level-mobile-nav').getBoundingClientRect().right}))
+  expect(geometry.body,name).toBeLessThanOrEqual(geometry.viewport+2)
+  expect(geometry.nav,name).toBeLessThanOrEqual(geometry.viewport+2)
+ }
+})

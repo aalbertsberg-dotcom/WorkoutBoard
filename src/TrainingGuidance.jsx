@@ -56,7 +56,7 @@ export function GuidanceSettings({userId}){
  const [error,setError]=useState('')
  const labels={feedback:'Workout difficulty feedback',progression:'Training progression suggestions',programs:'Program recommendations',exercises:'Exercise demonstrations'}
  const descriptions={feedback:'Optional after-workout rating. Skipping never affects your workout.',progression:'Review repeated logged performance. Never changes prescribed weights.',programs:'Explore programs based on your goals and completed programs.',exercises:'Show a technique guide link on supported exercises.'}
- return <section className="me-inner-card" aria-label="Training guidance"><h4>Optional training guidance</h4><p>Settings and difficulty ratings are saved for this account on this device. No changes to programs or training maxes.</p>
+ return <section className="me-inner-card guidance-settings" aria-label="Training guidance"><h4>Optional training guidance</h4><p>Settings and difficulty ratings are saved for this account on this device. No changes to programs or training maxes.</p>
  {Object.keys(GUIDANCE_DEFAULTS).map(key=><label className="settings-row" key={key}><div><strong>{labels[key]}</strong><span>{descriptions[key]}</span></div><input type="checkbox" checked={prefs[key]} onChange={e=>{if(!writeLocal(guidanceKey(userId),{...prefs,[key]:e.target.checked})){setError('Could not save preferences.');return}setError('');announce()}}/></label>)}
  {error&&<p role="alert">{error}</p>}</section>
 }
@@ -93,15 +93,22 @@ export function GuidanceProgress({userId,rows,onOpenWorkout}){
 export function ProgramSuggestions({userId,catalog,tracking,onPreview}){
  const prefs=usePreferences(userId)
  const [goals,setGoals]=useState([])
+ const [goalStatus,setGoalStatus]=useState('idle')
  useEffect(()=>{
-  let live=true;setGoals([])
-  if(prefs.programs&&userId&&navigator.onLine!==false)(async()=>{try{const {data,error}=await supabase.from('training_goals').select('user_id,goal_type,status').eq('user_id',userId).eq('status','active');if(live&&!error)setGoals(data||[])}catch{}})()
-  return()=>{live=false}
+  let live=true,revision=0;setGoals([]);setGoalStatus('idle')
+  if(!prefs.programs||!userId)return
+  const refresh=async()=>{
+   const seq=++revision
+   if(navigator.onLine===false){setGoalStatus('offline');return}
+   setGoalStatus('loading')
+   try{const {data,error}=await supabase.from('training_goals').select('user_id,goal_type,status').eq('user_id',userId).eq('status','active');if(live&&seq===revision){if(!error)setGoals(data||[]);setGoalStatus(error?'error':'ready')}}catch{if(live&&seq===revision)setGoalStatus('error')}
+  }
+  refresh();window.addEventListener('online',refresh)
+  return()=>{live=false;window.removeEventListener('online',refresh)}
  },[userId,prefs.programs])
  if(!prefs.programs)return null
  const recs=recommendPrograms(catalog,tracking,goals,userId)
- if(!recs.length)return null
- return <details className="simple-card guidance-section"><summary>Suggested programs</summary><p className="helper-text">Optional ideas based on existing goals and past completed programs. Active programs stay unchanged.</p>{recs.map(({program,reasons})=><div className="guidance-recommendation" key={program.key}><strong>{program.name}</strong><p>{reasons.join(' · ')}</p><button type="button" className="secondary-action" onClick={()=>onPreview(program.key)}>Preview {program.name}</button></div>)}</details>
+ return <details className="simple-card guidance-section"><summary>Suggested programs</summary><p className="helper-text">Optional ideas based on existing goals and past completed programs. Active programs stay unchanged.</p>{!recs.length&&<p className="helper-text" role="status">{goalStatus==='loading'?'Checking your existing goals…':goalStatus==='offline'||goalStatus==='error'?'Goal-based suggestions are unavailable right now. You can still browse the library.':'Suggestions appear when your saved goals or completed programs match an available program.'}</p>}{recs.map(({program,reasons})=><div className="guidance-recommendation" key={program.key}><strong>{program.name}</strong><p>{reasons.join(' · ')}</p><button type="button" className="secondary-action" onClick={()=>onPreview(program.key)}>Preview {program.name}</button></div>)}</details>
 }
 export function ExerciseGuide({userId,name}){
  const prefs=usePreferences(userId)

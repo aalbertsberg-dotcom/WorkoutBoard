@@ -27,33 +27,43 @@ const emitOfflineChange=detail=>{
   try{window.dispatchEvent(new CustomEvent('workset:offline-change',{detail}))}catch{}
 }
 
-const queueRead=()=>current?.ops||localSnapshot().ops
+// The shared localStorage mirror may have been updated by a second tab.
+const queueRead=()=>{
+  const local=localSnapshot()
+  return current&&current.rev>=local.rev?current.ops:local.ops
+}
+const browserLock=(name,operation)=>{
+  const locks=typeof navigator!=='undefined'?navigator.locks:null
+  return typeof locks?.request==='function'?locks.request(name,{mode:'exclusive'},operation):operation()
+}
 const assertQueueOwner=(userId,payload)=>{
   if(payload?.user_id!=null&&String(payload.user_id)!==String(userId))
     throw new Error('Offline update owner does not match the signed-in account. Nothing was saved or synced.')
 }
 
-export async function hydrateOfflineQueue(){
-  if(ready)return ready
-  ready=(async()=>{
-    const local=localSnapshot()
-    const durable=await durableRead(DURABLE_QUEUE_KEY)
-    // Select the newer complete snapshot; never resurrect v1 entries after a
-    // v2 queue has deliberately been emptied by a successful synchronization.
-    const chosen=durable&&Array.isArray(durable.ops)&&Number(durable.rev)>Number(local.rev)?durable:local
-    current={rev:Number(chosen.rev||0),ops:[...chosen.ops]}
-    // Migrate pre-upgrade localStorage queues into IndexedDB.
-    if(!durable||Number(durable.rev)<current.rev)await durableWrite(DURABLE_QUEUE_KEY,current)
-    storageSet(QUEUE_KEY,JSON.stringify(current))
-    emitOfflineChange({pending:current.ops.length})
-    return current
-  })()
-  return ready
-}
+// Serialize snapshot refresh and mutation across supported browser tabs.
 const exclusive=operation=>{
-  const pending=mutationChain.then(operation,operation)
+  const run=()=>browserLock('workset-offline-queue-v2',operation)
+  const pending=mutationChain.then(run,run)
   mutationChain=pending.catch(()=>{})
   return pending
+}
+const refreshQueue=async()=>{
+  const local=localSnapshot()
+  const durable=await durableRead(DURABLE_QUEUE_KEY)
+  const candidates=[local,durable,current].filter(record=>record&&Array.isArray(record.ops)&&Number.isFinite(record.rev))
+  const chosen=candidates.reduce((newest,record)=>record.rev>newest.rev?record:newest)
+  const changed=!current||current.rev!==chosen.rev
+  current={rev:chosen.rev,ops:[...chosen.ops]}
+  // Only repair older/missing mirrors. Never reintroduce an emptied legacy queue.
+  if(!durable||Number(durable.rev)<current.rev)await durableWrite(DURABLE_QUEUE_KEY,current)
+  if(!storageGet(QUEUE_KEY)||local.rev<current.rev)storageSet(QUEUE_KEY,JSON.stringify(current))
+  if(changed)emitOfflineChange({pending:current.ops.length})
+  return current
+}
+export async function hydrateOfflineQueue(){
+  if(!ready)ready=exclusive(refreshQueue).catch(error=>{ready=null;throw error})
+  return ready
 }
 const writeQueue=async ops=>{
   const next={rev:Math.max(Date.now(),Number(current?.rev||0)+1),ops}
@@ -116,7 +126,7 @@ export async function queueUpserts(operations){
     assertQueueOwner(userId,payload)
   }
   return exclusive(async()=>{
-    await hydrateOfflineQueue()
+    await refreshQueue()
     let queue=[...queueRead()]
     const added=[]
     for(const {userId,table,payload,onConflict='id',dedupeKey=null} of operations){
@@ -152,7 +162,7 @@ const queueNetworkFailure=async opts=>{
 }
 export async function upsertOfflineFirst(supabase,{userId,table,payload,onConflict='id',dedupeKey=null,select=false,single=false}){
   const opts={userId,table,payload,onConflict,dedupeKey}
-  try{assertQueueOwner(userId,payload);await hydrateOfflineQueue()}catch(error){return {data:null,error,offline:false}}
+  try{assertQueueOwner(userId,payload);await hydrateOfflineQueue();await exclusive(refreshQueue)}catch(error){return {data:null,error,offline:false}}
   if(!isOnline())return queueNetworkFailure(opts)
   // Drain previous offline edits before sending a newer online edit. Otherwise
   // reconnects could write an old queued set over the latest set.
@@ -175,12 +185,15 @@ export async function upsertOfflineFirst(supabase,{userId,table,payload,onConfli
 export function syncOfflineQueue(supabase,userId){
   if(!userId)return Promise.resolve({synced:0,pending:0})
   if(syncInFlight.has(userId))return syncInFlight.get(userId)
-  const run=(async()=>{
+  const run=browserLock('workset-offline-sync-v2:'+userId,async()=>{
     await hydrateOfflineQueue()
+    await exclusive(refreshQueue)
     if(!isOnline())return {synced:0,pending:getPendingOfflineCount(userId),offline:true}
     let synced=0,lastError=null
     for(const op of queueRead().filter(item=>item.userId===userId)){
       if(!isOnline())break
+      // Another tab may have replaced this operation while a request was in flight.
+      if(!queueRead().some(item=>item.id===op.id))continue
       try{
         assertQueueOwner(userId,op.payload)
         const result=await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
@@ -188,7 +201,7 @@ export function syncOfflineQueue(supabase,userId){
         // Don't remove a newer edit that replaced the same dedupe key while
         // this network request was in flight.
         await exclusive(async()=>{
-          await hydrateOfflineQueue()
+          await refreshQueue()
           if(queueRead().some(item=>item.id===op.id))
             await writeQueue(queueRead().filter(item=>item.id!==op.id))
         })
@@ -202,7 +215,7 @@ export function syncOfflineQueue(supabase,userId){
       try{window.dispatchEvent(new CustomEvent('workset:offline-synced',{detail:{synced,pending}}))}catch{}
     }
     return {synced,pending,error:lastError}
-  })()
+  })
   syncInFlight.set(userId,run)
   run.finally(()=>{if(syncInFlight.get(userId)===run)syncInFlight.delete(userId)}).catch(()=>{})
   return run

@@ -9842,7 +9842,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .program-preview-modal .share-link-inline span,.program-preview-modal .sample-exercise,.program-preview-modal .program-community-inner{min-width:0;overflow-wrap:anywhere}
 @media(max-width:700px){
   .program-preview-backdrop{padding:0}
-  .program-preview-modal{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) max(env(safe-area-inset-bottom,0px),var(--workset-native-bottom-inset,0px)) env(safe-area-inset-left,0px)}
+  .program-preview-modal{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) max(env(safe-area-inset-bottom,0px),var(--workset-native-nav-inset,0px)) env(safe-area-inset-left,0px)}
   .program-preview-modal .program-preview-card{padding:0 12px 20px}
   .program-preview-modal .schedule-row{grid-template-columns:minmax(0,1fr)}
   .program-preview-modal .program-preview-return{width:100%}
@@ -9852,3 +9852,13 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .guidance-section{display:grid;gap:10px;min-width:0}.guidance-section>summary{cursor:pointer;min-height:44px;padding:8px 0;font-weight:750}.guidance-feelings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.guidance-feelings button,.guidance-feelings>div{min-height:44px;border:1px solid #425774;border-radius:10px;background:#142238;color:#e7edf5;padding:9px;font-weight:700;font-size:13px;overflow-wrap:anywhere}.guidance-feelings button.selected{border-color:#a5d66d;background:#263e1d;color:#e1ffbd}.guidance-feelings>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.guidance-recommendation{display:grid;gap:6px;padding:10px 0;border-top:1px solid #34465f}.guidance-recommendation p,.guidance-section p{margin:0;font-size:13px;line-height:1.45}.guidance-demo-link{display:inline-flex;align-items:center;min-height:44px;color:#b9dcff;overflow-wrap:anywhere}
 
 .guidance-history{min-width:0;overflow-wrap:anywhere;margin:8px 0}.guidance-history>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}.guidance-history .guidance-section{margin-top:8px}.guidance-feelings>button{white-space:normal;min-width:0}.guidance-recommendation>button{min-height:44px;white-space:normal}.exercise-name-line,.exercise-heading-line,.assist-name-with-alt,.supplemental-movement-line{flex-wrap:wrap;min-width:0}
+
+/* Readable, aligned optional settings and compact program preview controls. */
+.guidance-settings{display:grid;min-width:0;gap:8px}
+.guidance-settings .settings-row{grid-template-columns:minmax(0,1fr) 44px;align-items:center;min-height:52px;gap:12px}
+.guidance-settings .settings-row>div{min-width:0;overflow-wrap:anywhere}
+.guidance-settings .settings-row strong{font-size:14px;line-height:1.4}
+.guidance-settings .settings-row span{font-size:12px;line-height:1.45}
+.guidance-settings .settings-row input[type=checkbox]{width:22px;height:22px;justify-self:center;accent-color:#a5d66d}
+.program-preview-modal .program-preview-return{overflow-wrap:anywhere}
+@media(max-width:360px){.program-preview-modal .preview-facts>div{padding:8px}.program-preview-modal .preview-facts strong{font-size:12px}.guidance-feelings{gap:6px}.guidance-feelings button{font-size:12px}}
