@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -33,6 +33,9 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let correctedSession=null
   let finishedTestSession=null
   const workoutWrites=[]
+  const maxWrites=[]
+  const trackingWrites=[]
+  const versionWrites=[]
   let chatRead=false
   const chatId='00000000-0000-4000-8000-000000000301'
   const peerId='00000000-0000-4000-8000-000000000302'
@@ -234,6 +237,20 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       await route.fulfill({status:200,contentType:'application/json',headers,body:'null'})
       return
     }
+    if(withMissingMaxes && url.includes('/rest/v1/one_rep_maxes')){
+      if(method==='POST'){const payload=req.postDataJSON();const row=Array.isArray(payload)?payload[0]:payload;maxWrites.push(row);storedMaxes={...storedMaxes,...row};await route.fulfill({status:201,contentType:'application/json',headers,body:'[]'});return}
+      const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
+      const row={user_id:userId,...storedMaxes}
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(singular?row:[row])});return
+    }
+    if(withMissingMaxes && url.includes('/rest/v1/program_versions')&&method==='POST'){
+      versionWrites.push(req.postDataJSON())
+      await route.fulfill({status:201,contentType:'application/json',headers,body:JSON.stringify({id:'00000000-0000-4000-8000-000000000777'})});return
+    }
+    if(withMissingMaxes && url.includes('/rpc/start_program_tracking')){
+      trackingWrites.push(req.postDataJSON())
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({id:'00000000-0000-4000-8000-000000000778'})});return
+    }
     if(withAdmin && url.includes('/rest/v1/one_rep_maxes')){
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
       const row={user_id:userId,...storedMaxes}
@@ -272,7 +289,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     // Fail immediately if a worker ever takes control of this fixture.
     expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
   }
-  return {workoutWrites}
+  return {workoutWrites,maxWrites,trackingWrites,versionWrites}
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -1698,7 +1715,7 @@ test('iPhone regression: compact viewport retains usable primary screens',async(
 
 
 test('iPhone regression: missing program 1RM is actionable without losing the preview',async({page})=>{
- await signedIn(page)
+ const {maxWrites,trackingWrites,versionWrites}=await signedIn(page,{withMissingMaxes:true})
  await page.getByRole('button',{name:'Plan',exact:true}).click()
  const search=page.locator('.program-search')
  await search.fill('531 Original Challenge')
@@ -1710,8 +1727,18 @@ test('iPhone regression: missing program 1RM is actionable without losing the pr
  await expect(form).toBeVisible()
  await expect(form.getByRole('alert').first()).toContainText('Starting 1RM required')
  await expect(form.getByLabel('Squat 1RM (lb)',{exact:true})).toBeVisible()
- await form.getByRole('button',{name:'Not now'}).click()
+ expect(trackingWrites).toHaveLength(0)
+ await form.getByLabel('Squat 1RM (lb)',{exact:true}).fill('225')
+ await form.getByRole('button',{name:'Save 1RMs and return to program'}).click()
  await expect(form).toHaveCount(0)
+ await expect(preview).toContainText('Starting 1RMs saved')
+ expect(maxWrites).toHaveLength(1)
+ expect(maxWrites[0].squat).toBe(225)
+ expect(maxWrites[0].bench).toBe(197.33)
+ expect(trackingWrites).toHaveLength(0)
+ await preview.getByRole('button',{name:'Track this program',exact:true}).click()
+ await expect.poll(()=>trackingWrites.length).toBe(1)
+ expect(versionWrites[0].snapshot.starting_one_rms.Squat).toBe(225)
  await expect(preview).toBeVisible()
  await preview.getByRole('button',{name:'Back to program list'}).click()
  await expect(search).toHaveValue('531 Original Challenge')
