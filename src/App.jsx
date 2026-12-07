@@ -4018,6 +4018,7 @@ function App() {
                               type="button"
                               key={choice.trackingWorkoutKey}
                               className={(selected?'selected ':'')+(isNext?'next ':'')+(choice.completed?'completed':'')}
+                              aria-pressed={selected}
                               onClick={()=>setProgramPreviewChoiceKey(choice.trackingWorkoutKey)}
                             >
                               <span>Day {dayNumber}</span>
@@ -4040,7 +4041,10 @@ function App() {
                               <b>{exercise.name}</b>
                               {exercise.prescription&&<small>{exercise.prescription}</small>}
                             </div>)}
-                            {(selectedChoice.exercises||[]).length>4&&<em>+{selectedChoice.exercises.length-4} more exercise{selectedChoice.exercises.length-4===1?'':'s'}</em>}
+                            {(selectedChoice.exercises||[]).length>4&&<details className="tracked-more-exercises" key={selectedChoice.trackingWorkoutKey}>
+                              <summary>View {selectedChoice.exercises.length-4} more exercise{selectedChoice.exercises.length-4===1?'':'s'}</summary>
+                              <div className="tracked-day-summary">{selectedChoice.exercises.slice(4).map((exercise,i)=><div key={i}><b>{exercise.name}</b>{exercise.prescription&&<small>{exercise.prescription}</small>}</div>)}</div>
+                            </details>}
                             {!(selectedChoice.exercises||[]).length&&<em>Workout details available in Plan</em>}
                           </div>
                           {selectedChoice.note&&<small className="tracked-day-note">{selectedChoice.note}</small>}

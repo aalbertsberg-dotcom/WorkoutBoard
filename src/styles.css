@@ -9785,3 +9785,37 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .today-choice-utility button{min-height:44px;font-size:12px}
 .today-choice-utility{gap:10px}
 .today-week-summary{border-radius:13px;min-height:56px}
+
+/* Program preview: readable prescriptions, uncut labels, and predictable return to the library. */
+.program-preview-card{min-width:0;scroll-margin-top:120px;overflow:visible;gap:14px}
+.program-preview-return{width:100%;min-height:44px;padding:10px 12px;text-align:left;border:1px solid #40536c;border-radius:10px;background:#142238;color:#d8e6f7;font-size:14px;font-weight:750}
+.program-preview-card .preview-head{align-items:flex-start;gap:10px;min-width:0}
+.program-preview-card .preview-head>div{min-width:0;flex:1}
+.program-preview-card .preview-head h2{font-size:clamp(19px,5.4vw,24px);line-height:1.2;overflow-wrap:anywhere}
+.program-preview-card .preview-head p{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.program-preview-card .favorite-button.large{flex:0 0 44px;width:44px;height:44px;min-width:44px;min-height:44px;display:grid;place-items:center;align-self:flex-start;font-size:25px;padding:0}
+.program-preview-card .preview-facts{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.program-preview-card .preview-facts>div{min-width:0;overflow-wrap:anywhere}
+.program-preview-card .preview-facts span{font-size:11px}
+.program-preview-card .preview-facts strong{font-size:13px;line-height:1.35}
+.program-preview-card .preview-controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.program-preview-card .preview-controls label{min-width:0;font-size:13px}
+.program-preview-card .preview-controls select,.program-preview-card .schedule-row input{min-width:0;max-width:100%;font-size:16px}
+.program-preview-card .sample-exercise{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:6px 12px;overflow-wrap:anywhere}
+.program-preview-card .sample-exercise strong{font-size:14px;line-height:1.35}
+.program-preview-card .sample-exercise span,.program-preview-card .sample-exercise small{font-size:13px;line-height:1.45;color:#b8c7da}
+.program-preview-card .program-preview-actions button{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.tracked-week-preview-head{flex-wrap:wrap;gap:5px}.tracked-week-preview-head span,.tracked-week-preview-head small{font-size:12px;line-height:1.35}
+.tracked-week-preview-days{gap:8px}.tracked-week-preview-days button{min-height:66px;padding:8px;gap:4px}
+.tracked-week-preview-days button span,.tracked-week-preview-days button b{font-size:12px;line-height:1.3;white-space:normal;overflow:visible;overflow-wrap:anywhere;text-overflow:clip}
+.tracked-week-preview-days button em{font-size:10px;min-height:19px}.tracked-week-preview-days button.completed{opacity:1;color:#b0bcd0}
+.tracked-next-content,.tracked-next-workout,.tracked-day-summary>div{min-width:0}
+.tracked-next-label{flex-wrap:wrap}.tracked-next-label span,.tracked-next-label b{font-size:11px}
+.tracked-day-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px}
+.tracked-day-summary b,.tracked-day-summary small{font-size:12px;line-height:1.4;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.tracked-day-summary small{color:#b0bed1}.tracked-day-summary b{font-size:13px}
+.tracked-day-summary em{font-size:12px;line-height:1.4}.tracked-day-note{font-size:12px!important;line-height:1.45!important;color:#b3c1d3!important;overflow-wrap:anywhere}
+.tracked-day-summary>.tracked-more-exercises{grid-column:1/-1;min-width:0;border-top:1px solid #34465f;padding-top:4px}
+.tracked-more-exercises>summary{min-height:44px;padding:12px 0;cursor:pointer;font-size:13px;font-weight:750;color:#c6e6a5}
+.tracked-next-start{min-height:46px}
+@media(max-width:700px){.program-preview-card{padding:12px;scroll-margin-top:90px}.program-preview-card .preview-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.program-preview-card .preview-controls,.program-preview-card .sample-exercise,.program-preview-card .schedule-row{grid-template-columns:minmax(0,1fr)}.program-preview-card .sample-exercise small{grid-column:1}.tracked-week-preview-days{grid-template-columns:repeat(2,minmax(0,1fr))}.tracked-day-summary{grid-template-columns:minmax(0,1fr)}}

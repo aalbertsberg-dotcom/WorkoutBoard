@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -64,6 +64,11 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         await route.fulfill({status:204,headers})
       }else await route.fulfill({status:200,contentType:'application/json',headers,
         body:JSON.stringify(storedAliases)})
+      return
+    }
+    if(withTrackedPreview&&method==='GET'&&url.includes('/rest/v1/user_program_tracking')){
+      const tracks=[{id:'00000000-0000-4000-8000-000000000621',user_id:userId,program_key:'classic:andy-hybrid-12',program_name:'Hybrid training',status:'tracking',started_at:'2026-01-01T00:00:00Z',run_number:1},{id:'00000000-0000-4000-8000-000000000622',user_id:userId,program_key:'classic:andy-531-original-6',program_name:'Original 531',status:'tracking',started_at:'2026-01-01T00:00:00Z',run_number:1}]
+      await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(tracks)})
       return
     }
     if(withQuickWater&&url.includes('/rest/v1/hydration_entries')){
@@ -1052,10 +1057,13 @@ test("What's New shows user-facing updates only, with reload and correct Back",a
   const journal=page.locator('.whats-new-page')
   await expect(journal.getByRole('heading',{name:"What's New"})).toBeVisible()
   await expect(journal.getByRole('region',{name:'Installed version'})).toContainText('WorkSet v')
-  await expect(journal.getByText('Faster, more dependable everyday training')).toBeVisible()
+  const installedVersion=(await journal.getByRole('region',{name:'Installed version'}).getByRole('heading').innerText()).replace(/^WorkSet v/,'')
+  await expect(journal.locator('article')).toHaveCount(6)
+  await expect(journal.locator('article').first()).toContainText(installedVersion)
   await expect(journal.getByText(/Installed build|Complete technical history|Administration|automated test|GitHub/i)).toHaveCount(0)
   await expect(journal.getByText('Workout totals and easier navigation')).toHaveCount(0)
   await journal.getByRole('button',{name:'See earlier updates'}).click()
+  await expect(journal.getByText('Faster, more dependable everyday training')).toBeVisible()
   await expect(journal.getByText('Find your way around WorkSet')).toBeVisible()
   await expect(journal.getByText('Workout totals and easier navigation')).toBeVisible()
   await expect(journal.locator('a[href*="github.com"]')).toHaveCount(0)
@@ -1549,4 +1557,47 @@ test('iPhone regression: Today activity cards align in pairs and full-width summ
  expect(Math.abs(nutrition.x-weekly.x)).toBeLessThanOrEqual(1)
  expect(Math.abs(nutrition.width-weekly.width)).toBeLessThanOrEqual(1)
  for(const button of await page.locator('.today-choice-utility button').all())expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
+})
+
+
+test('iPhone regression: program preview remains readable and returns to selected library card',async({page})=>{
+ await signedIn(page)
+ await page.getByRole('button',{name:'Plan',exact:true}).click()
+ const card=page.locator('.simplified-program-card').filter({has:page.getByRole('heading',{name:'8 Week Powerbuilding',exact:true})})
+ await card.getByRole('button',{name:'Preview',exact:true}).click()
+ const preview=page.locator('#program-preview')
+ await expect(preview.getByRole('heading',{name:'8 Week Powerbuilding',exact:true})).toBeVisible()
+ await expect.poll(()=>page.evaluate(()=>{
+  const title=document.getElementById('program-preview-title'),header=document.querySelector('.app-header')
+  return title.getBoundingClientRect().top>=header.getBoundingClientRect().bottom
+ })).toBe(true)
+ const toggle=preview.locator('.preview-day-toggle')
+ await toggle.click()
+ await expect(preview.locator('.sample-exercise').first()).toBeVisible()
+ const layout=await preview.evaluate(el=>({w:el.clientWidth,s:el.scrollWidth,fields:[...el.querySelectorAll('.preview-facts>div,.preview-controls select,.sample-exercise')].map(x=>({w:x.clientWidth,s:x.scrollWidth}))}))
+ expect(layout.s).toBeLessThanOrEqual(layout.w+2)
+ for(const field of layout.fields)expect(field.s).toBeLessThanOrEqual(field.w+2)
+ await preview.getByRole('button',{name:'Back to program list'}).click()
+ await expect(card.getByRole('button',{name:'Preview',exact:true})).toBeFocused()
+ await expect(card).toBeInViewport()
+})
+test('iPhone regression: Today program day previews show readable full prescriptions without changing program',async({page})=>{
+ await signedIn(page,{withTrackedPreview:true})
+ await page.getByRole('button',{name:'Continue a program',exact:false}).click()
+ const cards=page.locator('.continue-program-card')
+ await expect(cards).toHaveCount(2)
+ const card=cards.first(),days=card.locator('.tracked-week-preview-days button')
+ await expect(days.first()).toHaveAttribute('aria-pressed','true')
+ const firstTitle=await card.locator('.tracked-next-content>strong').innerText()
+ await days.nth(1).click()
+ await expect(days.nth(1)).toHaveAttribute('aria-pressed','true')
+ await expect(card.locator('.tracked-next-content>strong')).not.toHaveText(firstTitle)
+ const layout=await card.evaluate(el=>({w:el.clientWidth,s:el.scrollWidth,labels:[...el.querySelectorAll('.tracked-day-summary b,.tracked-day-summary small')].map(x=>({size:parseFloat(getComputedStyle(x).fontSize),wrap:getComputedStyle(x).whiteSpace,w:x.clientWidth,s:x.scrollWidth}))}))
+ expect(layout.s).toBeLessThanOrEqual(layout.w+2)
+ expect(layout.labels.length).toBeGreaterThan(0)
+ for(const label of layout.labels){expect(label.size).toBeGreaterThanOrEqual(12);expect(label.wrap).not.toBe('nowrap');expect(label.s).toBeLessThanOrEqual(label.w+2)}
+ const more=card.locator('.tracked-more-exercises')
+ if(await more.count()){await more.locator('summary').click();await expect(more).toHaveAttribute('open','');await expect(more.locator('.tracked-day-summary')).toBeVisible()}
+ await days.first().click()
+ await expect(card.locator('.tracked-next-content>strong')).toHaveText(firstTitle)
 })
