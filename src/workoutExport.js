@@ -12,6 +12,7 @@ export function buildWorkoutExport(row){
  const distance=workoutDistancePresentation(w)
  const exerciseRows=counts.rows.map(ex=>({
    name:ex.name,completed_sets:ex.completed,skipped_sets:ex.skipped,unfinished_sets:ex.unfinished,
+   distance_exercise:Boolean(ex.distance),
    volume_lb:ex.volume,details_available:!ex.recovered&&Array.isArray(ex.allSets)&&ex.allSets.length>0,
    sets:(ex.allSets||[]).map(set=>({label:set.label,status:set.status,
       weight_lb:set.status==='Completed'&&!ex.distance?positive(set.weight):null,
@@ -49,3 +50,22 @@ export function workoutExportText(doc){
  return lines.join('\n')
 }
 export const workoutExportFilename=(doc,extension)=>'WorkSet-workout-'+(String(doc.session_date||doc.completed_at||'export').slice(0,10).replace(/[^0-9a-z-]/gi,'')||'export')+'.'+extension
+
+// WHOOP Coach accepts natural-language workout information where its AI import is available.
+// This is plain text for manual paste, not an official WHOOP API or file format.
+export function workoutExportWhoop(doc){
+ if(doc.activity!=='strength'||doc.exact_set_details_available===false)return ''
+ const clean=name=>String(name||'Exercise').replace(/\s+/g,' ').trim()
+ const groups=[]
+ for(const exercise of doc.exercises){
+  if(exercise.distance_exercise||!exercise.details_available)continue
+  const sets=exercise.sets.filter(s=>s.status==='Completed'&&Number.isInteger(s.reps)&&s.reps>0)
+  if(!sets.length)continue
+  // Classic supplemental and joker sets use the main movement, not separate exercise names.
+  const main=doc.exercises[0]?.name
+  const name=/^(Back-off sets|Joker sets)$/.test(exercise.name)&&main?clean(main)+' ('+exercise.name+')':clean(exercise.name)
+  groups.push(name+':\n'+sets.map((s,i)=>'  Set '+(i+1)+': '+s.reps+' reps'+(s.weight_lb!==null?' at '+s.weight_lb+' lb':' (load not recorded)')+(s.drop_set?' (drop set)':'')).join('\n'))
+ }
+ if(!groups.length)return ''
+ return ['Completed strength workout',doc.session_date?'Date: '+doc.session_date:null,'Weights are in pounds (lb). Do not infer unrecorded loads or sets.',...groups].filter(Boolean).join('\n\n')
+}

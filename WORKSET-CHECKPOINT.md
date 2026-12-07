@@ -287,3 +287,5 @@ Have a user check the public download link in a logged-out browser, install the 
 
 ## Single workout export and platform readiness
 - 2.15.0 merged after green branch checks (19b23626); verify main deployment. Candidate 2.15.1 adds selected workout export in summary and history, without modifying existing backup/restore. Shared JSON/CSV/text model excludes private account and route fields. Native share via pinned Capacitor 7 plugin; native shares text rather than file attachments. Added unit and browser regressions. HealthKit/Health Connect write adapters and real WHOOP transfer still outstanding. iOS signing and physical device acceptance required; no signing key changes.
+
+- 2.15.1 initial export branch build, browser, audit and Android/iOS native compile checks passed. Added optional WHOOP manual copy option using completed strength sets, explicit lb, selectable clipboard fallback and regression tests. WHOOP documentation still describes AI workout upload as coming soon; verify Nathan's feature availability and parsing on his actual phone. No automatic sync, extra app, credentials or database changes. Repeat checks before merge.
