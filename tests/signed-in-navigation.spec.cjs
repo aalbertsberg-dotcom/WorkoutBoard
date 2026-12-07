@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -33,6 +33,9 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let correctedSession=null
   let finishedTestSession=null
   const workoutWrites=[]
+  const maxWrites=[]
+  const trackingWrites=[]
+  const versionWrites=[]
   let chatRead=false
   const chatId='00000000-0000-4000-8000-000000000301'
   const peerId='00000000-0000-4000-8000-000000000302'
@@ -234,6 +237,20 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       await route.fulfill({status:200,contentType:'application/json',headers,body:'null'})
       return
     }
+    if(withMissingMaxes && url.includes('/rest/v1/one_rep_maxes')){
+      if(method==='POST'){const payload=req.postDataJSON();const row=Array.isArray(payload)?payload[0]:payload;maxWrites.push(row);storedMaxes={...storedMaxes,...row};await route.fulfill({status:201,contentType:'application/json',headers,body:'[]'});return}
+      const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
+      const row={user_id:userId,...storedMaxes}
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(singular?row:[row])});return
+    }
+    if(withMissingMaxes && url.includes('/rest/v1/program_versions')&&method==='POST'){
+      versionWrites.push(req.postDataJSON())
+      await route.fulfill({status:201,contentType:'application/json',headers,body:JSON.stringify({id:'00000000-0000-4000-8000-000000000777'})});return
+    }
+    if(withMissingMaxes && url.includes('/rpc/start_program_tracking')){
+      trackingWrites.push(req.postDataJSON())
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({id:'00000000-0000-4000-8000-000000000778'})});return
+    }
     if(withAdmin && url.includes('/rest/v1/one_rep_maxes')){
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
       const row={user_id:userId,...storedMaxes}
@@ -272,7 +289,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     // Fail immediately if a worker ever takes control of this fixture.
     expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
   }
-  return {workoutWrites}
+  return {workoutWrites,maxWrites,trackingWrites,versionWrites}
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -1029,7 +1046,7 @@ test('Today completed strength volume survives reload and matches History',async
   expect(box.width).toBeLessThan(page.viewportSize().width/2)
 })
 
-test('Program exercise preview is collapsed by default, expands and collapses without changing the scheduled day',async({page})=>{
+test('Program exercise preview shows details immediately and allows choosing a different day',async({page})=>{
   await signedIn(page)
   const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
   await nav.getByRole('button',{name:'Plan',exact:true}).click()
@@ -1037,15 +1054,16 @@ test('Program exercise preview is collapsed by default, expands and collapses wi
   const preview=page.locator('#program-preview')
   await expect(preview).toBeVisible()
   const toggle=preview.locator('.preview-day-toggle')
-  await expect(toggle).toHaveAttribute('aria-expanded','false')
-  const day=await preview.getByLabel('Workout',{exact:true}).inputValue()
-  await toggle.click()
   await expect(toggle).toHaveAttribute('aria-expanded','true')
+  await expect(preview.locator('.sample-exercise').first()).toBeVisible()
+  const days=preview.getByRole('group',{name:'Choose workout day'}).getByRole('button')
+  await expect(days.first()).toHaveAttribute('aria-pressed','true')
+  await days.nth(1).click()
+  await expect(days.nth(1)).toHaveAttribute('aria-pressed','true')
   await expect(preview.locator('.sample-exercise').first()).toBeVisible()
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-expanded','false')
-  await expect(preview.locator('.sample-exercise')).toHaveCount(0)
-  await expect(preview.getByLabel('Workout',{exact:true})).toHaveValue(day)
+  await expect(days.nth(1)).toHaveAttribute('aria-pressed','true')
   await expect(preview.getByRole('button',{name:'Add workout',exact:true})).toBeVisible()
 })
 
@@ -1579,8 +1597,7 @@ test('iPhone regression: program preview remains readable and returns to selecte
  const box=await modal.boundingBox()
  expect(box.x).toBeGreaterThanOrEqual(0)
  expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize().width+1)
- const toggle=preview.locator('.preview-day-toggle')
- await toggle.click()
+ await expect(preview.locator('.preview-day-toggle')).toHaveAttribute('aria-expanded','true')
  await expect(preview.locator('.sample-exercise').first()).toBeVisible()
  const layout=await preview.evaluate(el=>({w:el.clientWidth,s:el.scrollWidth,fields:[...el.querySelectorAll('.preview-facts>div,.preview-controls select,.sample-exercise')].map(x=>({w:x.clientWidth,s:x.scrollWidth}))}))
  expect(layout.s).toBeLessThanOrEqual(layout.w+2)
@@ -1629,7 +1646,7 @@ test('iPhone regression: Ranger program long source filename and workout details
  const modal=page.getByRole('dialog',{name:'12 Week Ranger Assessment & Selection'})
  await expect(modal).toBeVisible()
  await expect(modal.locator('.source-pill')).toContainText('12 Week Ranger Assessment and Selection Program Training Plan2.pdf')
- await modal.locator('.preview-day-toggle').click()
+ await expect(modal.locator('.preview-day-toggle')).toHaveAttribute('aria-expanded','true')
  await expect(modal.locator('.sample-exercise').first()).toBeVisible()
  const geometry=await modal.evaluate(el=>{
   const box=el.getBoundingClientRect()
@@ -1645,4 +1662,84 @@ test('iPhone regression: Ranger program long source filename and workout details
  await expect(modal).toHaveCount(0)
  await expect(search).toHaveValue('Ranger Assessment')
  await expect(card.getByRole('button',{name:'Preview',exact:true})).toBeFocused()
+})
+
+
+test('iPhone regression: optional difficulty rating leaves recorded workout totals unchanged',async({page})=>{
+ await signedIn(page,{withStartedStrength:true})
+ await page.getByRole('button',{name:'FINISH WORKOUT',exact:true}).click()
+ const review=page.getByRole('region',{name:'Workout summary'})
+ await expect(review).toBeVisible()
+ const feedback=review.getByRole('region',{name:'Workout difficulty feedback'})
+ await expect(feedback).toBeVisible()
+ const before=await review.locator('.completion-stats').first().innerText()
+ await feedback.getByRole('button',{name:'About right',exact:true}).click()
+ await expect(feedback).toContainText('Feedback saved on this device.')
+ await expect(feedback.getByRole('button',{name:'About right',exact:true})).toHaveAttribute('aria-pressed','true')
+ expect(await review.locator('.completion-stats').first().innerText()).toBe(before)
+ await review.getByRole('button',{name:'Done · back to Today'}).click()
+ await expect(page.locator('.today-choice-grid')).toBeVisible()
+})
+
+
+test('iPhone regression: difficulty feedback is optional and editable in history without changing workout totals',async({page})=>{
+ await signedIn(page,{withStrengthSession:true})
+ await page.getByRole('button',{name:/View latest workout summary/}).click()
+ const summary=page.locator('.history-workout-summary')
+ await expect(summary).toContainText('990 lb')
+ const disclosure=summary.locator('.guidance-history')
+ await disclosure.locator('summary').click()
+ const rating=disclosure.getByRole('region',{name:'Workout difficulty feedback'})
+ await rating.getByRole('button',{name:'Hard',exact:true}).click()
+ await expect(rating).toContainText('Feedback saved on this device.')
+ await rating.getByRole('button',{name:'About right',exact:true}).click()
+ await expect(rating.getByRole('button',{name:'About right',exact:true})).toHaveAttribute('aria-pressed','true')
+ await page.reload()
+ await expect(summary).toContainText('990 lb')
+ await expect(disclosure.locator('summary')).toHaveText('Workout felt: About right')
+ await expect(page.locator('.review-workout-editor')).toHaveCount(0)
+})
+
+test('iPhone regression: compact viewport retains usable primary screens',async({page})=>{
+ await page.setViewportSize({width:320,height:700})
+ await signedIn(page)
+ const nav=page.getByRole('navigation',{name:'Workset mobile navigation'})
+ for(const [name,title] of [['Today','Today'],['Together','Together'],['Plan','Plan'],['Board','Whiteboard'],['Me','Me']]){
+  await nav.getByRole('button',{name,exact:true}).click()
+  await expect(page.locator('.app-header h1')).toHaveText(title)
+  const geometry=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,body:document.documentElement.scrollWidth,nav:document.querySelector('.app-level-mobile-nav').getBoundingClientRect().right}))
+  expect(geometry.body,name).toBeLessThanOrEqual(geometry.viewport+2)
+  expect(geometry.nav,name).toBeLessThanOrEqual(geometry.viewport+2)
+ }
+})
+
+
+test('iPhone regression: missing program 1RM is actionable without losing the preview',async({page})=>{
+ const {maxWrites,trackingWrites,versionWrites}=await signedIn(page,{withMissingMaxes:true})
+ await page.getByRole('button',{name:'Plan',exact:true}).click()
+ const search=page.locator('.program-search')
+ await search.fill('531 Original Challenge')
+ const card=page.locator('.simplified-program-card').filter({has:page.getByRole('heading',{name:'531 Original Challenge',exact:true})})
+ await card.getByRole('button',{name:'Preview',exact:true}).click()
+ const preview=page.locator('#program-preview')
+ await preview.getByRole('button',{name:'Track this program',exact:true}).click()
+ const form=preview.getByRole('form',{name:'Starting 1RMs required'})
+ await expect(form).toBeVisible()
+ await expect(form.getByRole('alert').first()).toContainText('Starting 1RM required')
+ await expect(form.getByLabel('Squat 1RM (lb)',{exact:true})).toBeVisible()
+ expect(trackingWrites).toHaveLength(0)
+ await form.getByLabel('Squat 1RM (lb)',{exact:true}).fill('225')
+ await form.getByRole('button',{name:'Save 1RMs and return to program'}).click()
+ await expect(form).toHaveCount(0)
+ await expect(preview).toContainText('Starting 1RMs saved')
+ expect(maxWrites).toHaveLength(1)
+ expect(maxWrites[0].squat).toBe(225)
+ expect(maxWrites[0].bench).toBe(197.33)
+ expect(trackingWrites).toHaveLength(0)
+ await preview.getByRole('button',{name:'Track this program',exact:true}).click()
+ await expect.poll(()=>trackingWrites.length).toBe(1)
+ expect(versionWrites[0].snapshot.starting_one_rms.Squat).toBe(225)
+ await expect(preview).toBeVisible()
+ await preview.getByRole('button',{name:'Back to program list'}).click()
+ await expect(search).toHaveValue('531 Original Challenge')
 })

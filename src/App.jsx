@@ -25,6 +25,7 @@ import {classic531TrainingMaxOffset} from './classic531Cycles.js'
 import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts } from './offline'
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
+import {WorkoutFeeling,GuidanceProgress,ExerciseGuide} from './TrainingGuidance.jsx'
 import {completionCounts} from './completionReview.js'
 import MobilitySession from './mobilitySession'
 import { outdoorDistancePresentation } from './trackingRules'
@@ -1814,6 +1815,8 @@ function App() {
         setDataLoading(false)
         return
       }
+      // Start the admin permission check alongside the core reads, not afterward.
+      const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const [{data:profileData},{data:oneRmData},{data:tmData},{data:logsData},{data:todayPlans},{data:overnightPlans},{data:trackingData},{data:flexCompleted},{data:libraryRows}] = await Promise.all([
         supabase.from('profiles').select('*').eq('id',userId).single(),
         supabase.from('one_rep_maxes').select('*').eq('user_id',userId).maybeSingle(),
@@ -1895,19 +1898,6 @@ function App() {
       }
       if(resolvedTodayPlan?.status==='started')setActiveWorkoutId(userId,resolvedTodayPlan.id)
 
-      if(multipleTrackedPrograms){
-        const staleAutoRows=(todayPlans||[]).filter(row=>
-          (row.status==='planned'||row.status==='started') &&
-          activeTrackKeys.has(row.workout?.tracking_program_key) &&
-          !row.workout?.started_explicitly &&
-          !row.workout?.scheduled_explicitly &&
-          !plannedWorkoutHasProgress(row)
-        )
-        if(staleAutoRows.length){
-          await Promise.all(staleAutoRows.map(row=>supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',row.id)))
-        }
-      }
-
       const trackInfos=activeSupportedTracks
         .map(track=>buildTrackedProgramInfo(track,flexCompleted||[],today))
         .filter(Boolean)
@@ -1941,10 +1931,11 @@ function App() {
 
       const completed = new Set(rows.filter(r => r.program === chosen.dbName && r.week === currentWeek && r.completed_at).map(r => r.lift))
       setLift(lifts.find(x => !completed.has(x)) || 'Press')
-      const {data:adminFlag} = await supabase.rpc('is_workout_admin')
-      setIsAdmin(Boolean(adminFlag))
+      if(cancelled)return
       setDataLoading(false)
       loadOpenSession(userId)
+      const {data:adminFlag}=await adminCheck
+      if(!cancelled)setIsAdmin(Boolean(adminFlag))
     }
 
     load()
@@ -3806,6 +3797,7 @@ function App() {
                   <div><span>Sets</span><strong>{completionSummary.sets||0}</strong></div>
                   <div><span>Volume</span><strong>{Number(completionSummary.volume||0).toLocaleString()} lb</strong></div>
                 </div>:null}
+                <WorkoutFeeling key={session.user.id+':'+completionSummary.trainingSessionId} userId={session.user.id} sessionId={completionSummary.trainingSessionId}/>
                 <CompletionReviewDetails summary={completionSummary}/>
                 {completionSummary.challengeTestResults?.length>0&&<section className="simple-card challenge-test-summary">
                   <div className="section-heading"><div><span className="card-label">531 ORIGINAL CHALLENGE · WEEK {completionSummary.challengeTestWeek} TEST</span><h3>Estimated 1RM test results</h3></div></div>
@@ -4170,7 +4162,7 @@ function App() {
 
             <section className="exercise-card">
               <div className="exercise-title">
-                <div><span>MAIN LIFT</span><div className="exercise-heading-line"><h2>{lift}</h2><AlternativeMovements name={lift}/></div><small className="program-rest-label">Program rest: {plan.rest.main < 120 ? plan.rest.main+' sec' : plan.rest.main/60+' min'}</small></div>
+                <div><span>MAIN LIFT</span><div className="exercise-heading-line"><h2>{lift}</h2><AlternativeMovements name={lift}/><ExerciseGuide userId={session.user.id} name={lift}/></div><small className="program-rest-label">Program rest: {plan.rest.main < 120 ? plan.rest.main+' sec' : plan.rest.main/60+' min'}</small></div>
                 {previousWorkout && <small>Tap “Last” to reuse your previous set.</small>}
               </div>
               <div className="column-head"><span>SET / TARGET</span><span>WEIGHT</span><span>REPS</span><span>DONE</span></div>
@@ -4215,7 +4207,7 @@ function App() {
             {secondary && (
               <section className="simple-card">
                 <div className="section-heading">
-                  <div><span className="card-label">{secondary.label}</span><h3>{secondary.title}</h3><div className="supplemental-movement-line"><strong>Movement: {lift}</strong><AlternativeMovements name={lift}/></div><small className="program-rest-label">Program rest: {plan.rest.secondary < 120 ? plan.rest.secondary+' sec' : plan.rest.secondary/60+' min'}</small></div>
+                  <div><span className="card-label">{secondary.label}</span><h3>{secondary.title}</h3><div className="supplemental-movement-line"><strong>Movement: {lift}</strong><AlternativeMovements name={lift}/><ExerciseGuide userId={session.user.id} name={lift}/></div><small className="program-rest-label">Program rest: {plan.rest.secondary < 120 ? plan.rest.secondary+' sec' : plan.rest.secondary/60+' min'}</small></div>
                   <div className="supplemental-head-right">
                     {secondaryTarget && <strong className="target-pill">{secondaryTarget} lb</strong>}
                     {log.backoffSets?.length>0&&<span className="set-count-pill">{log.backoffSets.filter(x=>x.done).length}/{log.backoffSets.length} done</span>}
@@ -4254,7 +4246,7 @@ function App() {
               {log.assistance.map((item,i) => (
                 <div className={'assist assist-with-progress '+(mainSetsComplete&&backoffSetsComplete&&i===nextAssistanceIndex?'current-exercise':'')} key={item.name}>
                   <div className="assist-title-row">
-                    <div className="assist-name-with-alt"><span>{item.name}<small className="assistance-rest-label"> · {plan.rest.assistance(item.name) < 120 ? plan.rest.assistance(item.name)+' sec' : plan.rest.assistance(item.name)/60+' min'} rest</small></span><AlternativeMovements name={item.name}/></div>
+                    <div className="assist-name-with-alt"><span>{item.name}<small className="assistance-rest-label"> · {plan.rest.assistance(item.name) < 120 ? plan.rest.assistance(item.name)+' sec' : plan.rest.assistance(item.name)/60+' min'} rest</small></span><AlternativeMovements name={item.name}/><ExerciseGuide userId={session.user.id} name={item.name}/></div>
                     {item.setProgress?.length>0&&<b>{item.setProgress.filter(x=>x.done).length}/{item.setProgress.length}</b>}
                   </div>
                   <input placeholder="weight × reps × sets" value={item.result}
@@ -4608,6 +4600,7 @@ function App() {
             onScheduleChanged={refreshPlannedToday}
             onOpenCommunity={()=>{setTogetherView('feed');navigateTo('together')}}
             oneRepMaxes={oneRepMaxes}
+            onSaveStartingMaxes={queueOneRmPatch}
           />
         ) : activeTab === 'whiteboard' ? (
           <WhiteboardPage session={session} />
@@ -4648,6 +4641,7 @@ function App() {
                 <button type="button" className="progress-to-track" onClick={()=>openTrack('strength')}>Track &amp; Update ›</button>
               </div>
             </div>
+            <GuidanceProgress key={session.user.id} userId={session.user.id} rows={completedTrainingSessions} onOpenWorkout={id=>openHistory(id)}/>
             <PlatformProgress
               view="mine"
               session={session}
