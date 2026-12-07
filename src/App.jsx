@@ -1815,6 +1815,8 @@ function App() {
         setDataLoading(false)
         return
       }
+      // Start the admin permission check alongside the core reads, not afterward.
+      const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const [{data:profileData},{data:oneRmData},{data:tmData},{data:logsData},{data:todayPlans},{data:overnightPlans},{data:trackingData},{data:flexCompleted},{data:libraryRows}] = await Promise.all([
         supabase.from('profiles').select('*').eq('id',userId).single(),
         supabase.from('one_rep_maxes').select('*').eq('user_id',userId).maybeSingle(),
@@ -1896,19 +1898,6 @@ function App() {
       }
       if(resolvedTodayPlan?.status==='started')setActiveWorkoutId(userId,resolvedTodayPlan.id)
 
-      if(multipleTrackedPrograms){
-        const staleAutoRows=(todayPlans||[]).filter(row=>
-          (row.status==='planned'||row.status==='started') &&
-          activeTrackKeys.has(row.workout?.tracking_program_key) &&
-          !row.workout?.started_explicitly &&
-          !row.workout?.scheduled_explicitly &&
-          !plannedWorkoutHasProgress(row)
-        )
-        if(staleAutoRows.length){
-          await Promise.all(staleAutoRows.map(row=>supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',row.id)))
-        }
-      }
-
       const trackInfos=activeSupportedTracks
         .map(track=>buildTrackedProgramInfo(track,flexCompleted||[],today))
         .filter(Boolean)
@@ -1942,10 +1931,11 @@ function App() {
 
       const completed = new Set(rows.filter(r => r.program === chosen.dbName && r.week === currentWeek && r.completed_at).map(r => r.lift))
       setLift(lifts.find(x => !completed.has(x)) || 'Press')
-      const {data:adminFlag} = await supabase.rpc('is_workout_admin')
-      setIsAdmin(Boolean(adminFlag))
+      if(cancelled)return
       setDataLoading(false)
       loadOpenSession(userId)
+      const {data:adminFlag}=await adminCheck
+      if(!cancelled)setIsAdmin(Boolean(adminFlag))
     }
 
     load()
@@ -4610,6 +4600,7 @@ function App() {
             onScheduleChanged={refreshPlannedToday}
             onOpenCommunity={()=>{setTogetherView('feed');navigateTo('together')}}
             oneRepMaxes={oneRepMaxes}
+            onSaveStartingMaxes={queueOneRmPatch}
           />
         ) : activeTab === 'whiteboard' ? (
           <WhiteboardPage session={session} />

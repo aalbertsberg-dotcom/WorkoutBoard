@@ -882,6 +882,7 @@ export function PlanPage({
   onScheduleClassicWorkout,
   onScheduleChanged,
   oneRepMaxes,
+  onSaveStartingMaxes,
   onOpenCommunity=null,
 }) {
   const [ready,setReady] = useState(null)
@@ -899,6 +900,12 @@ export function PlanPage({
   })
   const [submission,setSubmission] = useState({name:'',description:'',source_url:'',visibility:'private'})
   const [message,setMessage] = useState('')
+  const [maxPrompt,setMaxPrompt]=useState(null)
+  const [maxInputs,setMaxInputs]=useState({})
+  const [maxError,setMaxError]=useState('')
+  const [maxSaving,setMaxSaving]=useState(false)
+  const maxSavingRef=useRef(false)
+  const maxPromptRef=useRef(null)
   const [shareCode,setShareCode] = useState('')
   const [shareLink,setShareLink] = useState('')
   const [sharedPreview,setSharedPreview] = useState(null)
@@ -915,8 +922,8 @@ export function PlanPage({
   const previewOpener=useRef(null)
   const [previewWeek,setPreviewWeek] = useState(1)
   const [previewDay,setPreviewDay] = useState(0)
-  const [expandedPreviewDay,setExpandedPreviewDay]=useState(null)
-  useEffect(()=>setExpandedPreviewDay(null),[previewKey,previewWeek,previewDay])
+  const [expandedPreviewDay,setExpandedPreviewDay]=useState(0)
+  useEffect(()=>setExpandedPreviewDay(previewDay),[previewKey,previewWeek,previewDay])
   const [scheduleDate,setScheduleDate] = useState(localDateKey())
   const [favorites,setFavorites] = useState(() => {
     const fromProfile=profile?.favorite_programs
@@ -996,34 +1003,44 @@ export function PlanPage({
   const loadVersion=useRef(0)
   const cacheKey='plan-data:'+start
   const [calendarLoading,setCalendarLoading]=useState(true)
+  const [programRefreshing,setProgramRefreshing]=useState(true)
+  const initialPlanLoad=useRef(true)
 
   const load = async () => {
     if (!session?.user) return
     const request=++loadVersion.current
     setCalendarLoading(true)
+    setProgramRefreshing(true)
+    const cached=readOfflineState(session.user.id,cacheKey,null)||(weekOffset===0?readOfflineState(session.user.id,'plan-data',null):null)
+    // Show saved program cards immediately on a warm visit; keep mutations
+    // disabled until live tracking has been refreshed.
+    if(cached&&(initialPlanLoad.current||navigator.onLine===false)){
+      setReady(true)
+      setTrackingReady(true)
+      setPlanned(cached.planned||[])
+      setLibrary(cached.library||[])
+      setTracking(cached.tracking||[])
+      setSessions(cached.sessions||[])
+    }
+    initialPlanLoad.current=false
     if(navigator.onLine===false){
-      const cached=readOfflineState(session.user.id,cacheKey,null)||(weekOffset===0?readOfflineState(session.user.id,'plan-data',null):null)
-      if(cached){
-        setReady(true)
-        setTrackingReady(true)
-        setPlanned(cached.planned||[])
-        setLibrary(cached.library||[])
-        setTracking(cached.tracking||[])
-        setSessions(cached.sessions||[])
-      }else{setPlanned([])}
+      if(!cached)setPlanned([])
       setCalendarLoading(false)
+      setProgramRefreshing(false)
       return
     }
     const [plannedResult,libraryResult,trackingResult,sessionResult] = await Promise.all([
       supabase.from('planned_workouts').select('*').eq('user_id',session.user.id).gte('scheduled_date',start).lte('scheduled_date',end).order('scheduled_date'),
-      supabase.from('program_library').select('*').order('created_at',{ascending:false}),
+      supabase.from('program_library').select('*').eq('owner_user_id',session.user.id).order('created_at',{ascending:false}),
       supabase.from('user_program_tracking').select('*').eq('user_id',session.user.id).order('updated_at',{ascending:false}),
       supabase.from('training_sessions').select('id,program,workout,completed_at').eq('user_id',session.user.id).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000),
     ])
 
     if(request!==loadVersion.current)return
     setCalendarLoading(false)
+    setProgramRefreshing(false)
     if (plannedResult.error || libraryResult.error) {
+      if(cached){setTrackingReady(false);setTrackingError('Could not refresh your programs. Saved information is still visible. Reopen Plan to retry.');return}
       setReady(false)
       return
     }
@@ -1120,7 +1137,7 @@ export function PlanPage({
   }
 
   useEffect(() => {
-    if(!trackingReady || !tracking.length || !sessions.length)return
+    if(programRefreshing || navigator.onLine===false || !trackingReady || !tracking.length || !sessions.length)return
     const autoComplete=async()=>{
       let changed=false
       for(const track of tracking.filter(t=>t.status==='tracking')){
@@ -1133,7 +1150,7 @@ export function PlanPage({
       if(changed) await load()
     }
     autoComplete()
-  },[trackingReady,tracking.length,sessions.length])
+  },[programRefreshing,trackingReady,tracking.length,sessions.length])
 
   const tracked = tracking.filter(t=>t.status==='tracking')
   const paused = tracking.filter(t=>t.status==='paused')
@@ -1237,7 +1254,7 @@ export function PlanPage({
   useEffect(()=>{
     const onPop=event=>{
       const key=event.state?.tab==='program'&&event.state?.planPreviewKey
-      if(key){setPreviewKey(key);setPreviewWeek(1);setPreviewDay(0);setExpandedPreviewDay(null);setPreviewOpen(true)}
+      if(key){setPreviewKey(key);setPreviewWeek(1);setPreviewDay(0);setExpandedPreviewDay(0);setPreviewOpen(true)}
       else{setPreviewOpen(false);setLimitPrompt(null);setResumePrompt(null);setCancelPrompt(null)}
     }
     window.addEventListener('popstate',onPop)
@@ -1248,8 +1265,8 @@ export function PlanPage({
     setPreviewKey(key)
     setPreviewWeek(1)
     setPreviewDay(0)
-    setExpandedPreviewDay(null)
-    setShareCode('');setShareLink('');setMessage('')
+    setExpandedPreviewDay(0)
+    setMaxPrompt(null);setMaxError('');setShareCode('');setShareLink('');setMessage('')
     showPreview(key)
   }
 
@@ -1370,11 +1387,8 @@ export function PlanPage({
   }
 
   const startTracking = async p => {
-    if(!session?.user || !p)return
-    if(tracked.length>=activeProgramLimit){
-      setLimitPrompt(p)
-      return
-    }
+    if(!session?.user || !p || programRefreshing)return
+    if(navigator.onLine===false){setMessage('Reconnect before starting a tracked program.');return}
     if(!p.getWeek){
       setMessage(p.name+' is cataloged from your archive but still needs its source prescription transcribed before it can be tracked.')
       return
@@ -1383,10 +1397,15 @@ export function PlanPage({
       const saved=originalChallengeStartingMaxes(oneRepMaxes)
       const missing=['Squat','Bench','Deadlift','Press'].filter(lift=>!saved[lift])
       if(missing.length){
-        setMessage('Enter your starting 1RM for '+missing.join(', ')+' before tracking this program, so all 12 weeks use the correct baseline.')
+        if(!previewOpen||preview?.key!==p.key)openPreview(p.key)
+        setMaxInputs(Object.fromEntries(missing.map(lift=>[lift,''])))
+        setMaxError('');setMaxPrompt({key:p.key,missing})
+        requestAnimationFrame(()=>maxPromptRef.current?.scrollIntoView({block:'nearest'}))
         return
       }
     }
+    if(tracked.length>=activeProgramLimit){setLimitPrompt(p);return}
+    setMaxPrompt(null)
     const versionId=await createProgramVersion(p)
     if((p.id===ORIGINAL_CHALLENGE_ID||p.kind==='custom')&&!versionId){
       setMessage('Could not save this program version. Tracking was not started.')
@@ -1410,7 +1429,23 @@ export function PlanPage({
     await onTrackingChanged?.()
   }
 
+  const saveMissingMaxes=async event=>{
+    event.preventDefault()
+    if(maxSavingRef.current||!maxPrompt||!onSaveStartingMaxes)return
+    const patch=Object.fromEntries(maxPrompt.missing.map(lift=>[lift,Number(maxInputs[lift])]))
+    if(Object.values(patch).some(value=>!Number.isFinite(value)||value<=0)){setMaxError('Enter a positive full 1RM in pounds for each missing lift.');return}
+    maxSavingRef.current=true;setMaxSaving(true);setMaxError('')
+    try{
+      const result=await onSaveStartingMaxes(patch)
+      if(result?.error){setMaxError(result.error.message||'Could not save your 1RMs. Try again.');return}
+      setMaxPrompt(null)
+      setMessage(result?.offline?'1RMs saved on this device. Reconnect before tracking.':'✓ Starting 1RMs saved. Tap Track this program to continue.')
+    }catch(error){setMaxError(error?.message||'Could not save your 1RMs. Try again.')}
+    finally{maxSavingRef.current=false;setMaxSaving(false)}
+  }
+
   const pauseTracking = async (track,{thenStart=null}={}) => {
+    if(programRefreshing)return false
     const {error}=await supabase.rpc('pause_program_tracking',{target_tracking_id:track.id})
     if(error){
       setMessage(error.message.includes('function')?'Run the 3-program limit / pause migration in Supabase first.':error.message)
@@ -1651,6 +1686,7 @@ export function PlanPage({
     {message&&<div className="status-message">{message}</div>}
 
     {planMode==='programs'?<>
+      {programRefreshing&&<p className="helper-text plan-refresh-status" role="status">Refreshing your programs…</p>}
       {tracked.length>0&&<section className="program-state-section current-program-section">
         <div className="section-heading"><div><span className="card-label">CURRENT</span><h3>Programs you’re training</h3></div><b className="active-program-limit">{tracked.length}/{activeProgramLimit} active</b></div>
         <div className="archive-grid">{tracked.map(track=>{
@@ -1762,13 +1798,13 @@ export function PlanPage({
         </section>
         <div className="builder-two preview-controls">
           <label>Week<select value={previewWeek} onChange={e=>{setPreviewWeek(Number(e.target.value));setPreviewDay(0)}}>{Array.from({length:preview.weeksCount},(_,i)=>i+1).map(n=><option key={n} value={n}>Week {n}</option>)}</select></label>
-          <label>Workout<select aria-label="Workout" value={previewDay} onChange={e=>setPreviewDay(Number(e.target.value))}>{previewDays.map((d,i)=><option key={i} value={i}>{d.title}</option>)}</select></label>
+          <div className="preview-workout-picker" role="group" aria-label="Choose workout day"><strong>Choose workout day</strong><div className="preview-workout-options">{previewDays.map((d,i)=><button type="button" key={i} aria-pressed={previewDay===i} onClick={()=>{setPreviewDay(i);setExpandedPreviewDay(i)}}>{d.title}</button>)}</div></div>
         </div>
         {previewDays[previewDay]&&<section className="sample-workout preview-day-disclosure">
           <button type="button" className="preview-day-toggle" aria-expanded={expandedPreviewDay===previewDay}
             aria-controls="preview-day-exercises" onClick={()=>setExpandedPreviewDay(value=>value===previewDay?null:previewDay)}>
             <span><strong>{previewDays[previewDay].title}</strong><small>{(previewDays[previewDay].exercises||[]).length} exercises · {expandedPreviewDay===previewDay?'Hide details':'Show details'}</small></span>
-            <b aria-hidden="true">{expandedPreviewDay===previewDay?'⌃':'⌄'}</b>
+            <b className="preview-detail-label">{expandedPreviewDay===previewDay?'Hide ▲':'Show ▼'}</b>
           </button>
           <div id="preview-day-exercises" hidden={expandedPreviewDay!==previewDay}>
             {expandedPreviewDay===previewDay&&previewDays[previewDay]?.exercises?.map((x,i)=><div className="sample-exercise" key={i}><strong>{x.name}</strong><span>{x.prescription}</span>{x.note&&<small>{x.note}</small>}</div>)}
@@ -1783,7 +1819,8 @@ export function PlanPage({
             <div><button type="button" onClick={copyShareLink}>Copy link</button>{navigator.share&&<button type="button" onClick={nativeShareProgram}>Share</button>}</div>
           </div>}
           {shareCode&&<div className="share-code-inline"><strong>{shareCode}</strong><button type="button" onClick={copyShareCode}>Copy code</button></div>}
-          {trackingReady&&!trackedKeys.has(preview.key)&&!pausedKeys.has(preview.key)&&preview.kind!=='shared'&&<button className="wide-button" onClick={()=>startTracking(preview)}>{tracked.length>=activeProgramLimit?'3 active · choose one to pause':completedKeys.has(preview.key)?'Track this program again':'Track this program'}</button>}
+          {maxPrompt?.key===preview.key&&<form ref={maxPromptRef} className="missing-max-callout" onSubmit={saveMissingMaxes} aria-label="Starting 1RMs required"><div role="alert"><strong>Starting 1RM required</strong><p>Enter your full 1RM for {maxPrompt.missing.join(', ')} before tracking {preview.name}. Existing program rules stay unchanged.</p></div>{maxPrompt.missing.map(lift=><label key={lift}>{lift} 1RM (lb)<input type="number" inputMode="decimal" min="0.01" step="any" required value={maxInputs[lift]||''} onChange={e=>setMaxInputs(v=>({...v,[lift]:e.target.value}))}/></label>)}{maxError&&<p role="alert">{maxError}</p>}<button type="submit" className="primary-action" disabled={maxSaving}>{maxSaving?'Saving…':'Save 1RMs and return to program'}</button><button type="button" className="secondary-action" disabled={maxSaving} onClick={()=>setMaxPrompt(null)}>Not now</button></form>}
+          {trackingReady&&!trackedKeys.has(preview.key)&&!pausedKeys.has(preview.key)&&preview.kind!=='shared'&&<button className="wide-button" disabled={programRefreshing||maxSaving} onClick={()=>startTracking(preview)}>{tracked.length>=activeProgramLimit?'3 active · choose one to pause':completedKeys.has(preview.key)?'Track this program again':'Track this program'}</button>}
           {message&&<div className="status-message preview-action-status">{message}</div>}
         </div>
         <ProgramCommunity key={preview.key} programName={preview.name} session={session} sharingEnabled={Boolean(profile?.community_opt_in)} onOpenCommunity={onOpenCommunity?()=>{const {planPreviewKey,...state}=window.history.state||{};window.history.replaceState(state,'',location.href);setPreviewOpen(false);onOpenCommunity()}:null}/>

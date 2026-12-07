@@ -1525,7 +1525,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
                   ?'✓ Finish exercise ('+item.setProgress.filter(set=>set.done).length+' of '+item.setProgress.length+' sets)'
                   :'Skip exercise'}
               </button>
-              <small>Unfinished sets are marked skipped, not completed. You can reopen them.</small>
+              <small>Unfinished sets are skipped. Tap a skipped set to reopen it.</small>
             </div>}
             <div className="set-progress-grid compact flexible-set-progress">
               {item.setProgress.map((set,j)=>{
@@ -1545,10 +1545,10 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
                     }}>
                     <strong>{set.drop_set?'Drop '+set.drop_stage:set.extra?'Extra set':'Set '+(j+1)}</strong>
                     <span>{set.skipped?'Skipped':set.done&&repsForSet(item,set) ? repsForSet(item,set)+' reps' : (set.drop_set?'AMRAP':set.label || (set.reps?set.reps+' reps':'Done'))}{!set.skipped&&tileWeight?' · '+tileWeight+' lb':''}</span>
-                    <b>{set.done?'✓':set.skipped?'–':'○'}</b>
+                    <b className="set-tile-status">{set.done?'✓ Done':set.skipped?'Skipped':'Pending'}</b>
                   </button>
                   {item.setProgress.length>1&&<button type="button" className="remove-extra-set" onClick={()=>removeSet(i,j)}
-                    aria-label={'Delete '+(set.drop_set?'drop stage '+set.drop_stage:'set '+(j+1))}>×</button>}
+                    aria-label={'Delete '+(set.drop_set?'drop stage '+set.drop_stage:'set '+(j+1))} title="Delete set"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v6M14 10v6"/></svg></button>}
                 </div>
               })}
             </div>
