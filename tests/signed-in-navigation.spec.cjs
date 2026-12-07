@@ -1743,3 +1743,17 @@ test('iPhone regression: missing program 1RM is actionable without losing the pr
  await preview.getByRole('button',{name:'Back to program list'}).click()
  await expect(search).toHaveValue('531 Original Challenge')
 })
+
+
+test('iPhone regression: export a single completed workout without accessing account backup',async({page})=>{
+ await signedIn(page,{withStrengthSession:true})
+ await page.getByRole('button',{name:/View latest workout summary/}).click()
+ const summary=page.locator('.history-workout-summary')
+ const section=summary.getByRole('region',{name:'Export this workout'})
+ await section.getByRole('button',{name:/Export this workout/}).click()
+ await expect(section.getByRole('button',{name:'Download CSV'})).toBeVisible()
+ await expect(section.getByRole('button',{name:'Download JSON'})).toBeVisible()
+ await expect(section.getByRole('button',{name:'Share workout summary'})).toBeVisible()
+ await expect(summary).toContainText('990 lb')
+ await expect(page.locator('.review-workout-editor')).toHaveCount(0)
+})

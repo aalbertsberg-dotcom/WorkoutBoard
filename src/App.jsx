@@ -25,6 +25,7 @@ import {classic531TrainingMaxOffset} from './classic531Cycles.js'
 import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts } from './offline'
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
+import WorkoutExport from './WorkoutExport.jsx'
 import {WorkoutFeeling,GuidanceProgress,ExerciseGuide} from './TrainingGuidance.jsx'
 import {completionCounts} from './completionReview.js'
 import MobilitySession from './mobilitySession'
@@ -3255,6 +3256,7 @@ function App() {
     const result=metricsForWorkout(completedWorkout,workoutProgramId,week,lift)
     setCompletionSummary({title:lift+' Day',program:workoutProgram.name,workout:completedWorkout,
       trainingSessionId:saved.durableSession?.id||null,legacyOnly:!saved.durableSession?.id,
+      sessionDate:saved.durableSession?.session_date||null,completedAt:saved.durableSession?.completed_at||null,
       exercises:counts.exercises,sets:counts.sets,volume:Math.round(result.volume),
       returnToTogether:Boolean(sharedWorkoutActive&&activeSession)})
     setBaselineFinishReview(null)
@@ -3799,6 +3801,7 @@ function App() {
                 </div>:null}
                 <WorkoutFeeling key={session.user.id+':'+completionSummary.trainingSessionId} userId={session.user.id} sessionId={completionSummary.trainingSessionId}/>
                 <CompletionReviewDetails summary={completionSummary}/>
+                <WorkoutExport key={completionSummary.trainingSessionId||'completed'} row={completionSummary}/>
                 {completionSummary.challengeTestResults?.length>0&&<section className="simple-card challenge-test-summary">
                   <div className="section-heading"><div><span className="card-label">531 ORIGINAL CHALLENGE · WEEK {completionSummary.challengeTestWeek} TEST</span><h3>Estimated 1RM test results</h3></div></div>
                   <p className="helper-text">From your actual completed 100% training-max set. Excel formula: weight × (1 + reps × 0.0333). Week 6 results automatically power Weeks 7–12; Week 12 results are saved with your workout. Your other programs' saved 1RMs are unchanged.</p>
