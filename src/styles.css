@@ -9819,3 +9819,31 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .tracked-more-exercises>summary{min-height:44px;padding:12px 0;cursor:pointer;font-size:13px;font-weight:750;color:#c6e6a5}
 .tracked-next-start{min-height:46px}
 @media(max-width:700px){.program-preview-card{padding:12px;scroll-margin-top:90px}.program-preview-card .preview-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.program-preview-card .preview-controls,.program-preview-card .sample-exercise,.program-preview-card .schedule-row{grid-template-columns:minmax(0,1fr)}.program-preview-card .sample-exercise small{grid-column:1}.tracked-week-preview-days{grid-template-columns:repeat(2,minmax(0,1fr))}.tracked-day-summary{grid-template-columns:minmax(0,1fr)}}
+
+/* Plan library and standalone program preview: no page jumps or intrinsic-width overflow. */
+.archive-grid{grid-auto-rows:auto;align-items:stretch;gap:12px}
+.archive-grid .archive-card{min-width:0;max-width:100%;box-sizing:border-box;gap:9px;overflow-wrap:anywhere}
+.archive-grid .archive-card h3{line-height:1.35;font-size:16px}
+.archive-grid .archive-card-head{min-width:0;align-items:flex-start}
+.archive-grid .program-length{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.archive-grid .favorite-button{flex:0 0 44px;min-width:44px;min-height:44px;display:grid;place-items:center}
+.archive-grid .simplified-program-card>.wide-button,.archive-grid .program-card-actions{margin-top:auto}
+.archive-grid .archive-card button{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.program-preview-backdrop{position:fixed;inset:0;z-index:1999999999;background:#02060ed9;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+.program-preview-modal{width:min(100%,760px);height:auto;max-height:calc(100dvh - 32px);min-width:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;box-sizing:border-box;background:#101c30;border:1px solid #45648e;border-radius:16px;box-shadow:0 20px 60px #000a}
+.program-preview-modal .program-preview-card{grid-template-columns:minmax(0,1fr);width:100%;max-width:100%;box-sizing:border-box;min-width:0;margin:0;border:0;border-radius:0;padding:0 18px 20px;gap:14px;overflow:visible}
+.program-preview-toolbar{position:sticky;top:0;z-index:2;background:#101c30;padding:12px 0 8px;border-bottom:1px solid #34465f}
+.program-preview-modal .program-preview-return{width:auto;max-width:100%;min-height:44px}
+.program-preview-modal .program-preview-card>*{min-width:0;max-width:100%;box-sizing:border-box}
+.program-preview-modal .source-pill{width:fit-content;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.program-preview-modal .preview-facts,.program-preview-modal .preview-controls,.program-preview-modal .sample-workout,.program-preview-modal .program-preview-actions,.program-preview-modal .program-community-group,.program-preview-modal .schedule-row{min-width:0;max-width:100%}
+.program-preview-modal .schedule-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.program-preview-modal .preview-controls select,.program-preview-modal .schedule-row input{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.program-preview-modal .share-link-inline span,.program-preview-modal .sample-exercise,.program-preview-modal .program-community-inner{min-width:0;overflow-wrap:anywhere}
+@media(max-width:700px){
+  .program-preview-backdrop{padding:0}
+  .program-preview-modal{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) max(env(safe-area-inset-bottom,0px),var(--workset-native-bottom-inset,0px)) env(safe-area-inset-left,0px)}
+  .program-preview-modal .program-preview-card{padding:0 12px 20px}
+  .program-preview-modal .schedule-row{grid-template-columns:minmax(0,1fr)}
+  .program-preview-modal .program-preview-return{width:100%}
+}
