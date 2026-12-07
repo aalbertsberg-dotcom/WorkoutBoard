@@ -9,6 +9,7 @@ import {isLegacyWorkoutLink,legacyWorkoutDetail} from './historyNavigation.js'
 import { HISTORY_PAGE_SIZE,completedWorkoutKind,completedWorkoutSummary,workoutHistoryMatches,workoutHistoryDayKey } from './workoutHistoryUtils'
 import {completionCounts} from './completionReview.js'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
+import {WorkoutFeelingHistory} from './TrainingGuidance.jsx'
 import {hydrateOfflineQueue,pendingCompletedWorkouts,mergePendingHistory} from './offline.js'
 
 const dateKey=workoutHistoryDayKey
@@ -286,6 +287,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
           </div>
           {counts.rows.length?<CompletionReviewDetails summary={{workout}} showNotes={false}/>:<p className="history-note">No individual sets were recorded for this workout.</p>}
         </>}
+        {!selected.__legacy&&<WorkoutFeelingHistory key={session.user.id+':'+selected.id} userId={session.user.id} sessionId={selected.id}/>}
         {(workout.note||workout.notes)&&<div className="history-notes"><strong>Notes</strong><p>{workout.note||workout.notes}</p></div>}
           </div>
         </details>}
