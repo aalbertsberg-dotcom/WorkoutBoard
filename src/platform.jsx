@@ -9,6 +9,7 @@ import ProgramUpload from './ProgramUpload.jsx'
 import {importedProgramFromLibrary,importedProgramKey,makePlannedFromImported,validateReviewedProgram,normalizeReviewedProgram,normalizeProgramAuthor} from './importedPrograms.js'
 import {programWeightNotes,programCalculationBasis} from './programWeightNotes.js'
 import ProgramCommunity from './ProgramCommunity.jsx'
+import ProgramPreviewDialog from './ProgramPreviewDialog.jsx'
 import { ProgressToolbox, WorkoutTemplates } from './trainingTools'
 import { AdvancedProgressCenter, PlannedWorkoutTools, ShareImportPanel, AdminDashboardSummary } from './advancedFeatures'
 import { readOfflineState, writeOfflineState, upsertOfflineFirst } from './offline'
@@ -908,7 +909,9 @@ export function PlanPage({
   const [cancelBusy,setCancelBusy] = useState(false)
   const [category,setCategory] = useState('All')
   const [search,setSearch] = useState('')
-  const [previewKey,setPreviewKey] = useState('archive:squatober')
+  const [previewKey,setPreviewKey] = useState(()=>window.history.state?.planPreviewKey||'archive:squatober')
+  const [previewOpen,setPreviewOpen] = useState(()=>Boolean(window.history.state?.tab==='program'&&window.history.state?.planPreviewKey))
+  const previewOpener=useRef(null)
   const [previewWeek,setPreviewWeek] = useState(1)
   const [previewDay,setPreviewDay] = useState(0)
   const [expandedPreviewDay,setExpandedPreviewDay]=useState(null)
@@ -1087,7 +1090,7 @@ export function PlanPage({
       setSearch('')
       setCategory('All')
       setMessage('Shared program loaded from link.')
-      setTimeout(()=>document.getElementById('program-preview')?.scrollIntoView({behavior:'smooth',block:'start'}),120)
+      showPreview(shared.key)
     }
     loadSharedProgram()
     return()=>{cancelled=true}
@@ -1218,31 +1221,35 @@ export function PlanPage({
     }
   }
 
-  const previewScrollTimer=useRef(null)
-  const scrollToProgram=(element,focus)=>{
-    if(!element)return
-    // Account for sticky header and desktop nav; do not place a heading behind either.
-    const top=Math.max(0,...Array.from(document.querySelectorAll('.app-header,.primary-nav')).filter(el=>getComputedStyle(el).position==='sticky'&&el.getBoundingClientRect().height>0).map(el=>el.getBoundingClientRect().bottom))
-    element.style.scrollMarginTop=Math.ceil(Math.max(12,top+12))+'px'
-    element.scrollIntoView({behavior:'auto',block:'start'})
-    focus?.focus({preventScroll:true})
+  // A preview is a temporary view, not an item at the end of the library.
+  const showPreview = key => {
+    previewOpener.current=document.activeElement
+    const state=window.history.state||{}
+    if(state.planPreviewKey)window.history.replaceState({...state,planPreviewKey:key},'',location.href)
+    else window.history.pushState({...state,worksetApp:true,tab:'program',planPreviewKey:key},'',location.href)
+    setPreviewOpen(true)
   }
-  useEffect(()=>()=>clearTimeout(previewScrollTimer.current),[])
   const returnToProgramList=()=>{
-    clearTimeout(previewScrollTimer.current)
-    const card=Array.from(document.querySelectorAll('[data-program-preview-key]')).find(el=>el.dataset.programPreviewKey===preview?.key)
-    const target=card||document.querySelector('.program-picker-toolbar')
-    scrollToProgram(target,card?.querySelector('button[data-preview-trigger]')||target?.querySelector('input'))
+    if(window.history.state?.planPreviewKey)window.history.back()
+    else setPreviewOpen(false)
   }
+  useEffect(()=>{
+    const onPop=event=>{
+      const key=event.state?.tab==='program'&&event.state?.planPreviewKey
+      if(key){setPreviewKey(key);setPreviewWeek(1);setPreviewDay(0);setExpandedPreviewDay(null);setPreviewOpen(true)}
+      else{setPreviewOpen(false);setLimitPrompt(null);setResumePrompt(null);setCancelPrompt(null)}
+    }
+    window.addEventListener('popstate',onPop)
+    return()=>window.removeEventListener('popstate',onPop)
+  },[])
   const openPreview = key => {
-    if(document.activeElement instanceof HTMLElement)document.activeElement.blur()
     setSharedPreview(null)
     setPreviewKey(key)
     setPreviewWeek(1)
     setPreviewDay(0)
     setExpandedPreviewDay(null)
-    clearTimeout(previewScrollTimer.current)
-    previewScrollTimer.current=setTimeout(()=>scrollToProgram(document.getElementById('program-preview'),document.getElementById('program-preview-title')),80)
+    setShareCode('');setShareLink('');setMessage('')
+    showPreview(key)
   }
 
   const snapshotProgram = p => ({
@@ -1350,6 +1357,7 @@ export function PlanPage({
     await onTrackingChanged?.()
     setSharedPreview(null)
     setPreviewKey(importedProgramKey(data.id))
+    if(window.history.state?.planPreviewKey)window.history.replaceState({...window.history.state,planPreviewKey:importedProgramKey(data.id)},'',location.href)
     setPreviewWeek(1);setPreviewDay(0)
     setSearch('');setCategory('All')
     setMessage('Shared program saved privately. You can track it now.')
@@ -1597,10 +1605,10 @@ export function PlanPage({
     await load()
   }
 
-  const ProgramCard=({p})=>{
+  const renderProgramCard=p=>{
     const length=p.durationLabel || (p.weeksCount?(`${p.weeksCount} weeks`):'Program')
     const frequency=p.frequencyLabel||(p.daysPerWeek?(`${p.daysPerWeek} day${p.daysPerWeek===1?'':'s'}/wk`):'')
-    return <article data-program-preview-key={p.key} className={'archive-card simplified-program-card '+(previewKey===p.key?'selected':'')}>
+    return <article key={p.key} data-program-preview-key={p.key} className={'archive-card simplified-program-card '+(previewKey===p.key?'selected':'')}>
       <div className="archive-card-head">
         <span className="program-length">{length}{frequency?' · '+frequency:''}</span>
         <button className={'favorite-button '+(favorites.includes(p.key)?'active':'')} onClick={()=>toggleFavorite(p.key)} title="Favorite">{favorites.includes(p.key)?'★':'☆'}</button>
@@ -1702,7 +1710,7 @@ export function PlanPage({
             setPreviewWeek(1);setPreviewDay(0)
             setShowSubmit(false);setSearch('');setCategory('All')
             setMessage(row.name+' saved to My Programs. Preview, track or share it below.')
-            setTimeout(()=>document.getElementById('program-preview')?.scrollIntoView({behavior:'smooth',block:'nearest'}),100)
+            showPreview(importedProgramKey(row.id))
           }}
         />:<form className="builder-card" onSubmit={submitPlan}>
           <label>Program name<input value={submission.name} onChange={e=>setSubmission(v=>({...v,name:e.target.value}))}/></label>
@@ -1725,12 +1733,13 @@ export function PlanPage({
             <button className="secondary-action" onClick={()=>onStartStrengthBaseline?.('lower')}>Lower</button>
           </div>
         </article>}
-        {availablePrograms.map(p=><ProgramCard key={p.key} p={p}/>)}
+        {availablePrograms.map(renderProgramCard)}
         {!availablePrograms.length&&!baselineSearchMatch&&<div className="empty-state action-empty"><strong>No programs match.</strong><button onClick={()=>{setSearch('');setCategory('All')}}>Clear filters</button></div>}
       </div>
 
-      {preview&&<section className="program-preview-card" id="program-preview" aria-labelledby="program-preview-title">
-        <button type="button" className="program-preview-return" onClick={returnToProgramList}>← Back to program list</button>
+      {previewOpen&&preview&&<ProgramPreviewDialog opener={previewOpener.current} onDismiss={returnToProgramList}>
+      <section className="program-preview-card" id="program-preview" aria-labelledby="program-preview-title">
+        <div className="program-preview-toolbar"><button type="button" className="program-preview-return" onClick={returnToProgramList}>← Back to program list</button></div>
         <div className="preview-head">
           <div><span className="card-label">PROGRAM PREVIEW</span><h2 id="program-preview-title" tabIndex={-1}>{preview.name}</h2>{preview.author&&<small className="program-author">By {preview.author}</small>}<p>{preview.description}</p></div>
           <button type="button" aria-label={favorites.includes(preview.key)?'Remove program from favorites':'Add program to favorites'} aria-pressed={favorites.includes(preview.key)} className={'favorite-button large '+(favorites.includes(preview.key)?'active':'')} onClick={()=>toggleFavorite(preview.key)}>{favorites.includes(preview.key)?'★':'☆'}</button>
@@ -1775,8 +1784,8 @@ export function PlanPage({
           {trackingReady&&!trackedKeys.has(preview.key)&&!pausedKeys.has(preview.key)&&preview.kind!=='shared'&&<button className="wide-button" onClick={()=>startTracking(preview)}>{tracked.length>=activeProgramLimit?'3 active · choose one to pause':completedKeys.has(preview.key)?'Track this program again':'Track this program'}</button>}
           {message&&<div className="status-message preview-action-status">{message}</div>}
         </div>
-        <ProgramCommunity key={preview.key} programName={preview.name} session={session} sharingEnabled={Boolean(profile?.community_opt_in)} onOpenCommunity={onOpenCommunity}/>
-      </section>}
+        <ProgramCommunity key={preview.key} programName={preview.name} session={session} sharingEnabled={Boolean(profile?.community_opt_in)} onOpenCommunity={onOpenCommunity?()=>{const {planPreviewKey,...state}=window.history.state||{};window.history.replaceState(state,'',location.href);setPreviewOpen(false);onOpenCommunity()}:null}/>
+      </section></ProgramPreviewDialog>}
 
       {limitPrompt&&<OverlayPortal onDismiss={()=>setLimitPrompt(null)}><div className="program-choice-backdrop" onClick={()=>setLimitPrompt(null)}>
         <section className="program-choice-sheet" onClick={e=>e.stopPropagation()}>
