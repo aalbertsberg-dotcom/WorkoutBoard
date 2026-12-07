@@ -1,4 +1,5 @@
 import {DialogPortal,OverlayPortal} from './worksetDialogs'
+import {ExerciseGuide} from './TrainingGuidance.jsx'
 import {isNativeAndroid, WorksetUpdater, checkAndroidUpdate,canDownloadAndroid} from './androidUpdates.js'
 import {recoverWorkoutDraft,persistWorkoutDraft,clearWorkoutDraft} from './durableStore.js'
 import {readWorkoutFocus,saveWorkoutFocus,clearWorkoutFocus,resolveWorkoutFocus} from './workoutFocusState.js'
@@ -1320,7 +1321,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       >
         <div className="flex-exercise-title">
           <div>
-            <div className="exercise-name-line"><strong>{item.name}</strong>{isPR&&<b className="pr-mini">PR</b>}<PlannedAlternatives name={item.name}/></div>
+            <div className="exercise-name-line"><strong>{item.name}</strong>{isPR&&<b className="pr-mini">PR</b>}<PlannedAlternatives name={item.name}/><ExerciseGuide userId={planned.user_id} name={item.name}/></div>
             <span className="exercise-plan-line">{humanPrescription(item.prescription)}{rest?' · '+(rest<120?rest+' sec':rest/60+' min')+' rest':''}</span>
             {item.setProgress?.some(set=>Number(set.tm_offset)>0)&&
               <small className="program-increment-indicator">

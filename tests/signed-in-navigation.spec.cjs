@@ -1550,3 +1550,20 @@ test('iPhone regression: Today activity cards align in pairs and full-width summ
  expect(Math.abs(nutrition.width-weekly.width)).toBeLessThanOrEqual(1)
  for(const button of await page.locator('.today-choice-utility button').all())expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
 })
+
+
+test('iPhone regression: optional difficulty rating leaves recorded workout totals unchanged',async({page})=>{
+ await signedIn(page,{withStartedStrength:true})
+ await page.getByRole('button',{name:'FINISH WORKOUT',exact:true}).click()
+ const review=page.getByRole('region',{name:'Workout summary'})
+ await expect(review).toBeVisible()
+ const feedback=review.getByRole('region',{name:'Workout difficulty feedback'})
+ await expect(feedback).toBeVisible()
+ const before=await review.locator('.completion-stats').first().innerText()
+ await feedback.getByRole('button',{name:'About right',exact:true}).click()
+ await expect(feedback).toContainText('Feedback saved on this device.')
+ await expect(feedback.getByRole('button',{name:'About right',exact:true})).toHaveAttribute('aria-pressed','true')
+ expect(await review.locator('.completion-stats').first().innerText()).toBe(before)
+ await review.getByRole('button',{name:'Done · back to Today'}).click()
+ await expect(page.locator('.today-choice-grid')).toBeVisible()
+})
