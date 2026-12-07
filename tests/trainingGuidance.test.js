@@ -12,13 +12,15 @@ test('progression requires three comparable actual completed sets and does not m
  const ratings=Object.fromEntries(rows.map(r=>[r.id,{feeling:'Easy'}]));const before=JSON.stringify(rows)
  assert.deepEqual(progressionSuggestions(rows,ratings,'a'),[{name:'Bench',weight:185,reps:5,historyId:'3'}]);assert.equal(JSON.stringify(rows),before)
  assert.equal(progressionSuggestions(rows,{...ratings,'3':{feeling:'Too heavy'}},'a').length,0);assert.equal(progressionSuggestions(rows,ratings,'b').length,0)
+ const incomplete={id:'4',user_id:'a',completed_at:'2026-12-04',workout:{lift:'Bench',main:[{done:false,weight:185,actualReps:5}]}}
+ assert.equal(progressionSuggestions([...rows,incomplete],ratings,'a').length,0)
 })
 test('program suggestions use existing goals or completed focus, never active/paused or incomplete programs',()=>{
  const p=(key,category,full=true)=>({key,name:key,category,transcriptionStatus:full?'full':'source',getWeek:()=>[]})
  const catalog=[p('old','Strength'),p('new','Strength'),p('active','Strength'),p('paused','Strength'),p('bad','Strength',false),p('cardio','Conditioning')]
  const tracking=[{user_id:'a',program_key:'old',status:'completed',completed_at:'now'},{user_id:'a',program_key:'active',status:'tracking'},{user_id:'a',program_key:'paused',status:'paused'}]
  assert.deepEqual(recommendPrograms(catalog,tracking,[],'a').map(x=>x.program.key),['new','old'])
- assert.deepEqual(recommendPrograms(catalog,tracking,[{user_id:'a',status:'active',goal_type:'Conditioning'}],'a').map(x=>x.program.key),['new','cardio','old'])
+ assert.deepEqual(recommendPrograms(catalog,tracking,[{user_id:'a',status:'active',goal_type:'Conditioning'}],'a').map(x=>x.program.key),['cardio','new','old'])
  assert.deepEqual(recommendPrograms(catalog,tracking,[],'b'),[])
 })
 test('exact exercise matching avoids showing barbell technique for different equipment',()=>{assert.match(exerciseGuide('Bench').url,/acefitness\.org/);assert.equal(exerciseGuide('DB Bench Press'),null);assert.equal(exerciseGuide('Romanian Deadlift'),null);assert.equal(exerciseGuide('Leg Press'),null)})

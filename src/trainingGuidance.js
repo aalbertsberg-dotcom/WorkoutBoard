@@ -23,15 +23,17 @@ export function progressionSuggestions(rows,ratings,owner){
   const seen=new Set()
   for(const row of counts.rows){
    const key=nameKey(row.name)
-   if(seen.has(key)||!row.best||row.skipped||row.unfinished||row.recovered||row.distance)continue
+   if(seen.has(key)||row.distance)continue
    seen.add(key)
    if(!groups.has(key))groups.set(key,[])
-   groups.get(key).push({name:row.name,id:session.id,feeling:ratings?.[session.id]?.feeling,weight:row.best.weight,reps:row.best.reps})
+   // Retain incomplete recent sessions as blockers instead of cherry-picking older successes.
+   const comparable=Boolean(row.best&&!row.skipped&&!row.unfinished&&!row.recovered)
+   groups.get(key).push({name:row.name,id:session.id,feeling:ratings?.[session.id]?.feeling,weight:row.best?.weight,reps:row.best?.reps,comparable})
   }
  }
  return [...groups.values()].map(group=>{
   const recent=group.slice(0,3),last=recent[0]
-  if(recent.length!==3||!recent.every(x=>x.feeling==='Easy'||x.feeling==='About right')||!recent.every(x=>x.weight===last.weight&&x.reps===last.reps))return null
+  if(recent.length!==3||!recent.every(x=>x.comparable&&(x.feeling==='Easy'||x.feeling==='About right'))||!recent.every(x=>x.weight===last.weight&&x.reps===last.reps))return null
   return {name:last.name,weight:last.weight,reps:last.reps,historyId:last.id}
  }).filter(Boolean).slice(0,3)
 }
@@ -47,7 +49,7 @@ export function recommendPrograms(catalog,tracking,goals,owner){
   if(goalTypes.has('Strength')&&/strength|powerbuilding|powerlifting/.test(cat))reasons.push('Matches your strength goal')
   if(goalTypes.has('Conditioning')&&/conditioning|endurance|cardio|hybrid/.test(cat))reasons.push('Matches your conditioning goal')
   if(prior&&p.category===prior.category)reasons.push('Similar focus to '+prior.name)
-  return {program:p,reasons,score:reasons.length*2+(p.key!==prior?.key?1:0)}
+  return {program:p,reasons,score:reasons.length*2+(p.key!==prior?.key?1:0)+(reasons.some(r=>r.startsWith('Matches your'))?1:0)}
  }).filter(x=>x.reasons.length).sort((a,b)=>b.score-a.score||a.program.name.localeCompare(b.program.name)).slice(0,3)
 }
 const ace='https://www.acefitness.org/resources/everyone/exercise-library/'
