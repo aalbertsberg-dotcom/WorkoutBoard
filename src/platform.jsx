@@ -1218,13 +1218,31 @@ export function PlanPage({
     }
   }
 
+  const previewScrollTimer=useRef(null)
+  const scrollToProgram=(element,focus)=>{
+    if(!element)return
+    // Account for sticky header and desktop nav; do not place a heading behind either.
+    const top=Math.max(0,...Array.from(document.querySelectorAll('.app-header,.primary-nav')).filter(el=>getComputedStyle(el).position==='sticky'&&el.getBoundingClientRect().height>0).map(el=>el.getBoundingClientRect().bottom))
+    element.style.scrollMarginTop=Math.ceil(Math.max(12,top+12))+'px'
+    element.scrollIntoView({behavior:'auto',block:'start'})
+    focus?.focus({preventScroll:true})
+  }
+  useEffect(()=>()=>clearTimeout(previewScrollTimer.current),[])
+  const returnToProgramList=()=>{
+    clearTimeout(previewScrollTimer.current)
+    const card=Array.from(document.querySelectorAll('[data-program-preview-key]')).find(el=>el.dataset.programPreviewKey===preview?.key)
+    const target=card||document.querySelector('.program-picker-toolbar')
+    scrollToProgram(target,card?.querySelector('button[data-preview-trigger]')||target?.querySelector('input'))
+  }
   const openPreview = key => {
     if(document.activeElement instanceof HTMLElement)document.activeElement.blur()
     setSharedPreview(null)
     setPreviewKey(key)
     setPreviewWeek(1)
     setPreviewDay(0)
-    setTimeout(()=>document.getElementById('program-preview')?.scrollIntoView({behavior:'smooth',block:'start'}),80)
+    setExpandedPreviewDay(null)
+    clearTimeout(previewScrollTimer.current)
+    previewScrollTimer.current=setTimeout(()=>scrollToProgram(document.getElementById('program-preview'),document.getElementById('program-preview-title')),80)
   }
 
   const snapshotProgram = p => ({
@@ -1582,7 +1600,7 @@ export function PlanPage({
   const ProgramCard=({p})=>{
     const length=p.durationLabel || (p.weeksCount?(`${p.weeksCount} weeks`):'Program')
     const frequency=p.frequencyLabel||(p.daysPerWeek?(`${p.daysPerWeek} day${p.daysPerWeek===1?'':'s'}/wk`):'')
-    return <article className={'archive-card simplified-program-card '+(previewKey===p.key?'selected':'')}>
+    return <article data-program-preview-key={p.key} className={'archive-card simplified-program-card '+(previewKey===p.key?'selected':'')}>
       <div className="archive-card-head">
         <span className="program-length">{length}{frequency?' · '+frequency:''}</span>
         <button className={'favorite-button '+(favorites.includes(p.key)?'active':'')} onClick={()=>toggleFavorite(p.key)} title="Favorite">{favorites.includes(p.key)?'★':'☆'}</button>
@@ -1590,7 +1608,7 @@ export function PlanPage({
       <h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}
             <small className="program-calculation-basis">Weight basis: {calculationByKey[p.key]?.label||"Not confirmed"}</small>
       <div className="program-meta"><span>{p.category}</span></div>
-      <button className="wide-button" onClick={()=>openPreview(p.key)}>Preview</button>
+      <button type="button" data-preview-trigger="true" className="wide-button" onClick={()=>openPreview(p.key)}>Preview</button>
     </article>
   }
 
@@ -1711,10 +1729,11 @@ export function PlanPage({
         {!availablePrograms.length&&!baselineSearchMatch&&<div className="empty-state action-empty"><strong>No programs match.</strong><button onClick={()=>{setSearch('');setCategory('All')}}>Clear filters</button></div>}
       </div>
 
-      {preview&&<section className="program-preview-card" id="program-preview">
+      {preview&&<section className="program-preview-card" id="program-preview" aria-labelledby="program-preview-title">
+        <button type="button" className="program-preview-return" onClick={returnToProgramList}>← Back to program list</button>
         <div className="preview-head">
-          <div><span className="card-label">PROGRAM PREVIEW</span><h2>{preview.name}</h2>{preview.author&&<small className="program-author">By {preview.author}</small>}<p>{preview.description}</p></div>
-          <button className={'favorite-button large '+(favorites.includes(preview.key)?'active':'')} onClick={()=>toggleFavorite(preview.key)}>{favorites.includes(preview.key)?'★':'☆'}</button>
+          <div><span className="card-label">PROGRAM PREVIEW</span><h2 id="program-preview-title" tabIndex={-1}>{preview.name}</h2>{preview.author&&<small className="program-author">By {preview.author}</small>}<p>{preview.description}</p></div>
+          <button type="button" aria-label={favorites.includes(preview.key)?'Remove program from favorites':'Add program to favorites'} aria-pressed={favorites.includes(preview.key)} className={'favorite-button large '+(favorites.includes(preview.key)?'active':'')} onClick={()=>toggleFavorite(preview.key)}>{favorites.includes(preview.key)?'★':'☆'}</button>
         </div>
         <div className="preview-facts">
           <div><span>Category</span><strong>{preview.category}</strong></div>
