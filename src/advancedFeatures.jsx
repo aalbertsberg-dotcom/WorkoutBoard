@@ -1,4 +1,5 @@
 import {confirmWorkset,noticeWorkset,DialogPortal} from './worksetDialogs'
+import {GuidanceSettings} from './TrainingGuidance.jsx'
 import {buildAccountBackup,mergeAccountBackup} from './accountBackup.js'
 import {encryptAccountBackup,openAccountBackup} from './encryptedBackup.js'
 import './backupSecurity.css'
@@ -662,6 +663,7 @@ export function WorkoutSettingsPanel({session}) {
       <label className="settings-row"><div><strong>Equipment profile</strong><span>Choose the gym/equipment set you are using now.</span></div><select value={profiles.find(x=>x.is_active)?.id||''} onChange={e=>activateProfile(e.target.value)}><option value="">No active profile</option>{profiles.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>
     </div>
 
+    <GuidanceSettings key={session.user.id} userId={session.user.id}/>
     {message&&<div className="status-message">{message}</div>}
   </section>
 }

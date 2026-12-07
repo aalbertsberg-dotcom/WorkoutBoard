@@ -9847,3 +9847,8 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   .program-preview-modal .schedule-row{grid-template-columns:minmax(0,1fr)}
   .program-preview-modal .program-preview-return{width:100%}
 }
+
+/* Optional guidance never blocks completing or reviewing a workout. */
+.guidance-section{display:grid;gap:10px;min-width:0}.guidance-section>summary{cursor:pointer;min-height:44px;padding:8px 0;font-weight:750}.guidance-feelings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.guidance-feelings button,.guidance-feelings>div{min-height:44px;border:1px solid #425774;border-radius:10px;background:#142238;color:#e7edf5;padding:9px;font-weight:700;font-size:13px;overflow-wrap:anywhere}.guidance-feelings button.selected{border-color:#a5d66d;background:#263e1d;color:#e1ffbd}.guidance-feelings>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.guidance-recommendation{display:grid;gap:6px;padding:10px 0;border-top:1px solid #34465f}.guidance-recommendation p,.guidance-section p{margin:0;font-size:13px;line-height:1.45}.guidance-demo-link{display:inline-flex;align-items:center;min-height:44px;color:#b9dcff;overflow-wrap:anywhere}
+
+.guidance-history{min-width:0;overflow-wrap:anywhere;margin:8px 0}.guidance-history>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}.guidance-history .guidance-section{margin-top:8px}.guidance-feelings>button{white-space:normal;min-width:0}.guidance-recommendation>button{min-height:44px;white-space:normal}.exercise-name-line,.exercise-heading-line,.assist-name-with-alt,.supplemental-movement-line{flex-wrap:wrap;min-width:0}

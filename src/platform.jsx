@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import {ProgramSuggestions} from './TrainingGuidance.jsx'
 import {progressWorkoutLink} from './historyNavigation.js'
 import {completedMainLiftSets,strengthTrendFromCompletedSets,completedStrengthSets} from './personalRecords.js'
 import { supabase } from './supabase'
@@ -1686,6 +1687,7 @@ export function PlanPage({
         })}</div>
       </section>}
 
+      <ProgramSuggestions key={session.user.id} userId={session.user.id} catalog={allPrograms} tracking={tracking} onPreview={openPreview}/>
       <section className="library-toolbar simple-card program-picker-toolbar">
         <div className="section-heading"><div><span className="card-label">PROGRAM LIBRARY</span><h3>Find your next program</h3></div><button className="mini-action" onClick={()=>{setSubmitMode('upload');setShowSubmit(v=>!v)}}>{showSubmit?'Close importer':'+ Upload / Add'}</button></div>
         <input className="text-input program-search" value={search} onChange={e=>setSearch(e.target.value)} enterKeyHint="search" onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}}} placeholder="Search 5/3/1, Squatober, powerbuilding…"/>
