@@ -8,7 +8,8 @@ test('program community is reachable from a specific program preview',()=>{
   const app=read('src/App.jsx')
   assert.match(platform,/import ProgramCommunity from '.\/ProgramCommunity.jsx'/)
   assert.match(platform,/<ProgramCommunity key=\{preview.key\} programName=\{preview.name\}/)
-  assert.match(platform,/onOpenCommunity=\{onOpenCommunity\}/)
+  assert.match(platform,/onOpenCommunity=\{onOpenCommunity\?\(\)=>\{[^\n]*setPreviewOpen\(false\);onOpenCommunity\(\)\}:null\}/)
+  assert.match(platform,/const \{planPreviewKey,\.\.\.state\}=window\.history\.state/)
   assert.match(app,/onOpenCommunity=\{\(\)=>\{setTogetherView\('feed'\);navigateTo\('together'\)\}\}/)
 })
 test('cohort activity looks up only shared posts for this exact program',()=>{
