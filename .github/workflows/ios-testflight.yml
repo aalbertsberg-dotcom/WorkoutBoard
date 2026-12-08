@@ -12,10 +12,10 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: Verify Apple signing secrets exist
@@ -70,14 +70,48 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN"
           security import "$RUNNER_TEMP/ios-distribution.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           PROFILE_FILE="$RUNNER_TEMP/WorkSet-AppStore.mobileprovision"
           echo "$PROFILE" | base64 -D > "$PROFILE_FILE"
           security cms -D -i "$PROFILE_FILE" > "$RUNNER_TEMP/workset-profile.plist"
           PROFILE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/workset-profile.plist")
-          cp "$PROFILE_FILE" "$HOME/Library/MobileDevice/Provisioning Profiles/"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/workset-profile.plist")
+          PROFILE_APP_ID=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$RUNNER_TEMP/workset-profile.plist")
+          test "$PROFILE_APP_ID" = "$TEAM_ID.com.workset.mobile" || { echo "Provisioning profile does not match WorkSet's team and bundle ID"; exit 1; }
+          for PROFILE_DIR in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$PROFILE_DIR"
+            cp "$PROFILE_FILE" "$PROFILE_DIR/$PROFILE_UUID.mobileprovision"
+          done
           echo "IOS_PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
           echo "IOS_TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+      - name: Configure app-target signing only
+        run: |
+          set -euo pipefail
+          # xcodebuild signing overrides apply to every workspace target, including Pods.
+          # Set distribution signing on the app's Release configuration instead.
+          if ! ruby -e 'require "xcodeproj"' >/dev/null 2>&1; then
+            gem install xcodeproj --user-install --no-document
+          fi
+          export WORKSET_IOS_APP_VERSION="$(node -p "require('./package.json').version")"
+          ruby - <<'RUBY'
+          require 'xcodeproj'
+          project = Xcodeproj::Project.open('ios/App/App.xcodeproj')
+          target = project.targets.find { |t| t.name == 'App' && t.product_type == 'com.apple.product-type.application' }
+          abort 'WorkSet app target not found' unless target
+          release = target.build_configurations.find { |c| c.name == 'Release' }
+          abort 'WorkSet Release configuration not found' unless release
+          settings = release.build_settings
+          settings.delete_if { |key, _| key.match?(/\A(?:CODE_SIGN_IDENTITY|PROVISIONING_PROFILE|PROVISIONING_PROFILE_SPECIFIER|CODE_SIGN_STYLE|DEVELOPMENT_TEAM)(?:\[|\z)/) }
+          settings['CODE_SIGN_STYLE'] = 'Manual'
+          settings['DEVELOPMENT_TEAM'] = ENV.fetch('IOS_TEAM_ID')
+          settings['CODE_SIGN_IDENTITY'] = 'Apple Distribution'
+          settings['PROVISIONING_PROFILE_SPECIFIER'] = ENV.fetch('IOS_PROFILE_NAME')
+          settings['MARKETING_VERSION'] = ENV.fetch('WORKSET_IOS_APP_VERSION')
+          settings['CURRENT_PROJECT_VERSION'] = ENV.fetch('GITHUB_RUN_NUMBER')
+          attributes = project.root_object.attributes['TargetAttributes'] ||= {}
+          (attributes[target.uuid] ||= {})['ProvisioningStyle'] = 'Manual'
+          project.save
+          puts 'Configured distribution signing for App Release only; CocoaPods signing settings unchanged.'
+          RUBY
       - name: Archive WorkSet for iPhone distribution
         run: |
           xcodebuild \
@@ -86,10 +120,6 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/WorkSet.xcarchive" \
-            DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
-            CODE_SIGN_STYLE=Manual \
-            PROVISIONING_PROFILE_SPECIFIER="$IOS_PROFILE_NAME" \
-            'CODE_SIGN_IDENTITY=Apple Distribution' \
             archive
       - name: Export signed App Store IPA
         run: |
