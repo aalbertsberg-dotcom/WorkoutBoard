@@ -19,7 +19,7 @@ export function describeOutdoorGps({outdoor={},running=false,permission='prompt'
   const points=Array.isArray(outdoor?.points)?outdoor.points:[]
   const routeRecording=points.length>=2&&Number(outdoor?.distance_m||0)>0
   if(permission==='denied'||health.error_code===1&&running){
-    return {phase:'blocked',label:'Location blocked',detail:'Allow location access in Chrome, then retry.',tone:'error',
+    return {phase:'blocked',label:'Location blocked',detail:'Allow precise location for WorkSet in device or browser settings, then retry.',tone:'error',
       gpsReady:false,stale:false,routeRecording:false}
   }
   if(!running){

@@ -3,8 +3,9 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { MIN_MOVING_SPEED_MPS,paceIsMeaningful,hasReliableOutdoorRoute,hasRecordingGaps,hasLiveGpsFix,gpsJitterFloorMeters,shouldSplitGpsTrack,gpsMovementAssessment,isNewGpsFix } from './trackingRules'
 import { createMotionStepCounter,effectiveSteps,readMotionMagnitude,initialMotionAccess,gpsMarkerCount } from './stepTracking'
-import { canTrackInBackground,nativeGpsDeviceName,startNativeLocationWatch,stopNativeLocationWatch } from './nativeLocation'
+import { canTrackInBackground,nativeGpsDeviceName,startNativeLocationWatch,stopNativeLocationWatch,checkNativeLocation,openNativeLocationSettings } from './nativeLocation'
 import PocketMode from './PocketMode'
+import {createNativeGpsWatcher,nativeGpsError} from './nativeGpsLifecycle.js'
 import {describeOutdoorGps} from './gpsStatus.js'
 
 export const METERS_PER_MILE=1609.344
@@ -180,8 +181,10 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
   const watchRef=useRef(null)
   const lastGpsFixAtRef=useRef(null)
   const candidateMovementRef=useRef(null)
-  const nativeWatchRef=useRef(null)
-  const nativeStartingRef=useRef(false)
+  const nativeWatcherRef=useRef(null)
+  if(!nativeWatcherRef.current)nativeWatcherRef.current=createNativeGpsWatcher({start:startNativeLocationWatch,stop:stopNativeLocationWatch})
+  const nativeCheckRef=useRef(null)
+  useEffect(()=>()=>nativeCheckRef.current?.abort(),[])
   const wakeLockRef=useRef(null)
   const wakeLockPendingRef=useRef(null)
   const [wakeStatus,setWakeStatus]=useState('checking')
@@ -242,7 +245,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
 
   useEffect(()=>{
     let cancelled=false
-    if(navigator.permissions?.query){
+    if(!canTrackInBackground()&&navigator.permissions?.query){
       navigator.permissions.query({name:'geolocation'}).then(result=>{
         if(cancelled)return
         setPermission(result.state)
@@ -384,11 +387,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
     }
     candidateMovementRef.current=null
     lastGpsFixAtRef.current=null
-    if(nativeWatchRef.current!=null){
-      const id=nativeWatchRef.current
-      nativeWatchRef.current=null
-      stopNativeLocationWatch(id).catch(()=>{})
-    }
+    nativeWatcherRef.current.stop()
   }
 
   const releaseWakeLock=async()=>{
@@ -445,23 +444,17 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
   const startWatch=async()=>{
     if(canTrackInBackground()){
       setWakeStatus('native')
-      if(nativeWatchRef.current!=null||nativeStartingRef.current)return
-      nativeStartingRef.current=true
-      setMessage('Starting '+nativeGpsDeviceName()+' background GPS…')
-      try{
-        const id=await startNativeLocationWatch(
-          pushPosition,
-          error=>setMessage(error?.message||'Native GPS permission or signal unavailable')
-        )
-        if(!runningRef.current)await stopNativeLocationWatch(id)
-        else{
-          nativeWatchRef.current=id
-          setMessage(nativeGpsDeviceName()+' background GPS active · tracking with screen locked')
-        }
-      }catch(error){
-        setMessage(error?.message||'Could not start Android background GPS')
-        setPermission('denied')
-      }finally{nativeStartingRef.current=false}
+      if(nativeWatcherRef.current.busy)return
+      nativeCheckRef.current?.abort()
+      setPermission('prompt')
+      recordGpsHeartbeat({error_code:null},true)
+      setMessage('Waiting for '+nativeGpsDeviceName()+' GPS location…')
+      await nativeWatcherRef.current.start(pushPosition,error=>{
+        const code=nativeGpsError(error)
+        recordGpsHeartbeat({error_code:code,error_at:new Date().toISOString()},true)
+        if(code===1)setPermission('denied')
+        setMessage(code===1?'Location blocked. Allow precise location in WorkSet app settings and retry.':'Native GPS unavailable. Try Retry GPS before continuing.')
+      })
       return
     }
     if(!navigator.geolocation){
@@ -513,7 +506,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
     const onVisible=()=>{
       if(document.visibilityState==='visible'&&running){
         requestWakeLock()
-        if(watchRef.current==null&&nativeWatchRef.current==null&&!nativeStartingRef.current)startWatch()
+        if(watchRef.current==null&&!nativeWatcherRef.current.busy)startWatch()
       }else if(document.visibilityState!=='visible'&&running){
         setWakeStatus('hidden')
       }
@@ -598,15 +591,14 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
   const gpsReady=gpsUi.gpsReady
   const gpsDisplayStatus=gpsUi.label
   const checkGps=()=>{
-    if(!navigator.geolocation?.getCurrentPosition){
+    if(!canTrackInBackground()&&!navigator.geolocation?.getCurrentPosition){
       setGpsCheckResult('Location is unavailable in this browser.')
       return
     }
     if(gpsCheckBusy)return
     setGpsCheckBusy(true)
     setGpsCheckResult('Checking phone location…')
-    navigator.geolocation.getCurrentPosition(
-      position=>{
+    const success=position=>{
         setGpsCheckBusy(false)
         const accuracy=Number(position.coords?.accuracy)
         setPermission('granted')
@@ -619,20 +611,24 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
         },true)
         setGpsCheckResult('Location verified · a route records only after Start.')
         if(runningRef.current)pushPosition(position)
-      },
-      error=>{
+      }
+    const failure=error=>{
         setGpsCheckBusy(false)
+        if(error?.code==='cancelled')return
         if(error?.code===1)setPermission('denied')
         recordGpsHeartbeat({
           preflight_at:null,preflight_accuracy_m:null,preflight_error_code:error?.code||'unknown'
         },true)
         setGpsCheckResult(error?.code===1
-          ?'Location blocked. In Chrome, allow Location for this site.'
+          ? (canTrackInBackground()?'Location blocked. Enable precise location in WorkSet app settings.':'Location blocked. In Chrome, allow Location for this site.')
           :error?.code===2?'Location unavailable. Try outdoors and check phone Location settings.'
           :'Location check timed out. Try again outdoors.')
-      },
-      {enableHighAccuracy:true,maximumAge:0,timeout:15000}
-    )
+      }
+    if(canTrackInBackground()){
+      const controller=new AbortController()
+      nativeCheckRef.current=controller
+      checkNativeLocation(controller.signal).then(success,error=>failure({code:error?.code==='cancelled'?'cancelled':nativeGpsError(error)})).finally(()=>{if(nativeCheckRef.current===controller)nativeCheckRef.current=null})
+    }else navigator.geolocation.getCurrentPosition(success,failure,{enableHighAccuracy:true,maximumAge:0,timeout:15000})
   }
   const retryGps=()=>{
     if(!running)return
@@ -666,6 +662,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
       {!running&&<button type="button" className="secondary-action" onClick={checkGps} disabled={gpsCheckBusy}>
         {gpsCheckBusy?'Checking GPS…':'Check GPS before starting'}
       </button>}
+      {canTrackInBackground()&&permission==='denied'&&<button type="button" className="secondary-action" onClick={()=>openNativeLocationSettings().catch(()=>setMessage('Open WorkSet location permissions in phone Settings.'))}>Open location settings</button>}
       {running&&(gpsStale||permission==='denied'||!gpsReady)&&
         <button type="button" className="secondary-action" onClick={retryGps}>Retry GPS</button>}
       {running&&gpsReady&&<small>GPS updates are arriving. Distance counts only confirmed movement.</small>}
