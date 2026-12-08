@@ -1,0 +1,81 @@
+name: WorkSet native compatibility validation
+
+# Compile both native wrappers without signing or publishing an APK/IPA.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'package.json'
+      - 'capacitor.config.json'
+      - 'native/**'
+      - 'scripts/configure-ios.sh'
+      - 'scripts/prepare-android-native.mjs'
+      - '.github/workflows/native-compatibility.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workset-native-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: ${{ matrix.platform }} native compile (no release)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            os: ubuntu-latest
+          - platform: ios
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        run: npm install
+      - name: Shared regression tests
+        run: npm test
+      - name: Compile web assets for native validation
+        run: npm run build:native
+        env:
+          WORKSET_NATIVE_BUILD: 'true'
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_workset_native_validation_only
+          VITE_PUBLIC_APP_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+      - name: Generate Android wrapper and sync plugins
+        if: matrix.platform == 'android'
+        run: |
+          npx cap add android
+          npx cap sync android
+          node scripts/prepare-android-native.mjs
+          node scripts/verify-android-back-config.mjs
+      - name: Compile Android debug wrapper
+        if: matrix.platform == 'android'
+        working-directory: android
+        run: bash ./gradlew --no-daemon assembleDebug
+      - name: Generate iOS wrapper and sync plugins
+        if: matrix.platform == 'ios'
+        run: |
+          npx cap add ios
+          npx cap sync ios
+          bash scripts/configure-ios.sh
+      - name: Compile unsigned iOS simulator
+        if: matrix.platform == 'ios'
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/WorkSet-iOS" CODE_SIGNING_ALLOWED=NO build
