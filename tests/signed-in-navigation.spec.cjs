@@ -1777,3 +1777,36 @@ test('iPhone regression: export a single completed workout without accessing acc
  await expect(summary).toContainText('990 lb')
  await expect(page.locator('.review-workout-editor')).toHaveCount(0)
  })
+
+
+test('iPhone regression: opened settings card aligns below header and update controls fit',async({page})=>{
+ await page.setViewportSize({width:390,height:740})
+ await page.emulateMedia({reducedMotion:'reduce'})
+ await signedIn(page)
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ const card=page.locator('[data-me-section="app-updates"]')
+ const toggle=card.locator('.me-section-toggle')
+ await toggle.click()
+ await expect(toggle).toHaveAttribute('aria-expanded','true')
+ await expect.poll(()=>page.evaluate(()=>{
+  const r=document.querySelector('[data-me-section="app-updates"]').getBoundingClientRect()
+  const h=document.querySelector('.app-header').getBoundingClientRect()
+  const nav=document.querySelector('.app-level-mobile-nav').getBoundingClientRect()
+  return r.top>=h.bottom-1&&r.top<=h.bottom+22&&r.bottom<=nav.top+1
+ })).toBe(true)
+ const buttons=await card.locator('.me-update-actions button').evaluateAll(nodes=>nodes.map(el=>({w:el.getBoundingClientRect().width,h:el.getBoundingClientRect().height,overflow:el.scrollWidth-el.clientWidth})))
+ expect(buttons).toHaveLength(2)
+ expect(Math.abs(buttons[0].w-buttons[1].w)).toBeLessThanOrEqual(1)
+ expect(Math.abs(buttons[0].h-buttons[1].h)).toBeLessThanOrEqual(1)
+ for(const b of buttons)expect(b.overflow).toBeLessThanOrEqual(1)
+ await toggle.click()
+ await expect(toggle).toHaveAttribute('aria-expanded','false')
+ const next=page.locator('[data-me-section="app-data"]>.me-section-title>.me-section-toggle')
+ await next.click()
+ await expect.poll(()=>page.evaluate(()=>{
+  const r=document.querySelector('[data-me-section="app-data"]').getBoundingClientRect()
+  const h=document.querySelector('.app-header').getBoundingClientRect()
+  return r.top>=h.bottom-1&&r.top<=h.bottom+22
+ })).toBe(true)
+})

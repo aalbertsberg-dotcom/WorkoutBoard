@@ -96,8 +96,7 @@ export default function MePage({
     openMeView(['shortcuts','preferences','security','app-data','app-updates','community'].includes(section)?'settings':'training',{track:section})
     setTrackTarget(section)
     setTrackRequest(request=>request+1)
-    setTimeout(()=>document.querySelector('[data-me-section="'+section+'"]')
-      ?.scrollIntoView({block:'start',behavior:'smooth'}),140)
+    // MeSection aligns itself after opening, including deep-link requests.
   }
   useEffect(()=>{if(autoOpenSection)jumpToTrack(autoOpenSection)},[autoOpenSection])
   useEffect(()=>{

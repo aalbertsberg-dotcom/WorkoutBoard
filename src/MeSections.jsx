@@ -1,11 +1,26 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 
 /** Accessible, intentionally closed-by-default section. Unopened tools are not mounted. */
 export function MeSection({id,title,description,children,icon='◇',openOnRequest=0}){
   const [open,setOpen]=useState(openOnRequest>0)
+  const cardRef=useRef(null)
   useEffect(()=>{if(openOnRequest>0)setOpen(true)},[openOnRequest])
+  // Align an opened card below the actual sticky header, not behind it.
+  // Never move the page on collapse, or while a user is typing inside a card.
+  useEffect(()=>{
+    if(!open)return
+    const frame=requestAnimationFrame(()=>{
+      const card=cardRef.current
+      if(!card?.isConnected)return
+      const occupied=[...document.querySelectorAll('.app-header,.primary-nav')].filter(el=>el.getClientRects().length).reduce((bottom,el)=>Math.max(bottom,el.getBoundingClientRect().bottom),0)
+      const top=window.scrollY+card.getBoundingClientRect().top-Math.max(0,occupied)-10
+      const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      window.scrollTo({top:Math.max(0,top),behavior:reduce?'auto':'smooth'})
+    })
+    return()=>cancelAnimationFrame(frame)
+  },[open,openOnRequest])
   const panelId='me-section-'+id
-  return <section className={'me-collapsible'+(open?' is-open':'')} data-me-section={id}>
+  return <section ref={cardRef} className={'me-collapsible'+(open?' is-open':'')} data-me-section={id}>
     <h3 className="me-section-title">
       <button type="button" className="me-section-toggle"
         aria-controls={panelId} aria-expanded={open} onClick={()=>setOpen(value=>!value)}>
