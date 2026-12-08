@@ -4,7 +4,7 @@ import {createRoot} from 'react-dom/client'
 
 // All WorkSet-owned confirmations use one visible, keyboard-accessible modal.
 // Unlike an inline card, this portal never inherits the page's scroll position.
-export function DialogPortal({children,onDismiss,label='WorkSet confirmation'}){
+export function DialogPortal({children,onDismiss,label='WorkSet confirmation',role='alertdialog'}){
   const panelRef=useRef(null)
   const dismissRef=useRef(onDismiss)
   dismissRef.current=onDismiss
@@ -39,7 +39,7 @@ export function DialogPortal({children,onDismiss,label='WorkSet confirmation'}){
   return createPortal(<div className="workset-dialog-backdrop" onMouseDown={e=>{
     if(e.target===e.currentTarget)dismissRef.current?.()
   }}>
-    <section ref={panelRef} className="workset-dialog-panel" role="alertdialog" aria-modal="true" aria-label={label} tabIndex={-1}>
+    <section ref={panelRef} className="workset-dialog-panel" role={role} aria-modal="true" aria-label={label} tabIndex={-1}>
       {children}
     </section>
   </div>,document.body)
