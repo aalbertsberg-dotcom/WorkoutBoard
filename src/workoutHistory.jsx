@@ -257,6 +257,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
               <button type="button" className="secondary-action danger-lite" onClick={()=>{setDeleting(true);setEditing(false)}}>Delete</button>
             </div>}
         </div>
+        {!editing&&<WorkoutExport key={selected.id} row={selected}/>}
         {!editing&&<details className="history-workout-summary" key={selected.id} open>
           <summary>Workout summary</summary>
           <div className="history-summary-content">
@@ -289,7 +290,6 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
           {counts.rows.length?<CompletionReviewDetails summary={{workout}} showNotes={false}/>:<p className="history-note">No individual sets were recorded for this workout.</p>}
         </>}
         {!selected.__legacy&&<WorkoutFeelingHistory key={session.user.id+':'+selected.id} userId={session.user.id} sessionId={selected.id}/>}
-        <WorkoutExport key={selected.id} row={selected}/>
         {(workout.note||workout.notes)&&<div className="history-notes"><strong>Notes</strong><p>{workout.note||workout.notes}</p></div>}
           </div>
         </details>}

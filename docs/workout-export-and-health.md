@@ -10,3 +10,5 @@ Apple developer enrollment, bundle identifier ownership, provisioning, GitHub en
 
 ## WHOOP manual transfer
 WorkSet formats completed strength sets as plain text with explicit pounds and no account IDs or notes. Open Export this workout → Export for WHOOP → Copy for WHOOP. In WHOOP Strength Trainer, use Generate with WHOOP AI if present, paste, review, and link to the existing activity. Official WHOOP Coach documentation describes the feature as coming soon, so actual availability must be verified on Nathan’s account. No claim of an official import format, direct integration or verified AI parsing. No other app required. Clipboard fallback provides selectable text. Recovered-only and non-strength workouts do not show this action.
+
+2.15.2 candidate: Export workout near the summary heading opens a compact dialog with Copy for WHOOP immediately visible. Preview is optional and opens automatically if clipboard access fails. WHOOP import availability is unchanged; no external account connection. CSV/JSON and summary sharing are retained.
