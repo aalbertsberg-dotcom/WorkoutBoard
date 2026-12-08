@@ -34,3 +34,6 @@ The unsigned CI build should pass **before** attempting TestFlight. Never send A
 - Step estimates in the WebView are **not** yet a verified background iOS pedometer. Native step counting may be added after locked-screen GPS is validated.
 
 The Android release is unchanged; avoid interpreting a simulator build as a real-device location test.
+
+## Branding and first signed upload
+Every iOS configuration now generates an opaque, full-bleed 1024px AppIcon from the existing public/icon.svg, preserving the established WorkSet logo. The simulator and signed build share this step; signed archive validation also checks the compiled asset catalog and primary icon entry. Verify the actual icon in TestFlight and on a real iPhone before external beta or App Store submission. Build 3 (2.15.2) uploaded successfully using Xcode 26.3/iOS 26.2; Apple reported no errors and two April 2027 requirements warnings. Use a NEW manual workflow run from main for the branded replacement, not a rerun of build 3. No secret or certificate changes required.

@@ -35,3 +35,6 @@ fi
 # Never request location at launch. The background watcher requests consent
 # only when a user explicitly starts a GPS workout.
 echo "Configured WorkSet iOS location, motion and camera descriptions."
+
+# Reapply official branding after every generated Capacitor wrapper.
+node scripts/prepare-ios-icon.mjs
