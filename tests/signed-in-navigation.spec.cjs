@@ -1765,7 +1765,7 @@ test('iPhone regression: export a single completed workout without accessing acc
  const section=summary.getByRole('region',{name:'Export this workout'})
  await section.getByRole('button',{name:/Export this workout/}).click()
  await section.getByRole('button',{name:'Export for WHOOP',exact:true}).click()
- const field=section.getByLabel('Workout text',{exact:true})
+ const field=section.getByRole('textbox',{name:'Workout text',exact:true})
  await expect(field).toBeVisible()
  const text=await field.inputValue()
  expect(text).toContain('Bench Press')

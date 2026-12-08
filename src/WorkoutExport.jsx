@@ -53,7 +53,7 @@ export default function WorkoutExport({row}){
      <p>In WHOOP, open Strength Trainer → Generate with WHOOP AI. Paste the workout, check exercises, weights and reps, then link your existing activity. Avoid creating a duplicate.</p>
      <button type="button" className="primary-action" onClick={copyForWhoop}>Copy for WHOOP</button>
      {whoopStatus&&<p role="status">{whoopStatus}</p>}
-     <label>Workout text<textarea ref={whoopTextRef} readOnly rows={5} value={whoopText}/></label>
+     <label>Workout text<textarea aria-label="Workout text" ref={whoopTextRef} readOnly rows={5} value={whoopText}/></label>
      <small>Missing set details are omitted. Unrecorded loads are identified, not guessed. WHOOP availability and AI interpretation may vary.</small>
     </div>}
    </div>}
