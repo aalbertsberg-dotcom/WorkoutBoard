@@ -18,6 +18,41 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Select App Store compatible Xcode and verify iOS SDK
+        run: |
+          set -euo pipefail
+          # The macOS 15 image can default to Xcode 16.4 even with Xcode 26 installed.
+          # Choose a stable installed Xcode 26 with a usable device SDK.
+          XCODE_PATH="$(python3 - <<'PY'
+          import pathlib, re, subprocess, os
+          candidates = []
+          for app in pathlib.Path('/Applications').glob('Xcode_*.app'):
+              match = re.fullmatch(r'Xcode_(26(?:\.[0-9]+)*)\.app', app.name)
+              if match:
+                  candidates.append((tuple(map(int, match.group(1).split('.'))), app))
+          for _, app in sorted(candidates, key=lambda item: item[0], reverse=True):
+              developer = app / 'Contents/Developer'
+              try:
+                  sdk = subprocess.check_output(
+                      ['/usr/bin/xcrun', '--sdk', 'iphoneos', '--show-sdk-version'],
+                      env={**os.environ, 'DEVELOPER_DIR': str(developer)},
+                      stderr=subprocess.DEVNULL, text=True).strip()
+                  if int(sdk.split('.')[0]) >= 26:
+                      print(developer)
+                      break
+              except (subprocess.CalledProcessError, ValueError):
+                  continue
+          else:
+              raise SystemExit('No stable Xcode 26 with an iOS 26+ device SDK found on runner')
+          PY
+          )"
+          sudo xcode-select --switch "$XCODE_PATH"
+          echo "DEVELOPER_DIR=$XCODE_PATH" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR="$XCODE_PATH"
+          xcodebuild -version
+          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iOS device SDK: $SDK_VERSION"
+          test "${SDK_VERSION%%.*}" -ge 26
       - name: Verify Apple signing secrets exist
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -121,6 +156,17 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/WorkSet.xcarchive" \
             archive
+      - name: Verify signed archive SDK and bundle identity
+        run: |
+          set -euo pipefail
+          PLIST="$RUNNER_TEMP/WorkSet.xcarchive/Products/Applications/App.app/Info.plist"
+          SDK=$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$PLIST")
+          echo "Archive SDK: $SDK"
+          case "$SDK" in
+            iphoneos26|iphoneos26.*|iphoneos27|iphoneos27.*) ;;
+            *) echo "Archive uses an unsupported iOS SDK"; exit 1 ;;
+          esac
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")" = "com.workset.mobile"
       - name: Export signed App Store IPA
         run: |
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
