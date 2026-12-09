@@ -98,8 +98,8 @@ test('iPhone regression: existing sign-in does not call external password screen
  await expect(form.getByRole('button',{name:'Sign in',exact:true})).toBeEnabled()
 })
 
-test('optional free workout builder generates and starts an editable equipment-matched session',async({page})=>{
- await page.route('https://example.supabase.co/**',route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},contentType:'application/json',body:'[]'}))
+test('iPhone regression: optional free workout builder generates and starts an editable equipment-matched session',async({page})=>{
+ await page.route(/^https:\/\/example\.supabase\.co\/|^http:\/\/127\.0\.0\.1:4174\/(?:auth|rest)\/v1\//,route=>route.fulfill({status:route.request().method()==='OPTIONS'?204:200,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info,x-supabase-api-version'},contentType:'application/json',body:route.request().method()==='OPTIONS'?'':'[]'}))
  await page.goto('/tests/fixtures/smoke.html?builder=1')
  const builder=page.getByRole('region',{name:'Build something for you'})
  await builder.getByRole('button',{name:'Generate preview'}).click()

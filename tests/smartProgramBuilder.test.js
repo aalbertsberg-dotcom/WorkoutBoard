@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {validateReviewedProgram,normalizeReviewedProgram,importedProgramFromLibrary,makePlannedFromImported} from '../src/importedPrograms.js'
 import {buildSmartProgram,profileEquipment,standaloneSmartWorkout,likelyEmailTypo,GOALS} from '../src/smartProgramBuilder.js'
 test('equipment profiles map known aliases without assuming unlisted gear',()=>{
  assert.deepEqual(profileEquipment(['Rack','Barbell','Dumbbells','unknown']),['Bodyweight','Squat rack','Barbell','Dumbbells'])
@@ -41,4 +42,17 @@ test('common email typo blocked only for known domains; plus aliases unchanged',
 test('short full body includes pushing and pulling; cable access supports an actual cable movement',()=>{
  const p=buildSmartProgram({weeks:1,days:1,minutes:20,equipment:['Bodyweight','Cable machine']})
  assert.deepEqual(p.weeks[0].days[0].exercises.map(x=>x.name),['Bodyweight Squat','Cable Chest Press','Cable Row'])
+})
+
+test('four-week generated program round-trips through existing reviewed library and runner',()=>{
+ const draft=buildSmartProgram({weeks:4,days:3,equipment:['Bodyweight','Barbell','Squat rack','Bench'],maxes:{Bench:200}})
+ assert.deepEqual(validateReviewedProgram(draft),[])
+ const normalized=normalizeReviewedProgram(draft)
+ const program=importedProgramFromLibrary({id:'synthetic-program',status:'active',name:draft.name,weeks_count:4,plan:{schema_version:1,reviewed:true,source_file:'WorkSet Smart Program Builder',weeks:normalized.weeks}})
+ assert.equal(program.weeksCount,4)
+ assert.equal(program.getWeek(4).length,3)
+ const planned=makePlannedFromImported(program,1,0,'2026-12-09')
+ assert.equal(planned.workout.imported_program_id,'synthetic-program')
+ assert.ok(planned.workout.exercises.every(e=>e.setProgress.length>0))
+ assert.equal(planned.workout.exercises.find(e=>e.name==='Bench').setProgress[0].weight,80)
 })

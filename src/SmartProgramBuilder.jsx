@@ -22,7 +22,7 @@ export default function SmartProgramBuilder({session,displayName='',oneRepMaxes=
  },[session?.user?.id])
  const change=(setter,value)=>{setter(value);setDraft(null);setError('')}
  const preview=()=>{
-  setError('')
+  changed.current=true;setError('')
   try{setDraft(buildSmartProgram({weeks:single?1:weeks,days:single?1:days,goal,minutes,equipment,maxes:oneRepMaxes}));setSelectedWeek(0)}
   catch(e){setError(e.message)}
  }
