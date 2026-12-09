@@ -2,8 +2,19 @@ import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {DialogPortal} from '../../src/worksetDialogs.jsx'
 import PocketMode from '../../src/PocketMode.jsx'
+import AccountDeletionPanel from '../../src/AccountDeletionPanel.jsx'
 import '../../src/styles.css'
 
+// Synthetic-only account lifecycle; never contacts the actual service.
+let deletionState={status:'active',purgeAt:null}
+const deletionRequest=async(action,password)=>{
+ if(action==='status')return deletionState
+ if(password!=='fixture-password')throw Error('Verification failed')
+ if(action==='schedule')deletionState={status:'scheduled',purgeAt:'2027-01-08T14:00:00.000Z'}
+ if(action==='restore')deletionState={status:'active',purgeAt:null}
+ if(action==='delete_now')deletionState={status:'purging',purgeAt:'2026-12-09T14:00:00.000Z'}
+ return deletionState
+}
 function TestFixture(){
   const [confirming,setConfirming]=useState(false)
   const [pocket,setPocket]=useState(false)
@@ -16,6 +27,7 @@ function TestFixture(){
       <button type="button" onClick={()=>setPocket(true)}>Open Pocket Mode</button>
       <button type="button" className="danger-lite" onClick={()=>setTemplateRemoved(true)}>Remove template</button>
       {templateRemoved&&<span role="status">Template removal action reached</span>}
+      {new URLSearchParams(window.location.search).has('deletion')&&<AccountDeletionPanel request={deletionRequest}/>}
     </main>
     {confirming&&<DialogPortal label="Delete this workout?" onDismiss={()=>setConfirming(false)}>
       <h3>Delete this workout?</h3>
