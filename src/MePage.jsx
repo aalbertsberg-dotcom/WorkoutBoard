@@ -376,6 +376,7 @@ export default function MePage({
           {inviteState&&<p role="status" className="me-inline-status">{inviteState}</p>}
         </div>
         <FeedbackPanel session={session} profile={profile}/>
+        <div className="me-inner-card"><h4>WorkSet support</h4><p>Get help with your account, workouts, syncing and app updates.</p><a href="https://aalbertsberg-dotcom.github.io/WorkoutBoard/support/" target="_blank" rel="noopener noreferrer">Open support website</a></div>
         <div className="me-inner-card"><h4>App diagnostics</h4><p>Export a small local report of app errors and version information. No messages, workouts, account identifiers or authentication data are included.</p><button type="button" className="wide-button" onClick={downloadDiagnostics}>Export diagnostics</button></div>
       </MeSection>
     </div>

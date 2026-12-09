@@ -1087,6 +1087,7 @@ function AuthScreen() {
     </>}
     {message&&<div className="auth-message" role="status">{message}</div>}
     {!Capacitor.isNativePlatform()&&<p className="auth-android-download"><a href={import.meta.env.BASE_URL+'android/'}>Download WorkSet for Android (.apk)</a><small>No WorkSet account required to download.</small></p>}
+    <p className="auth-provider-attribution"><a href="https://aalbertsberg-dotcom.github.io/WorkoutBoard/support/" target="_blank" rel="noopener noreferrer">WorkSet support</a></p>
     <p className="auth-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p>
   </section></main>
 }

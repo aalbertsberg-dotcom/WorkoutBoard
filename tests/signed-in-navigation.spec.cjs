@@ -1822,3 +1822,27 @@ test('iPhone regression: opened settings card aligns below header and update con
   return r.top>=h.bottom-1&&r.top<=h.bottom+22
  })).toBe(true)
 })
+
+test('New account retains usable navigation after focus loss and return',async({page})=>{
+ await signedIn(page,{newSignup:true})
+ const dialog=page.getByRole('alertdialog',{name:'WorkSet welcome tour'})
+ await expect(dialog).toBeVisible()
+ await dialog.getByRole('button',{name:'Skip'}).click()
+ await expect(dialog).toHaveCount(0)
+ const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
+ await expect(nav).toBeVisible()
+ await nav.getByRole('button',{name:'Plan',exact:true}).click()
+ await expect(page.locator('.app-header h1')).toHaveText('Plan')
+ await page.evaluate(()=>{
+   window.dispatchEvent(new Event('blur'))
+   document.dispatchEvent(new Event('visibilitychange'))
+   window.dispatchEvent(new Event('focus'))
+ })
+ await expect(nav).toBeVisible()
+ await expect(page.locator('.app-header h1')).toHaveText('Plan')
+ await nav.getByRole('button',{name:'Me',exact:true}).click()
+ await expect(page.locator('.app-header h1')).toHaveText('Me')
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ await page.getByRole('button',{name:/Community & Support/}).click()
+ await expect(page.getByRole('link',{name:'Open support website'})).toHaveAttribute('href','https://aalbertsberg-dotcom.github.io/WorkoutBoard/support/')
+})
