@@ -45,7 +45,7 @@ export function workoutExportText(doc){
  for(const e of doc.exercises){
   lines.push('',e.name)
   for(const s of e.sets)if(s.status==='Completed')lines.push([s.label,s.weight_lb!==null?s.weight_lb+' lb':null,s.reps!==null?s.reps+' reps':null].filter(Boolean).join(' · '))
-  if(!e.sets.length)lines.push(e.completed_sets+' recorded sets · individual details unavailable')
+  if(!e.sets.length)lines.push(e.details_available?'No completed sets':doc.exact_set_details_available===false?e.completed_sets+' recorded sets · individual details unavailable':'No individual sets recorded')
  }
  return lines.join('\n')
 }

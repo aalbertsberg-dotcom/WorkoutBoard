@@ -1,3 +1,5 @@
+import ExerciseFeedback from './ExerciseFeedback.jsx'
+import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
 import {DialogPortal,OverlayPortal} from './worksetDialogs'
 import {ExerciseGuide} from './TrainingGuidance.jsx'
 import {isNativeAndroid, WorksetUpdater, checkAndroidUpdate,canDownloadAndroid} from './androidUpdates.js'
@@ -957,7 +959,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
           payload:{
             session_id:sharedSessionId,
             user_id:planned.user_id,
-            workout:{...finalWorkout,shared_template:planned.workout?.shared_template||planned.workout,shared_meta:planned.workout?.shared_meta||null},
+            workout:withoutExerciseFeedback({...finalWorkout,shared_template:planned.workout?.shared_template||planned.workout,shared_meta:planned.workout?.shared_meta||null}),
             total_volume:Math.round(totalVolume),
             estimated_1rm:challengeTestEstimate||bestEstimated1rm||null,
             completed_at:now,
@@ -1071,11 +1073,11 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         await supabase.from('session_results').upsert({
           session_id:sharedSessionId,
           user_id:planned.user_id,
-          workout:{
+          workout:withoutExerciseFeedback({
             ...finalWorkout,
             shared_template:planned.workout?.shared_template||planned.workout,
             shared_meta:planned.workout?.shared_meta||null,
-          },
+          }),
           total_volume:Math.round(totalVolume),
           estimated_1rm:challengeTestEstimate||bestEstimated1rm||null,
           completed_at:now,
@@ -1311,7 +1313,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       }
       return <article
         id={'workout-exercise-'+i}
-        className={'flex-exercise '+(item.done?'done ':'')+(item.group?'grouped ':'')+(cardActivatable?'tappable-exercise ':'')+(i===focusedExerciseIndex?'current-exercise':'')}
+        className={'flex-exercise '+exerciseAccent(i)+' '+(item.done?'done ':'')+(item.group?'grouped ':'')+(cardActivatable?'tappable-exercise ':'')+(i===focusedExerciseIndex?'current-exercise':'')}
         key={item.id||i}
         role={cardActivatable?'button':undefined}
         tabIndex={cardActivatable?0:undefined}
@@ -1559,6 +1561,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
             </div>
           </>
         })()}
+        <ExerciseFeedback name={item.name} value={item} onChange={patch=>changeExercise(i,patch)} disabled={finishing||cancelling}/>
       </article>
     })}
 

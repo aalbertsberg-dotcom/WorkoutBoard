@@ -109,3 +109,18 @@ test('iPhone regression: optional free workout builder generates and starts an e
  await builder.getByRole('button',{name:'Start generated workout'}).click()
  await expect(page.getByRole('status')).toContainText('Started Hotel workout')
 })
+
+test('exercise observations remain independent while alternating between exercises',async({page})=>{
+ await page.goto('/tests/fixtures/smoke.html?exerciseFeedback=1')
+ const cards=page.locator('.flex-exercise')
+ await expect(cards.nth(0)).toHaveClass(/exercise-accent-a/)
+ await expect(cards.nth(1)).toHaveClass(/exercise-accent-b/)
+ await cards.nth(0).getByText('Notes & effort',{exact:true}).click()
+ await cards.nth(0).getByLabel('Notes for Deadlift').fill('Last set dead-stop')
+ await cards.nth(0).getByLabel('Deadlift RPE (1–10)').selectOption('9')
+ await cards.nth(1).getByText('Notes & effort',{exact:true}).click()
+ await cards.nth(1).getByLabel('Press RPE (1–10)').selectOption('7')
+ await expect(cards.nth(0).getByLabel('Notes for Deadlift')).toHaveValue('Last set dead-stop')
+ await expect(cards.nth(1).getByLabel('Notes for Press')).toHaveValue('')
+ await expect(cards.nth(0).getByLabel('Deadlift RPE (1–10)')).toHaveValue('9')
+})
