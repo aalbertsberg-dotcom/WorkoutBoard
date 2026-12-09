@@ -8,6 +8,7 @@ on:
       - 'supabase/staging/account-deletion-access-*.sql'
       - 'supabase/staging/account-deletion-erasure-*.sql'
       - 'supabase/staging/account-deletion-notice-*.sql'
+      - 'supabase/staging/account-deletion-auth-*.sql'
       - '.github/workflows/deletion-lifecycle-staging.yml'
   workflow_dispatch:
 permissions:
@@ -47,3 +48,8 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d workset_notice_fixture -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-notice-fixture.sql
           psql -h 127.0.0.1 -U postgres -d workset_notice_fixture -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-notice-outbox.sql
           psql -h 127.0.0.1 -U postgres -d workset_notice_fixture -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-notice-test.sql
+          createdb -h 127.0.0.1 -U postgres workset_auth_fixture
+          psql -h 127.0.0.1 -U postgres -d workset_auth_fixture -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-lifecycle.sql
+          psql -h 127.0.0.1 -U postgres -d workset_auth_fixture -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-auth-fixture.sql
+          psql -h 127.0.0.1 -U postgres -d workset_auth_fixture -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-auth-gate.sql
+          psql -h 127.0.0.1 -U postgres -d workset_auth_fixture -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-auth-test.sql

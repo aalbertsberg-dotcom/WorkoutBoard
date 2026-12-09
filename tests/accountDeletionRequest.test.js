@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {handleDeletionRequest,createPasswordReauthentication} from '../supabase/functions/_shared/accountDeletionRequest.mjs'
 const A='00000000-0000-4000-8000-000000000001',B='00000000-0000-4000-8000-000000000002'
-const email='a@example.invalid',user={id:A,email,email_confirmed_at:'2026-01-01'}
+const S='10000000-0000-4000-8000-000000000001'
+const email='a@example.invalid',user={id:A,sessionId:S,email,email_confirmed_at:'2026-01-01'}
 const auth='Bearer abc.def.ghi',deadline='2027-01-08T00:00:00Z'
 const action=(action='schedule')=>({action,confirm:action,password:'example-password'})
 function harness(overrides={}){
@@ -18,7 +19,7 @@ test('status requires server-verified identity but not a fresh password',async()
  const {deps,calls}=harness()
  const r=await handleDeletionRequest(deps,{authorization:auth,body:{action:'status'}})
  assert.equal(r.status,200)
- assert.deepEqual(calls,[['verify','abc.def.ghi'],['transition',{accountId:A,action:'status'}]])
+ assert.deepEqual(calls,[['verify','abc.def.ghi'],['transition',{accountId:A,sessionId:S,action:'status'}]])
  assert.deepEqual(Object.keys(r.body).sort(),['purgeAt','status'])
 })
 test('mutations derive account from verified identity, require confirmation and reauth',async()=>{
@@ -27,7 +28,7 @@ test('mutations derive account from verified identity, require confirmation and 
   const r=await handleDeletionRequest(deps,{authorization:auth,body:action(name)})
   assert.equal(r.status,200)
   assert.deepEqual(calls.map(x=>x[0]),['verify','throttle','reauth','verify','transition'])
-  assert.deepEqual(calls.at(-1)[1],{accountId:A,action:name})
+  assert.deepEqual(calls.at(-1)[1],{accountId:A,sessionId:S,action:name})
   assert.doesNotMatch(JSON.stringify(r),/private|example-password|example.invalid/)
  }
 })

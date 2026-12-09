@@ -19,19 +19,19 @@ export async function handleDeletionRequest(deps,{authorization,body}={}){
   }
   // Identity is resolved by Auth server, not JWT payload or caller body.
   const user=await deps.verifyUser(bearer[1])
-  if(!UUID.test(user?.id||''))return result(401,'sign_in_required')
+  if(!UUID.test(user?.id||'')||!UUID.test(user?.sessionId||''))return result(401,'sign_in_required')
   if(action!=='status'){
    // Persistent per-account throttling must be supplied by server adapter.
-   if(await deps.allowAttempt(user.id)!==true)return result(429,'try_again_later')
+   if(await deps.allowAttempt(user.id,user.sessionId)!==true)return result(429,'try_again_later')
    if(typeof user.email!=='string'||!user.email||!user.email_confirmed_at)return result(403,'reauthentication_required')
    if(await deps.reauthenticate({userId:user.id,email:user.email,password:body.password})!==true)
     return result(403,'reauthentication_required')
    // Revalidate the original session and current email after the password
    // check, so an intervening account/session change fails closed.
    const current=await deps.verifyUser(bearer[1])
-   if(current?.id!==user.id||current?.email!==user.email)return result(401,'sign_in_required')
+   if(current?.id!==user.id||current?.sessionId!==user.sessionId||current?.email!==user.email)return result(401,'sign_in_required')
   }
-  const value=await deps.transition({accountId:user.id,action})
+  const value=await deps.transition({accountId:user.id,sessionId:user.sessionId,action})
   if(!expected[action].includes(value?.status))throw Error('Invalid lifecycle result')
   // No returned account identifier, email, session, internal job or lease.
   const clean={status:value.status}
