@@ -30,7 +30,7 @@ Deno.serve(async req=>{
    const client=createClient(STAGE,anon,opts)
    const auth=await client.auth.signInWithPassword({email,password})
    if(auth.error||!auth.data.session||auth.data.user?.id!==id)throw Error('password_sign_in')
-   return {id,path,client,password,token:auth.data.session.access_token}
+   return {id,path,client,email,password,token:auth.data.session.access_token}
   }
   const a=await make(),b=await make()
   check('actual_auth_admin_create_and_password_sign_in',true)
@@ -98,6 +98,24 @@ Deno.serve(async req=>{
   const retained=await b.client.storage.from(PROGRESS_BUCKET).download(b.path)
   const retainedWorkout=await b.client.from('training_sessions').select('id').eq('user_id',b.id)
   check('other_account_photo_and_workout_preserved',!retained.error&&!retainedWorkout.error&&retainedWorkout.data?.length===1)
+  phase='session_revocation'
+  const separate=createClient(STAGE,anon,opts)
+  const login=await separate.auth.signInWithPassword({email:b.email,password:b.password})
+  if(login.error||!login.data.session)throw Error('second_session_sign_in')
+  const stale=login.data.session.access_token
+  const signedOut=await separate.auth.signOut({scope:'local'})
+  check('second_session_revoked',!signedOut.error)
+  const headers={apikey:anon,Authorization:'Bearer '+stale}
+  const deniedRest=await fetch(STAGE+'/rest/v1/training_sessions?select=id',{headers})
+  check('revoked_jwt_data_api_denied',deniedRest.status===401||deniedRest.status===403)
+  const deniedStorage=await fetch(STAGE+'/storage/v1/object/authenticated/'+PROGRESS_BUCKET+'/'+b.path,{headers})
+  check('revoked_jwt_storage_denied',!deniedStorage.ok)
+  const deniedEdge=await fetch(STAGE+'/functions/v1/account-deletion',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({action:'status'})})
+  check('revoked_jwt_deletion_endpoint_denied',deniedEdge.status===401)
+  const stillActive=await call(b,{action:'status'})
+  const stillReadable=await b.client.from('training_sessions').select('id').eq('user_id',b.id)
+  check('other_valid_session_preserved',stillActive.status===200&&stillActive.body.status==='active'&&!stillReadable.error&&stillReadable.data?.length===1)
+
  }catch(e){
   failed=true
   // Fixed check identifiers only; no raw provider errors or secrets.
