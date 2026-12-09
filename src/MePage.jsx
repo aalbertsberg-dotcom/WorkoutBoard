@@ -38,11 +38,12 @@ export default function MePage({
   const inboxStart=savedInbox()
   const useSavedInbox=Boolean(inboxStart&&(!inboxRequest?.id||inboxStart.requestId===inboxRequest.id))
   const shortcutKey='workset:me-shortcuts:'+session?.user?.id
-  const [shortcuts,setShortcuts]=useState(()=>{try{const raw=localStorage.getItem(shortcutKey);if(raw===null)return ['weight','strength'];const x=JSON.parse(raw);return Array.isArray(x)?x:[]}catch{return []}})
+  const [shortcuts,setShortcuts]=useState(()=>{try{const raw=localStorage.getItem(shortcutKey);if(raw===null)return ['weight','strength'];const x=JSON.parse(raw);return Array.isArray(x)?[...new Set(x)].filter(k=>['review','nutrition','weight','strength','progress'].includes(k)).slice(0,4):[]}catch{return []}})
   const [shortcutNotice,setShortcutNotice]=useState('')
   const shortcutOptions=[['review','Latest workout summary',onReviewLatest],['nutrition','Log food & water',onOpenNutrition],['weight','Log bodyweight',()=>jumpToTrack('measurements')],['strength','Update 1RMs',()=>jumpToTrack('strength')],['progress','View progress',onOpenProgress]]
   const toggleShortcut=key=>{
-    const next=shortcuts.includes(key)?shortcuts.filter(x=>x!==key):[...shortcuts,key].slice(-2)
+    if(!shortcuts.includes(key)&&shortcuts.length>=4){setShortcutNotice('Four shortcuts selected. Uncheck one to add another.');return}
+    const next=shortcuts.includes(key)?shortcuts.filter(x=>x!==key):[...shortcuts,key]
     try{localStorage.setItem(shortcutKey,JSON.stringify(next));setShortcuts(next);setShortcutNotice('Shortcuts saved on this device.')}catch{setShortcutNotice('Could not save shortcuts.')}
   }
   const [trackTarget,setTrackTarget]=useState(()=>autoOpenSection||savedNav()?.meTrack||null)
@@ -327,8 +328,9 @@ export default function MePage({
     </div>
     <div className="me-section-group">
       <h3 className="me-section-group-label">Personal preferences</h3>
-      <MeSection id="shortcuts" title="Quick shortcuts" description="Pin up to two actions to Me" icon="★" openOnRequest={trackTarget==='shortcuts'?trackRequest:0}>
-        <div className="me-inner-card"><p>Choose up to two actions, or clear both to keep Me compact. Selecting a third replaces the oldest. Saved privately on this device.</p>
+      <MeSection id="shortcuts" title="Quick shortcuts" description="Pin up to four actions to Me" icon="★" openOnRequest={trackTarget==='shortcuts'?trackRequest:0}>
+        <div className="me-inner-card"><p>Choose up to four actions, or leave them empty. To replace a shortcut, uncheck one first. Saved privately on this device.</p>
+          <small>{shortcuts.length} of 4 selected</small>
           {shortcutOptions.map(([key,label])=><label className="me-shortcut-choice" key={key}><input type="checkbox" checked={shortcuts.includes(key)} onChange={()=>toggleShortcut(key)}/>{label}</label>)}
           {shortcutNotice&&<p role="status">{shortcutNotice}</p>}
         </div>
