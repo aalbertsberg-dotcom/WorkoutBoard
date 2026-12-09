@@ -117,3 +117,25 @@ export async function clearWorkoutDraft(userId,plannedId){
   const key=draftKey(userId,plannedId)
   await enqueueDraftWrite(key,()=>durableDelete(key))
 }
+
+// Read only the active owner's draft keys and the queue snapshot in one
+// readonly transaction. No migration, deletion or cross-account draft export.
+export async function readDurableRecoveryRecords(owner){
+ if(typeof owner!=='string'||!owner||owner.includes(':'))throw Error('Missing recovery account')
+ const db=await openDatabase()
+ if(!db)return []
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(STORE,'readonly'),rows=[]
+  const req=tx.objectStore(STORE).openCursor()
+  req.onsuccess=()=>{
+   const cursor=req.result;if(!cursor)return
+   const key=cursor.key
+   if(key==='offline-queue-v2'||(typeof key==='string'&&key.startsWith('draft:'+owner+':')))rows.push([key,cursor.value])
+   cursor.continue()
+  }
+  req.onerror=()=>reject(req.error||Error('Could not read saved recovery data'))
+  tx.oncomplete=()=>resolve(rows)
+  tx.onabort=()=>reject(tx.error||Error('Recovery read was interrupted'))
+  tx.onerror=()=>reject(tx.error||Error('Recovery read failed'))
+ })
+}
