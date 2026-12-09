@@ -1,3 +1,4 @@
+import ExerciseFeedback from '../../src/ExerciseFeedback.jsx'
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {DialogPortal} from '../../src/worksetDialogs.jsx'
@@ -5,11 +6,16 @@ import PocketMode from '../../src/PocketMode.jsx'
 import SmartProgramBuilder from '../../src/SmartProgramBuilder.jsx'
 import '../../src/styles.css'
 
+function FeedbackFixture(){
+ const [values,setValues]=useState([{},{}])
+ return <section aria-label="Exercise feedback fixture">{['Deadlift','Press'].map((name,i)=><article key={name} className={'flex-exercise exercise-accent-'+(i?'b':'a')}><h2>{name}</h2><ExerciseFeedback name={name} value={values[i]} onChange={patch=>setValues(v=>v.map((x,j)=>j===i?{...x,...patch}:x))}/></article>)}</section>
+}
 function TestFixture(){
   const [confirming,setConfirming]=useState(false)
   const [pocket,setPocket]=useState(false)
   const [templateRemoved,setTemplateRemoved]=useState(false)
   const [generated,setGenerated]=useState('')
+  if(new URLSearchParams(window.location.search).has('exerciseFeedback'))return <FeedbackFixture/>
   return <>
     <main style={{minHeight:'150vh',padding:20}}>
       <h1>WorkSet mobile test fixture</h1>

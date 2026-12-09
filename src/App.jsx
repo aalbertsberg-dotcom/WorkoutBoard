@@ -1,3 +1,5 @@
+import ExerciseFeedback from './ExerciseFeedback.jsx'
+import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
 import SmartProgramBuilder from './SmartProgramBuilder.jsx'
 import {standaloneSmartWorkout,likelyEmailTypo} from './smartProgramBuilder.js'
 import { DialogPortal,OverlayPortal,confirmWorkset,noticeWorkset } from './worksetDialogs'
@@ -3104,7 +3106,7 @@ function App() {
     await supabase.from('session_results').upsert({
       session_id:activeSession.id,
       user_id:session.user.id,
-      workout:payload,
+      workout:withoutExerciseFeedback(payload),
       total_volume:Math.round(metrics.volume),
       estimated_1rm:metrics.estimated1rm || null,
       completed_at:payload.complete ? payload.savedAt : null,
@@ -4187,7 +4189,7 @@ function App() {
               <WorkoutCoach session={session} lift={lift} log={log} history={history} tm={tm*.85+classic531TrainingMaxOffset(workoutProgramId,week,lift)} plan={plan} />
             </details>
 
-            <section className="exercise-card">
+            <section className="exercise-card exercise-accent-a">
               <div className="exercise-title">
                 <div><span>MAIN LIFT</span><div className="exercise-heading-line"><h2>{lift}</h2><AlternativeMovements name={lift}/><ExerciseGuide userId={session.user.id} name={lift}/></div><small className="program-rest-label">Program rest: {plan.rest.main < 120 ? plan.rest.main+' sec' : plan.rest.main/60+' min'}</small></div>
                 {previousWorkout && <small>Tap “Last” to reuse your previous set.</small>}
@@ -4213,10 +4215,11 @@ function App() {
                   </div>
                 )
               })}
+              <ExerciseFeedback name={lift} value={log.main_feedback} onChange={patch=>{setSaveState('Unsaved');setLog(v=>({...v,complete:false,main_feedback:{...v.main_feedback,...patch}}))}}/>
             </section>
 
             {plan.jokers?.length>0 && (
-              <section className="simple-card joker-card">
+              <section className="simple-card joker-card exercise-accent-b">
                 <div className="section-heading">
                   <div><span className="card-label">OPTIONAL JOKERS</span><h3>{lift} Joker sets</h3><small className="program-rest-label">Same main lift · only use these when the top set moved well</small></div>
                   <AlternativeMovements name={lift}/>
@@ -4228,11 +4231,12 @@ function App() {
                   <input className="reps-input" type="number" inputMode="numeric" placeholder="reps" value={set.reps} onChange={e=>{setSaveState('Unsaved');setLog(v=>({...v,complete:false,jokerSets:v.jokerSets.map((x,idx)=>idx===i?{...x,reps:e.target.value===''?'':Number(e.target.value)}:x)}))}}/>
                   <button type="button" className={'check '+(set.done?'checked':'')} onClick={()=>{const next=!set.done;setSaveState('Unsaved');setLog(v=>({...v,complete:false,jokerSets:v.jokerSets.map((x,idx)=>idx===i?{...x,done:next}:x)}));if(next)window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:180}}))}}>✓</button>
                 </div>)}</div>
+                <ExerciseFeedback name={lift+' joker sets'} value={log.joker_feedback} onChange={patch=>{setSaveState('Unsaved');setLog(v=>({...v,complete:false,joker_feedback:{...v.joker_feedback,...patch}}))}}/>
               </section>
             )}
 
             {secondary && (
-              <section className="simple-card">
+              <section className={'simple-card '+exerciseAccent(plan.jokers?.length?2:1)}>
                 <div className="section-heading">
                   <div><span className="card-label">{secondary.label}</span><h3>{secondary.title}</h3><div className="supplemental-movement-line"><strong>Movement: {lift}</strong><AlternativeMovements name={lift}/><ExerciseGuide userId={session.user.id} name={lift}/></div><small className="program-rest-label">Program rest: {plan.rest.secondary < 120 ? plan.rest.secondary+' sec' : plan.rest.secondary/60+' min'}</small></div>
                   <div className="supplemental-head-right">
@@ -4265,13 +4269,14 @@ function App() {
                 <input className="text-input" placeholder={secondary.pct != null ? 'Optional note' : 'What you did / weight / reps'}
                   value={log.backoffNote}
                   onChange={e => {setSaveState('Unsaved');setLog(v => ({...v,complete:false,backoffNote:e.target.value}))}} />
+                <ExerciseFeedback name={lift+' supplemental sets'} value={log.backoff_feedback} onChange={patch=>{setSaveState('Unsaved');setLog(v=>({...v,complete:false,backoff_feedback:{...v.backoff_feedback,...patch}}))}}/>
               </section>
             )}
 
             <section className="simple-card">
               <div className="section-heading"><div><span className="card-label">ASSISTANCE</span><h3>Log assistance work</h3></div></div>
               {log.assistance.map((item,i) => (
-                <div className={'assist assist-with-progress '+(mainSetsComplete&&backoffSetsComplete&&i===nextAssistanceIndex?'current-exercise':'')} key={item.name}>
+                <div className={'assist assist-with-progress '+exerciseAccent(i+1+(plan.jokers?.length?1:0)+(secondary?1:0))+' '+(mainSetsComplete&&backoffSetsComplete&&i===nextAssistanceIndex?'current-exercise':'')} key={item.name}>
                   <div className="assist-title-row">
                     <div className="assist-name-with-alt"><span>{item.name}<small className="assistance-rest-label"> · {plan.rest.assistance(item.name) < 120 ? plan.rest.assistance(item.name)+' sec' : plan.rest.assistance(item.name)/60+' min'} rest</small></span><AlternativeMovements name={item.name}/><ExerciseGuide userId={session.user.id} name={item.name}/></div>
                     {item.setProgress?.length>0&&<b>{item.setProgress.filter(x=>x.done).length}/{item.setProgress.length}</b>}
@@ -4292,6 +4297,7 @@ function App() {
                       <strong>Set {j+1}</strong><span>{set.reps?set.reps+' reps':'Done?'}</span><b>{set.done?'✓':'○'}</b>
                     </button>)}
                   </div>}
+                  <ExerciseFeedback name={item.name} value={item} onChange={patch=>{setSaveState('Unsaved');setLog(v=>({...v,complete:false,assistance:v.assistance.map((x,idx)=>idx===i?{...x,...patch}:x)}))}}/>
                 </div>
               ))}
             </section>
