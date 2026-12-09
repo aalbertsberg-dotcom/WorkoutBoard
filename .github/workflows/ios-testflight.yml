@@ -3,13 +3,24 @@ name: Upload WorkSet to TestFlight (Apple signing required)
 # Never auto-upload untested builds to an external group.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Standard GitHub macOS runner (Intel fallback for ARM capacity issues)'
+        type: choice
+        required: true
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-26-intel
+          - macos-26
 
 permissions:
   contents: read
 
 jobs:
   testflight:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v6
