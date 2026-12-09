@@ -15,3 +15,9 @@
 .exercise-feedback textarea,.exercise-feedback select{background:#0c1727;color:#edf4ff;border:1px solid #50657f;border-radius:9px;padding:9px 10px;font-size:16px;line-height:1.4;color-scheme:dark}
 .exercise-feedback textarea::placeholder{color:#a9b8cc;opacity:1}
 .exercise-feedback textarea:focus-visible,.exercise-feedback select:focus-visible{outline:2px solid #9fd5ff;outline-offset:2px}
+
+/* Keep the optional rating visible near the exercise title, not below the sets. */
+.exercise-feedback{margin:4px 0 6px;padding-top:2px;border-top:0}
+.exercise-feedback summary{min-height:34px;padding:3px 7px;box-sizing:border-box;border:1px solid #354862;border-radius:7px;background:#16243a;color:#dbeafe;font-size:12px;gap:5px}
+.exercise-feedback summary>span{font-weight:750}
+.exercise-feedback summary small{font-size:11px}

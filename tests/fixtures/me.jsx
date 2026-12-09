@@ -31,6 +31,7 @@ function Fixture(){
   return <>
     <MePage session={session} displayName={displayName} onSaveDisplayName={saveName}
       onOpenHistory={()=>setNavigation('History opened')}
+      onReviewLatest={()=>setNavigation('Latest summary opened')}
       onOpenProgress={()=>setNavigation('Progress opened')}
       onOpenNutrition={()=>setNavigation('Nutrition opened')}
       onOpenWeight={()=>setNavigation('Measurements opened')}

@@ -164,6 +164,20 @@ function PlannedAlternatives({name}) {
   </span>
 }
 
+// Wait for the newly expanded current-set panel to render before nudging
+// the card into view. Very tall cards keep their active controls visible.
+function scrollFocusedWorkoutCard(index){
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  const card=document.getElementById('workout-exercise-'+index)
+  if(!card)return
+  const viewport=window.visualViewport?.height||window.innerHeight
+  const usable=Math.max(160,viewport-166)
+  const panel=card.querySelector('.current-set-panel')
+  const target=card.getBoundingClientRect().height<=usable?card:panel||card
+  target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:target.getBoundingClientRect().height<=usable?'center':'start',inline:'nearest'})
+ }))
+}
+
 export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,sharedSessionId=null,partnerOneRms={},oneRepMaxes={},onSaveOneRm=null,cancelRequestToken=0}) {
   const [workout,setWorkout]=useState(()=>{
     let cached=null
@@ -635,7 +649,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       const key=item.id||String(index)
       setActiveSetByExercise(v=>({...v,[key]:setIndex}))
     }
-    if(scroll)requestAnimationFrame(()=>document.getElementById('workout-exercise-'+index)?.scrollIntoView({behavior:'smooth',block:'start'}))
+    if(scroll)scrollFocusedWorkoutCard(index)
   }
 
   const goToNextExercise=currentIndex=>{
@@ -1310,7 +1324,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       const activateFromCard=e=>{
         if(!cardActivatable)return
         if(e.target.closest('button,input,select,textarea,a,label,summary,details'))return
-        activateExercise(i,null,{scroll:false})
+        activateExercise(i,null,{scroll:i!==focusedExerciseIndex})
       }
       return <article
         id={'workout-exercise-'+i}
@@ -1387,6 +1401,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
             {!item.setProgress?.length&&<button type="button" className={'check '+(item.done?'checked':'')} onClick={()=>{ const next=!item.done; changeExercise(i,{done:next}); if(next) window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:rest}})) }}>✓</button>}
           </div>
         </div>
+        <ExerciseFeedback name={item.name} value={item} onChange={patch=>changeExercise(i,patch)} disabled={finishing||cancelling}/>
         {item.setProgress?.length>0&&(()=>{
           const exerciseKey=item.id||String(i)
           const selectedSetIndex=activeSetByExercise[exerciseKey]
@@ -1540,7 +1555,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
                   label={set.drop_set?'Drop '+set.drop_stage:set.extra?'Extra set':'Set '+(j+1)}
                   description={(set.skipped?'Skipped':set.done&&repsForSet(item,set)?repsForSet(item,set)+' reps':set.drop_set?'AMRAP':set.label||(set.reps?set.reps+' reps':'Done'))+(!set.skipped&&tileWeight?' · '+tileWeight+' lb':'')}
                   status={set.done?'done':set.skipped?'skipped':'pending'} extra={set.extra} current={i===focusedExerciseIndex&&j===activeIndex}
-                  onSelect={()=>{if(set.done||set.skipped||item.done)changeExercise(i,reopenExerciseSet(item,j));activateExercise(i,j,{scroll:false})}}
+                  onSelect={()=>{if(set.done||set.skipped||item.done)changeExercise(i,reopenExerciseSet(item,j));activateExercise(i,j,{scroll:i!==focusedExerciseIndex})}}
                   onDelete={item.setProgress.length>1?()=>removeSet(i,j):undefined}
                   deleteLabel={'Delete '+(set.drop_set?'drop stage '+set.drop_stage:'set '+(j+1))}/>
               })}
@@ -1552,7 +1567,6 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
             </div>
           </>
         })()}
-        <ExerciseFeedback name={item.name} value={item} onChange={patch=>changeExercise(i,patch)} disabled={finishing||cancelling}/>
       </article>
     })}
 

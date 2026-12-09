@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -122,6 +122,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
             ]}],
           metcon:{activity:'',duration:'',distance:''}}
       }
+      if(withAlternatingStrength)row.workout.exercises.push({id:'test-row',name:'Dumbbell Row',prescription:'3x10',done:false,setProgress:[1,2,3].map(set=>({set,reps:10,done:false,weight:'45'}))})
       await route.fulfill({status:200,contentType:'application/json',headers,
         body:JSON.stringify([row])})
       return
@@ -1845,4 +1846,23 @@ test('New account retains usable navigation after focus loss and return',async({
  await page.getByRole('button',{name:/Settings & Account/}).click()
  await page.getByRole('button',{name:/Community & Support/}).click()
  await expect(page.getByRole('link',{name:'Open support website'})).toHaveAttribute('href','https://aalbertsberg-dotcom.github.io/WorkoutBoard/support/')
+})
+
+test('Opening another exercise brings its active set controls into view without changing recorded sets',async({page})=>{
+ await page.setViewportSize({width:390,height:844})
+ await page.emulateMedia({reducedMotion:'reduce'})
+ await signedIn(page,{withStartedStrength:true,withAlternatingStrength:true})
+ const press=page.locator('#workout-exercise-0'),row=page.locator('#workout-exercise-1')
+ await expect(press.locator('.current-set-panel')).toBeVisible({timeout:15000})
+ await expect(press.locator('.set-progress-button.done')).toHaveCount(2)
+ await row.locator('.exercise-name-line strong').first().click()
+ const panel=row.locator('.current-set-panel')
+ await expect(panel).toBeVisible()
+ await expect(panel).toBeInViewport({ratio:.9})
+ await expect(press.locator('.current-set-panel')).toHaveCount(0)
+ await expect(row.locator('.set-progress-button.done')).toHaveCount(0)
+ await press.locator('.exercise-name-line strong').first().click()
+ await expect(press.locator('.current-set-panel')).toBeInViewport({ratio:.9})
+ await expect(press.locator('.set-progress-button.done')).toHaveCount(2)
+ await expect(press.locator('.exercise-feedback summary')).toContainText('RPE (1–10)')
 })
