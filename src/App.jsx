@@ -4843,7 +4843,7 @@ function App() {
         </section>
       </div></OverlayPortal>}
 
-      {freeBuilderOpen&&<OverlayPortal onDismiss={()=>setFreeBuilderOpen(false)}><div className="same-day-sheet-backdrop" onClick={()=>setFreeBuilderOpen(false)}><section className="smart-builder-overlay" onClick={e=>e.stopPropagation()}><section className="simple-card"><div className="section-heading"><h3>Free workout</h3><button type="button" className="secondary-action" onClick={()=>setFreeBuilderOpen(false)}>Close</button></div><button type="button" className="wide-button" onClick={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}}>Add exercises myself</button></section><SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout}/></section></div></OverlayPortal>}
+      {freeBuilderOpen&&<OverlayPortal onDismiss={()=>setFreeBuilderOpen(false)}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={()=>setFreeBuilderOpen(false)}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}><SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={()=>setFreeBuilderOpen(false)} onManual={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}}/></section></div></OverlayPortal>}
       {pendingWorkoutStart&&<OverlayPortal onDismiss={()=>setPendingWorkoutStart(null)}><div className="same-day-sheet-backdrop" onClick={()=>setPendingWorkoutStart(null)}>
         <section className="same-day-sheet" onClick={e=>e.stopPropagation()}>
           <span className="card-label">ANOTHER WORKOUT TODAY</span>

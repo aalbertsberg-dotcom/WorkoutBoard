@@ -32,7 +32,9 @@ jobs:
           - platform: android
             os: ubuntu-latest
           - platform: ios
-            os: macos-15
+            # Intel runner successfully produced the signed 2.16.1 TestFlight build;
+            # ARM64 allocation previously failed before starting any steps.
+            os: macos-15-intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:

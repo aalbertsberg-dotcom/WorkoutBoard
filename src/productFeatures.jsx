@@ -1,3 +1,4 @@
+import WorkoutSetTile from './WorkoutSetTile.jsx'
 import ExerciseFeedback from './ExerciseFeedback.jsx'
 import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
 import {DialogPortal,OverlayPortal} from './worksetDialogs'
@@ -1535,23 +1536,13 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
                 const suggestedWeight=cyclePending?0:Number(String(partnerSetTarget(workoutOneRms,set)).match(/^\d+/)?.[0]||0)
                 const lacksTest=needsChallengeCycle&&set.weight_lift&&!cycleMaxes[set.weight_lift]
                 const tileWeight=(cyclePending||lacksTest)&&!set.done&&!set.weight_edited?0:(set.done||set.weight_edited?recordedWeight:(suggestedWeight||recordedWeight))
-                return <div className={'set-progress-wrap '+(set.extra?'extra-set ':'')+(item.setProgress.length>1?'removable-set':'')} key={j}>
-                  <button
-                    type="button"
-                    className={'set-progress-button '+(set.done?'done ':'')+(set.skipped?'skipped ':'')+(i===focusedExerciseIndex&&j===activeIndex?'current-set ':'')}
-                    onClick={()=>{
-                      if(set.done||set.skipped||item.done){
-                        changeExercise(i,reopenExerciseSet(item,j))
-                      }
-                      activateExercise(i,j,{scroll:false})
-                    }}>
-                    <strong>{set.drop_set?'Drop '+set.drop_stage:set.extra?'Extra set':'Set '+(j+1)}</strong>
-                    <span>{set.skipped?'Skipped':set.done&&repsForSet(item,set) ? repsForSet(item,set)+' reps' : (set.drop_set?'AMRAP':set.label || (set.reps?set.reps+' reps':'Done'))}{!set.skipped&&tileWeight?' · '+tileWeight+' lb':''}</span>
-                    <b className="set-tile-status">{set.done?'✓ Done':set.skipped?'Skipped':'Pending'}</b>
-                  </button>
-                  {item.setProgress.length>1&&<button type="button" className="remove-extra-set" onClick={()=>removeSet(i,j)}
-                    aria-label={'Delete '+(set.drop_set?'drop stage '+set.drop_stage:'set '+(j+1))} title="Delete set"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v6M14 10v6"/></svg></button>}
-                </div>
+                return <WorkoutSetTile key={j}
+                  label={set.drop_set?'Drop '+set.drop_stage:set.extra?'Extra set':'Set '+(j+1)}
+                  description={(set.skipped?'Skipped':set.done&&repsForSet(item,set)?repsForSet(item,set)+' reps':set.drop_set?'AMRAP':set.label||(set.reps?set.reps+' reps':'Done'))+(!set.skipped&&tileWeight?' · '+tileWeight+' lb':'')}
+                  status={set.done?'done':set.skipped?'skipped':'pending'} extra={set.extra} current={i===focusedExerciseIndex&&j===activeIndex}
+                  onSelect={()=>{if(set.done||set.skipped||item.done)changeExercise(i,reopenExerciseSet(item,j));activateExercise(i,j,{scroll:false})}}
+                  onDelete={item.setProgress.length>1?()=>removeSet(i,j):undefined}
+                  deleteLabel={'Delete '+(set.drop_set?'drop stage '+set.drop_stage:'set '+(j+1))}/>
               })}
             </div>
             <div className="exercise-set-add-actions">
