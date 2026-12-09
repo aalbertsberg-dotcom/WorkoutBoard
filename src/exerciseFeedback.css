@@ -10,3 +10,8 @@
 .exercise-feedback textarea{resize:vertical}
 .exercise-feedback>small{display:block;color:#a9b8cc;font-size:12px;line-height:1.4}
 .exercise-feedback-review{padding:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+
+/* Match native notes/effort controls to the app, not the browser's white default. */
+.exercise-feedback textarea,.exercise-feedback select{background:#0c1727;color:#edf4ff;border:1px solid #50657f;border-radius:9px;padding:9px 10px;font-size:16px;line-height:1.4;color-scheme:dark}
+.exercise-feedback textarea::placeholder{color:#a9b8cc;opacity:1}
+.exercise-feedback textarea:focus-visible,.exercise-feedback select:focus-visible{outline:2px solid #9fd5ff;outline-offset:2px}

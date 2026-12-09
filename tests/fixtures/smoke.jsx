@@ -35,6 +35,7 @@ function TestFixture(){
       <button type="button" onClick={()=>setPocket(true)}>Open Pocket Mode</button>
       <button type="button" className="danger-lite" onClick={()=>setTemplateRemoved(true)}>Remove template</button>
       {templateRemoved&&<span role="status">Template removal action reached</span>}
+      {new URLSearchParams(window.location.search).has('planBuilder')&&<SmartProgramBuilder session={{user:{id:'00000000-0000-4000-8000-000000000001'}}}/>}
       {new URLSearchParams(window.location.search).has('builder')&&<SmartProgramBuilder session={{user:{id:'00000000-0000-4000-8000-000000000001'}}} single onStart={async day=>{setGenerated(day.title);return true}}/>}
       {generated&&<span role="status">Started {generated}</span>}
     </main>

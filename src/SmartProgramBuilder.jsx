@@ -15,7 +15,9 @@ export default function SmartProgramBuilder({session,displayName='',oneRepMaxes=
   const target=reviewing?reviewHeading.current:settingsHeading.current
   if(!target)return
   target.focus({preventScroll:true})
-  target.scrollIntoView({block:'start',behavior:'instant'})
+  const modal=target.closest('.smart-builder-overlay')
+  if(modal)modal.scrollTop=0
+  else target.scrollIntoView({block:'start',behavior:'auto'})
  },[reviewing])
  const navigateReview=next=>{navigated.current=true;setReviewing(next)}
  useEffect(()=>{
@@ -70,10 +72,11 @@ export default function SmartProgramBuilder({session,displayName='',oneRepMaxes=
    <strong>Available equipment</strong>
    <div className="smart-equipment">{EQUIPMENT.map(e=><label key={e}><input type="checkbox" checked={equipment.includes(e)} onChange={ev=>{changed.current=true;change(setEquipment,ev.target.checked?[...equipment,e]:equipment.filter(x=>x!==e))}}/>{e}</label>)}</div>
    {equipment.includes('Exercise machines')&&<small>Machine types vary. Choose a specific compatible alternative in the workout; generic machine access does not assume any particular machine.</small>}{profileMessage&&<small>{profileMessage}</small>}
-   <button type="button" className="primary-action" onClick={preview}>{draft?'Review generated workout':'Generate preview'}</button>
+   {draft&&<small>Changing settings regenerates the preview. Returning without changes keeps your edits.</small>}
+   <button type="button" className="primary-action" onClick={preview}>{draft?(single?'Review generated workout':'Review generated program'):'Generate preview'}</button>
   </fieldset></>}
   {reviewing&&draft&&<div className="smart-preview">
-   <div className="smart-preview-toolbar"><span>{draft.weeks.length} {draft.weeks.length===1?'week':'weeks'} · {days} {days===1?'day':'days'}/week · ~{minutes} min</span><button type="button" className="secondary-action" onClick={()=>navigateReview(false)} disabled={busy}>Edit settings</button></div>
+   <div className="smart-preview-toolbar"><span>{single?'Single workout':draft.weeks.length+' '+(draft.weeks.length===1?'week':'weeks')+' · '+days+' '+(days===1?'day':'days')+'/week'} · ~{minutes} min</span><button type="button" className="secondary-action" onClick={()=>navigateReview(false)} disabled={busy}>Edit settings</button></div>
    <label>Workout / program name<input value={draft.name} maxLength={100} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label>
    <p className="helper-text">Review and adjust sets, reps and loads before saving. Spread training days across the week and take rest days. Conditioning here is resistance-based; use Walk, Run or Bike for cardio.</p>
    {!single&&<label>Review week<select value={selectedWeek} onChange={e=>setSelectedWeek(Number(e.target.value))}>{draft.weeks.map((w,i)=><option key={w.week} value={i}>Week {w.week}</option>)}</select></label>}
