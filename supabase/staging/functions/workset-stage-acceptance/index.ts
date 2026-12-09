@@ -83,12 +83,12 @@ Deno.serve(async req=>{
    claim:async()=>{const j=await rpc('workset_deletion_claim');if(j?.accountId!==a.id)throw Error('unexpected_job');return j},
    renew:async s=>(await rpc('workset_deletion_worker',{...scoped(s),p_action:'renew'})).status==='purging',
    ensureCompletionReceipt:async s=>rpc('workset_capture_deletion_receipt',scoped(s)),
-   prepareSharedErasure:async s=>Boolean(await rpc('workset_prepare_shared_erasure',scoped(s))),
+   prepareSharedErasure:async s=>{await rpc('workset_prepare_shared_erasure',scoped(s));await rpc('workset_scrub_erasure_actor_refs',scoped(s));return true},
    listOwnedObjects:async s=>{scoped(s);const r=await service.storage.from(PROGRESS_BUCKET).list(a.id,{limit:100});if(r.error||!r.data)throw Error('storage_list');return r.data.map(o=>({bucket:PROGRESS_BUCKET,path:a.id+'/'+o.name}))},
    removeObjects:async(s,{bucket,paths})=>{scoped(s);const r=await service.storage.from(bucket).remove(paths);return !r.error},
    authState:async s=>(await state(s)).authPresent?'present':'absent',
    hardDeleteAuth:async s=>{scoped(s);const r=await service.auth.admin.deleteUser(a.id,false);return !r.error},
-   verifyErasure:async s=>{const v=await state(s);return !v.authPresent&&v.ownedObjects===0&&v.profiles===0&&v.trainingSessions===0},
+   verifyErasure:async s=>{const v=await rpc('workset_verify_erasure_references',scoped(s));if(v?.ok===true)checks.push('full_schema_uuid_json_reference_verification');return v?.ok===true},
    completeAndEnqueueNotice:async s=>rpc('workset_complete_deletion_and_notice',scoped(s)),
    retry:async s=>Boolean(await rpc('workset_deletion_worker',{...scoped(s),p_action:'retry'}))
   })
