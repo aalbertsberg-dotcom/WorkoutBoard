@@ -1,0 +1,33 @@
+name: WorkSet isolated deletion lifecycle SQL
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/staging/account-deletion-lifecycle.sql'
+      - 'supabase/staging/account-deletion-lifecycle-test.sql'
+      - '.github/workflows/deletion-lifecycle-staging.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Disposable database only
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;'
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-lifecycle.sql
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-lifecycle-test.sql

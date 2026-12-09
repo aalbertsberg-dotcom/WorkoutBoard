@@ -12,3 +12,9 @@ Required implementation before release:
 - Final policy must clearly disclose 30 days only for chosen recoverable option, immediate deletion path, legally necessary retention, backups and completion timing. Do not publish draft as final.
 
 References: https://supabase.com/docs/guides/auth/managing-user-data ; https://supabase.com/docs/reference/javascript/auth-admin-deleteuser .
+
+
+## December 9 isolated backend implementation
+- Added staging-only PostgreSQL lifecycle schema, service-role-only RPCs, row-locked server-clock request/restore, duplicate request handling, due-request claim, expiring worker leases, retry and terminal confirmation. The SQL is intentionally outside migrations. Disposable PostgreSQL CI tests exercise the 720-hour deadline, independent accounts, early/late restore, duplicate claims, expiry/retry and access grants; it does not touch production. CI result must be checked. No erasure operation or live endpoint exists yet.
+- Live FK inventory confirms group, shared-session and chat owner cascades (including group-linked chat), and nullable source-program references detach without deleting another person's training session. Direct chat direct_pair, notifications' actor text, group/member snapshots, program author metadata and non-FK JSON must also be scrubbed or removed as appropriate; transferring ownership alone is insufficient. Do not silently transfer private user-authored messages, training data or private programs. Shared ownership/retention and active-account RLS/RPC/Storage/Realtime gate need staging integration tests before enabling requests.
+- Live security advisor still reports 42 authenticated SECURITY DEFINER callable functions; retain the prior anonymous hardening and audit authorization rather than blindly revoke needed application RPCs. No production data changes.
