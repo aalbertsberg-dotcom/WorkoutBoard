@@ -97,3 +97,15 @@ test('iPhone regression: existing sign-in does not call external password screen
  expect(screening).toBe(0)
  await expect(form.getByRole('button',{name:'Sign in',exact:true})).toBeEnabled()
 })
+
+test('optional free workout builder generates and starts an editable equipment-matched session',async({page})=>{
+ await page.route('https://example.supabase.co/**',route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},contentType:'application/json',body:'[]'}))
+ await page.goto('/tests/fixtures/smoke.html?builder=1')
+ const builder=page.getByRole('region',{name:'Build something for you'})
+ await builder.getByRole('button',{name:'Generate preview'}).click()
+ await expect(builder.getByText('Bodyweight Squat',{exact:true}).first()).toBeVisible()
+ await builder.getByLabel('Workout / program name').fill('Hotel workout')
+ await builder.getByLabel('Sets',{exact:true}).first().fill('2')
+ await builder.getByRole('button',{name:'Start generated workout'}).click()
+ await expect(page.getByRole('status')).toContainText('Started Hotel workout')
+})

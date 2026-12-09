@@ -29,11 +29,16 @@ test('generated free workout is standalone, not program tracking or max mutation
  const p=buildSmartProgram({weeks:1,days:1,maxes})
  const w=standaloneSmartWorkout(p.weeks[0].days[0])
  assert.equal(w.standalone,true);assert.equal(w.imported_program_id,undefined);assert.equal(w.tracking_id,undefined)
- assert.ok(w.exercises.every(e=>e.setProgress.length===e.imported.sets&&e.setProgress.every(s=>!s.done)))
+ assert.ok(w.exercises.every(e=>e.rest_seconds>0&&e.setProgress.length===e.imported.sets&&e.setProgress.every(s=>!s.done)))
  assert.deepEqual(maxes,{Bench:200})
 })
 test('common email typo blocked only for known domains; plus aliases unchanged',()=>{
  assert.equal(likelyEmailTypo('person@yahoo.con'),'yahoo.com')
  assert.equal(likelyEmailTypo('person+workset@gmail.com'),null)
  assert.equal(likelyEmailTypo('person@other.example'),null)
+})
+
+test('short full body includes pushing and pulling; cable access supports an actual cable movement',()=>{
+ const p=buildSmartProgram({weeks:1,days:1,minutes:20,equipment:['Bodyweight','Cable machine']})
+ assert.deepEqual(p.weeks[0].days[0].exercises.map(x=>x.name),['Bodyweight Squat','Cable Chest Press','Cable Row'])
 })
