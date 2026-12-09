@@ -3,11 +3,21 @@ import {supabase} from './supabase'
 import {buildSmartProgram,profileEquipment,EQUIPMENT,GOALS} from './smartProgramBuilder.js'
 import {normalizeReviewedProgram,validateReviewedProgram,normalizeProgramAuthor} from './importedPrograms.js'
 import './smartProgramBuilder.css'
-export default function SmartProgramBuilder({session,displayName='',oneRepMaxes={},single=false,onStart,onSaved,onClose}){
+export default function SmartProgramBuilder({session,displayName='',oneRepMaxes={},single=false,onStart,onSaved,onClose,onManual}){
  const [weeks,setWeeks]=useState(single?1:4),[days,setDays]=useState(single?1:3),[goal,setGoal]=useState('Strength & muscle'),[minutes,setMinutes]=useState(45)
  const [equipment,setEquipment]=useState(['Bodyweight']),[profiles,setProfiles]=useState([]),[profileId,setProfileId]=useState(''),[profileMessage,setProfileMessage]=useState('')
  const [draft,setDraft]=useState(null),[selectedWeek,setSelectedWeek]=useState(0),[error,setError]=useState(''),[busy,setBusy]=useState(false)
  const lock=useRef(false),changed=useRef(false)
+ const [reviewing,setReviewing]=useState(false)
+ const reviewHeading=useRef(null),settingsHeading=useRef(null),navigated=useRef(false)
+ useEffect(()=>{
+  if(!navigated.current)return
+  const target=reviewing?reviewHeading.current:settingsHeading.current
+  if(!target)return
+  target.focus({preventScroll:true})
+  target.scrollIntoView({block:'start',behavior:'instant'})
+ },[reviewing])
+ const navigateReview=next=>{navigated.current=true;setReviewing(next)}
  useEffect(()=>{
   let live=true
   if(!session?.user?.id)return
@@ -23,7 +33,7 @@ export default function SmartProgramBuilder({session,displayName='',oneRepMaxes=
  const change=(setter,value)=>{setter(value);setDraft(null);setError('')}
  const preview=()=>{
   changed.current=true;setError('')
-  try{setDraft(buildSmartProgram({weeks:single?1:weeks,days:single?1:days,goal,minutes,equipment,maxes:oneRepMaxes}));setSelectedWeek(0)}
+  try{if(!draft){setDraft(buildSmartProgram({weeks:single?1:weeks,days:single?1:days,goal,minutes,equipment,maxes:oneRepMaxes}));setSelectedWeek(0)}navigateReview(true)}
   catch(e){setError(e.message)}
  }
  const edit=(day,ex,field,value)=>setDraft(prev=>({...prev,weeks:prev.weeks.map((w,wi)=>wi!==selectedWeek?w:{...w,days:w.days.map((d,di)=>di!==day?d:{...d,exercises:d.exercises.map((e,ei)=>ei!==ex?e:{...e,imported:{...e.imported,[field]:field==='reps'?String(value):value===''?null:Number(value)}})})})}))
@@ -49,7 +59,9 @@ export default function SmartProgramBuilder({session,displayName='',oneRepMaxes=
   finally{lock.current=false;setBusy(false)}
  }
  return <section className="simple-card smart-builder" aria-label={single?'Build something for you':'Build a program'}>
-  <div className="section-heading"><div><span className="card-label">OPTIONAL TRAINING</span><h3>{single?'Build something for you':'Build a program'}</h3></div>{onClose&&<button type="button" className="secondary-action" onClick={onClose} disabled={busy}>Close</button>}</div>
+  <div className="smart-builder-heading"><div><span className="card-label">OPTIONAL TRAINING · STEP {reviewing?2:1} OF 2</span><h3 ref={reviewing?reviewHeading:settingsHeading} tabIndex={-1}>{reviewing?(single?'Review your workout':'Review your program'):(single?'Build something for you':'Build a program')}</h3></div>{onClose&&<button type="button" className="secondary-action smart-builder-close" onClick={onClose} disabled={busy}>Close</button>}</div>
+  {!reviewing&&<>
+  {single&&onManual&&<button type="button" className="secondary-action smart-manual" onClick={onManual} disabled={busy}>Add exercises myself</button>}
   <p className="helper-text">Choose what you have today. Nothing changes your current program or maxes. Suggested loads are conservative starting points; adjust to a comfortable effort.</p>
   <fieldset disabled={busy} className="smart-builder-options">
    {!single&&<div className="builder-two"><label>Weeks<select value={weeks} onChange={e=>change(setWeeks,Number(e.target.value))}>{Array.from({length:12},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}</option>)}</select></label><label>Days / week<select value={days} onChange={e=>change(setDays,Number(e.target.value))}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label></div>}
@@ -58,9 +70,10 @@ export default function SmartProgramBuilder({session,displayName='',oneRepMaxes=
    <strong>Available equipment</strong>
    <div className="smart-equipment">{EQUIPMENT.map(e=><label key={e}><input type="checkbox" checked={equipment.includes(e)} onChange={ev=>{changed.current=true;change(setEquipment,ev.target.checked?[...equipment,e]:equipment.filter(x=>x!==e))}}/>{e}</label>)}</div>
    {equipment.includes('Exercise machines')&&<small>Machine types vary. Choose a specific compatible alternative in the workout; generic machine access does not assume any particular machine.</small>}{profileMessage&&<small>{profileMessage}</small>}
-   <button type="button" className="primary-action" onClick={preview}>Generate preview</button>
-  </fieldset>
-  {draft&&<div className="smart-preview">
+   <button type="button" className="primary-action" onClick={preview}>{draft?'Review generated workout':'Generate preview'}</button>
+  </fieldset></>}
+  {reviewing&&draft&&<div className="smart-preview">
+   <div className="smart-preview-toolbar"><span>{draft.weeks.length} {draft.weeks.length===1?'week':'weeks'} · {days} {days===1?'day':'days'}/week · ~{minutes} min</span><button type="button" className="secondary-action" onClick={()=>navigateReview(false)} disabled={busy}>Edit settings</button></div>
    <label>Workout / program name<input value={draft.name} maxLength={100} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label>
    <p className="helper-text">Review and adjust sets, reps and loads before saving. Spread training days across the week and take rest days. Conditioning here is resistance-based; use Walk, Run or Bike for cardio.</p>
    {!single&&<label>Review week<select value={selectedWeek} onChange={e=>setSelectedWeek(Number(e.target.value))}>{draft.weeks.map((w,i)=><option key={w.week} value={i}>Week {w.week}</option>)}</select></label>}

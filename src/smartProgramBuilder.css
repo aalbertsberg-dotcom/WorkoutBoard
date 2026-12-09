@@ -1,13 +1,30 @@
-.smart-builder{display:grid;gap:12px;min-width:0}
-.smart-builder-options,.smart-preview{display:grid;gap:12px;border:0;padding:0;margin:0;min-width:0}
-.smart-builder label{display:grid;gap:5px;min-width:0}
-.smart-builder input:not([type=checkbox]),.smart-builder select{width:100%;min-width:0;box-sizing:border-box;min-height:44px}
+/* Scoped two-step builder: native and web use the same sizing and theme. */
+.smart-builder{display:grid;gap:12px;min-width:0;max-width:100%;box-sizing:border-box;color:#e5edf8;color-scheme:dark}
+.smart-builder-entry{min-width:0}
+.smart-builder-entry>.smart-builder{border:0;background:transparent;padding:0;margin:0;box-shadow:none}
+.smart-builder-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px;min-width:0}
+.smart-builder-heading>div{min-width:0;overflow-wrap:anywhere}
+.smart-builder-heading h3{margin:4px 0 0;line-height:1.3;scroll-margin-top:calc(104px + env(safe-area-inset-top,0px))}
+.smart-builder-heading h3:focus{outline:none}
+.smart-builder-heading button,.smart-preview-toolbar button{width:auto!important;min-width:0!important;max-width:100%;margin:0!important;padding:8px 12px;min-height:44px;white-space:normal;overflow-wrap:normal;font-size:13px}
+.smart-builder-options,.smart-preview{display:grid;gap:12px;border:0;padding:0;margin:0;min-width:0;max-width:100%}
+.smart-builder .builder-two{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.smart-builder label{display:grid;gap:5px;min-width:0;font-size:13px;color:#d6e1ef}
+.smart-builder input:not([type=checkbox]),.smart-builder select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;min-height:46px;padding:9px 10px;background:#0c1727;color:#edf4ff;border:1px solid #50657f;border-radius:9px;font-size:16px;line-height:1.35;color-scheme:dark}
+.smart-builder select{padding-right:8px}
+.smart-builder input:focus-visible,.smart-builder select:focus-visible{outline:2px solid #9fd5ff;outline-offset:2px}
 .smart-equipment{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.smart-equipment label{display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px}
-.smart-equipment input{width:19px;height:19px;flex:none}
-.smart-preview details{border:1px solid #334155;border-radius:12px;padding:10px}
-.smart-preview summary{min-height:36px;cursor:pointer}
-.smart-exercise{display:grid;gap:8px;padding:10px 0;border-top:1px solid #334155}
+.smart-builder .smart-equipment label{display:flex;align-items:center;gap:8px;min-height:44px;padding:5px 6px;border:1px solid #344862;border-radius:8px;box-sizing:border-box;overflow-wrap:anywhere}
+.smart-equipment input{width:19px;height:19px;flex:none;accent-color:#84cc16;margin:0}
+.smart-preview-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;color:#b9c9df;font-size:13px}
+.smart-preview details{border:1px solid #334155;border-radius:12px;padding:10px;min-width:0}
+.smart-preview summary{min-height:44px;cursor:pointer;overflow-wrap:anywhere;line-height:1.4}
+.smart-exercise{display:grid;gap:8px;padding:10px 0;border-top:1px solid #334155;min-width:0}
 .smart-targets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .smart-targets label{font-size:12px}
-.smart-builder-overlay{width:min(100%,620px);max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow:auto;overscroll-behavior:contain;padding:8px;box-sizing:border-box}
+.smart-builder .smart-targets input{padding:8px 5px}
+.smart-builder .primary-action,.smart-builder .smart-manual{margin:0;min-height:46px;white-space:normal;overflow-wrap:anywhere}
+.smart-builder-overlay{width:min(100%,620px);max-height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:0;box-sizing:border-box;border-radius:14px;scroll-padding-block:12px;min-width:0}
+.smart-builder-overlay .smart-builder-heading h3{scroll-margin-top:12px}
+.smart-builder-backdrop{overflow:hidden;box-sizing:border-box}
+@media(max-width:360px){.smart-builder .builder-two{grid-template-columns:minmax(0,1fr)}.smart-equipment{gap:5px}.smart-targets{gap:4px}}
