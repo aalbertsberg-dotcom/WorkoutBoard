@@ -2,6 +2,8 @@ import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {DialogPortal} from '../../src/worksetDialogs.jsx'
 import PocketMode from '../../src/PocketMode.jsx'
+import AccountAccessScreen from '../../src/AccountAccessScreen.jsx'
+import {useAccountAccess} from '../../src/useAccountAccess.js'
 import AccountDeletionPanel from '../../src/AccountDeletionPanel.jsx'
 import SmartProgramBuilder from '../../src/SmartProgramBuilder.jsx'
 import '../../src/styles.css'
@@ -16,11 +18,20 @@ const deletionRequest=async(action,password)=>{
  if(action==='delete_now')deletionState={status:'purging',purgeAt:'2026-12-09T14:00:00.000Z'}
  return deletionState
 }
+const mockAccessRequest=()=>deletionRequest
+function AccessFixture(){
+ const [session,setSession]=useState({user:{id:'a'},access_token:'test-token'})
+ const access=useAccountAccess(session,{enabled:true,makeRequest:mockAccessRequest})
+ if(access.route==='signin')return <p>Signed out</p>
+ if(access.route!=='active')return <AccountAccessScreen access={access} onSignOut={async()=>setSession(null)}/>
+ return <section aria-label="Active workout app"><h2>Workout data visible</h2><AccountDeletionPanel request={access.request} onStatusChange={access.onStatusChange}/></section>
+}
 function TestFixture(){
   const [confirming,setConfirming]=useState(false)
   const [pocket,setPocket]=useState(false)
   const [templateRemoved,setTemplateRemoved]=useState(false)
   const [generated,setGenerated]=useState('')
+  if(new URLSearchParams(window.location.search).has('access'))return <AccessFixture/>
   return <>
     <main style={{minHeight:'150vh',padding:20}}>
       <h1>WorkSet mobile test fixture</h1>

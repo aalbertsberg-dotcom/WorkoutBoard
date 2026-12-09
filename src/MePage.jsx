@@ -16,7 +16,7 @@ import {downloadDiagnostics} from './diagnostics.js'
 /** The Me landing page is navigation-first, with secondary tools closed by default.
  * Existing tools are mounted only when explicitly expanded. */
 export default function MePage({
-  session,displayName,onSaveDisplayName,onOpenHistory,onReviewLatest,onOpenNutrition,onOpenProgress,
+  session,accountAccess,displayName,onSaveDisplayName,onOpenHistory,onReviewLatest,onOpenNutrition,onOpenProgress,
   onOpenWeight,onOpenPrograms,onReplayWelcomeTour,
   profile,setProfile,progress,lifts,formatWeight,programs,dbNameToProgram,
   oneRepMaxes,onSaveOneRm,oneRmWeight,setOneRmWeight,oneRmReps,setOneRmReps,
@@ -342,7 +342,7 @@ export default function MePage({
       <MeSection id="security" title="Account & Security"
         description="Email confirmation and password access" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
         <AccountSecurityPanel session={session} appUrl={appUrl}/>
-        {deletionPreviewEnabled&&<AccountDeletionPanel key={session.user.id}/>}
+        {deletionPreviewEnabled&&<AccountDeletionPanel key={session.user.id} request={accountAccess?.request} onStatusChange={accountAccess?.onStatusChange}/>}
       </MeSection>
       <MeSection id="app-data" title="App & Data"
         description="Install, exports, backup and restore" icon="▣" openOnRequest={trackTarget==='app-data'?trackRequest:0}>

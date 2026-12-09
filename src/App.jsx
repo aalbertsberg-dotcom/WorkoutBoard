@@ -1,3 +1,5 @@
+import {useAccountAccess} from './useAccountAccess.js'
+import AccountAccessScreen from './AccountAccessScreen.jsx'
 import SmartProgramBuilder from './SmartProgramBuilder.jsx'
 import {standaloneSmartWorkout,likelyEmailTypo} from './smartProgramBuilder.js'
 import { DialogPortal,OverlayPortal,confirmWorkset,noticeWorkset } from './worksetDialogs'
@@ -1162,7 +1164,11 @@ function TodayCompletedWorkouts({rows=[],onOpen,onReview}){
 }
 
 function App() {
-  const [session,setSession] = useState(null)
+  const [rawSession,setSession] = useState(null)
+  const accountAccess=useAccountAccess(rawSession)
+  // No account data loaders, workout screens or queue sync receive a session
+  // until the staging access gate has verified this exact account/token.
+  const session=accountAccess.route==='active'?rawSession:null
   const [authLoading,setAuthLoading] = useState(true)
   const [tourReplayFor,setTourReplayFor]=useState(null)
   const [passwordRecovery,setPasswordRecovery] = useState(false)
@@ -3753,6 +3759,7 @@ function App() {
   const meNavActive=['me','history','progress','admin'].includes(activeTab)||(activeTab==='nutrition'&&window.history.state?.nutritionFrom==='me')
   if (authLoading) return <div className="loading-screen">Loading Workset…</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
+  if (rawSession&&accountAccess.route!=='active') return <AccountAccessScreen access={accountAccess} onSignOut={async()=>{const {error}=await supabase.auth.signOut({scope:'local'});if(error)throw error;clearOfflineSession();setSession(null)}} />
   if (!session) return <AuthScreen />
 
   return (
@@ -4726,6 +4733,7 @@ function App() {
         ) : (
           <MePage
             session={session}
+            accountAccess={accountAccess}
             onReplayWelcomeTour={()=>setTourReplayFor(session.user.id)}
             displayName={displayName} onSaveDisplayName={saveDisplayName}
             onOpenHistory={()=>openHistory()}

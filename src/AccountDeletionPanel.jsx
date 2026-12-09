@@ -2,10 +2,11 @@ import {useEffect,useRef,useState} from 'react'
 import {createAccountDeletionClient,deletionChoices} from './accountDeletionClient.js'
 import {supabase} from './supabase'
 import './accountDeletion.css'
+import {accountGateEnabled} from './accountAccessRules.js'
 
 // Not enabled in production. Requires server activation, app-wide sign-in
 // gate, and offline/realtime integration tests before enabling this flag.
-export const deletionPreviewEnabled=import.meta.env.VITE_WORKSET_DELETION_STAGING==='true'
+export const deletionPreviewEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_SUPABASE_URL)
 const labels={schedule:'Delete with 30-day recovery',delete_now:'Permanently delete now',restore:'Restore my account'}
 const descriptions={
  schedule:'Your account will be unavailable. You can explicitly restore it within 30 days. After the displayed deadline, permanent deletion begins.',
@@ -36,7 +37,7 @@ export default function AccountDeletionPanel({request=defaultRequest,onStatusCha
    if(mounted.current){setCurrent(status);setChoice(null);onStatusChange(status)}
   }catch{
    // Ambiguous outcome: hide mutation controls until a fresh server status.
-   if(mounted.current){setCurrent(null);setChoice(null);setMessage('The request could not be confirmed. Check your account status before taking another action.')}
+   if(mounted.current){setCurrent(null);setChoice(null);setMessage('The request could not be confirmed. Check your account status before taking another action.');onStatusChange(null)}
   }finally{lock.current=false;if(mounted.current){setPassword('');setConfirmed(false);setBusy(false)}}
  }
  return <section className="simple-card ws-deletion-panel" aria-label="Account deletion and recovery">
