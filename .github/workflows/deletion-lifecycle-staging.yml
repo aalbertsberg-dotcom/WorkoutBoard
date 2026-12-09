@@ -32,12 +32,14 @@ jobs:
       - uses: actions/checkout@v6
       - name: Disposable database only
         run: |
-          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;'
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE ROLE authenticator;'
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-lifecycle.sql
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-lifecycle-test.sql
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-access-fixture.sql
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-access-gate.sql
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-access-test.sql
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-access-data-api.sql
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-access-data-api-test.sql
           createdb -h 127.0.0.1 -U postgres workset_erasure_fixture
           psql -h 127.0.0.1 -U postgres -d workset_erasure_fixture -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-lifecycle.sql
           psql -h 127.0.0.1 -U postgres -d workset_erasure_fixture -v ON_ERROR_STOP=1 -f supabase/staging/account-deletion-erasure-fixture.sql

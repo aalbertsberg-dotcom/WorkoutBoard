@@ -1,0 +1,9 @@
+.ws-deletion-panel{display:grid;gap:12px}
+.ws-deletion-panel p{margin:0;line-height:1.5}
+.ws-deletion-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ws-deletion-actions button{min-height:44px;white-space:normal}
+.ws-deletion-confirm{display:grid;gap:12px}
+.ws-deletion-confirm label{display:grid;gap:6px}
+.ws-deletion-confirm input[type=password]{width:100%;min-height:44px;box-sizing:border-box}
+.ws-deletion-confirm .ws-deletion-check{display:flex;align-items:flex-start;gap:8px}
+.ws-deletion-check input{flex:none;width:20px;height:20px}

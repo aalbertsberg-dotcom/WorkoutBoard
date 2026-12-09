@@ -1,6 +1,7 @@
 import {FeedbackPanel} from './platform'
 import {InstallAppButton,AppUpdateControls,ExportDataButton} from './productFeatures'
 import {AccountSecurityPanel,BackupRestorePanel,WorkoutSettingsPanel} from './advancedFeatures'
+import AccountDeletionPanel,{deletionPreviewEnabled} from './AccountDeletionPanel.jsx'
 import {MeSection,MeDisplayNameEditor,MeOneRmEditor} from './MeSections'
 import {ProgressToolbox} from './trainingTools'
 import {useEffect,useRef,useState} from 'react'
@@ -341,6 +342,7 @@ export default function MePage({
       <MeSection id="security" title="Account & Security"
         description="Email confirmation and password access" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
         <AccountSecurityPanel session={session} appUrl={appUrl}/>
+        {deletionPreviewEnabled&&<AccountDeletionPanel key={session.user.id}/>}
       </MeSection>
       <MeSection id="app-data" title="App & Data"
         description="Install, exports, backup and restore" icon="▣" openOnRequest={trackTarget==='app-data'?trackRequest:0}>
