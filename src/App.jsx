@@ -1,3 +1,5 @@
+import SmartProgramBuilder from './SmartProgramBuilder.jsx'
+import {standaloneSmartWorkout,likelyEmailTypo} from './smartProgramBuilder.js'
 import { DialogPortal,OverlayPortal,confirmWorkset,noticeWorkset } from './worksetDialogs'
 import {WelcomeTourController} from './WelcomeTour.jsx'
 import {signupTourMetadata} from './welcomeTourRules.js'
@@ -1031,6 +1033,8 @@ function AuthScreen() {
     const cleanEmail=email.trim()
     return request(async()=>{
       if(mode==='signup'){
+        const typo=likelyEmailTypo(cleanEmail)
+        if(typo){setMessage('Check your email address. Did you mean @'+typo+'?');return}
         const passwordScreen=await screenCompromisedPassword(password)
         if(passwordScreen.status==='compromised'){setMessage('This password has appeared in a known data breach. Choose a different password.');return}
         const {data,error}=await supabase.auth.signUp({email:cleanEmail,password,options:{emailRedirectTo:appUrl(),data:{active_program:'andy-hybrid-12',...signupTourMetadata()}}})
@@ -1253,6 +1257,9 @@ function App() {
   const plannedTodayRef=useRef(null)
   plannedTodayRef.current=plannedToday
   const [pendingWorkoutStart,setPendingWorkoutStart] = useState(null)
+  const [freeBuilderOpen,setFreeBuilderOpen]=useState(false)
+  const smartStarting=useRef(false)
+  useEffect(()=>setFreeBuilderOpen(false),[session?.user?.id,activeTab])
   const [todayCompletedWorkouts,setTodayCompletedWorkouts] = useState([])
   const [completedDeletePrompt,setCompletedDeletePrompt] = useState(null)
   const [historyWorkoutId,setHistoryWorkoutId] = useState(null)
@@ -2276,6 +2283,21 @@ function App() {
     activatePlannedWorkout(data)
   }
 
+  const startSmartWorkout=async(day,{confirmed=false}={})=>{
+    if(!session?.user||smartStarting.current||!day?.exercises?.length)return false
+    if(plannedToday?.status==='started'||sharedWorkoutActive){setWorkoutStartError('Finish or resume your active workout first.');return false}
+    if(((todayCompletedWorkouts.length||0)+(trackedTodayInfo?.workoutsToday||0))>0&&!confirmed){
+      setFreeBuilderOpen(false)
+      setPendingWorkoutStart({kind:'smart',day,label:'generated free workout'})
+      return true
+    }
+    smartStarting.current=true
+    try{
+      const {data,error}=await createPlannedWorkout({scheduled_date:localDateKey(),title:day.title,source_program_name:'Generated free workout',source_week:null,source_day:null,workout:standaloneSmartWorkout(day),status:'started'})
+      if(error||!data){setWorkoutStartError(error?.message||'Could not start workout.');return false}
+      setFreeBuilderOpen(false);activatePlannedWorkout(data);return true
+    }finally{smartStarting.current=false}
+  }
   const confirmPendingWorkout = async () => {
     const pending=pendingWorkoutStart
     if(!pending)return
@@ -2285,7 +2307,8 @@ function App() {
       await startTrackedWorkout(track,{confirmed:true,selectedWorkout})
     }else if(pending.kind==='baseline'){
       await startStrengthBaseline(pending.baselinePath,{confirmed:true,liftName:pending.baselineLift})
-    }else await startStandaloneWorkout(pending.kind,{confirmed:true})
+    }else if(pending.kind==='smart'){await startSmartWorkout(pending.day,{confirmed:true})}
+    else await startStandaloneWorkout(pending.kind,{confirmed:true})
   }
 
   const refreshPlannedToday = async () => {
@@ -3966,8 +3989,8 @@ function App() {
                   <button type="button" onClick={()=>startStandaloneWorkout('bike')}>
                     <span className="quick-start-icon activity-icon">🚴</span><strong>Bike</strong><small>Outdoor or stationary</small>
                   </button>
-                  <button type="button" onClick={()=>startStandaloneWorkout('free')}>
-                    <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Add exercises as you go</small>
+                  <button type="button" onClick={()=>setFreeBuilderOpen(true)}>
+                    <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
                   </button>
                   <button type="button" onClick={()=>startStandaloneWorkout('conditioning')}>
                     <span className="quick-start-icon">◇</span><strong>Other cardio</strong><small>Row, elliptical, sled, intervals</small>
@@ -4098,8 +4121,8 @@ function App() {
                   <button type="button" onClick={()=>startStandaloneWorkout('bike')}>
                     <span className="quick-start-icon activity-icon">🚴</span><strong>Bike</strong><small>Outdoor or stationary</small>
                   </button>
-                  <button type="button" onClick={()=>startStandaloneWorkout('free')}>
-                    <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Add exercises as you go</small>
+                  <button type="button" onClick={()=>setFreeBuilderOpen(true)}>
+                    <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
                   </button>
                   <button type="button" onClick={()=>startStandaloneWorkout('conditioning')}>
                     <span className="quick-start-icon">◇</span><strong>Other cardio</strong><small>Row, elliptical, sled, intervals</small>
@@ -4814,6 +4837,7 @@ function App() {
         </section>
       </div></OverlayPortal>}
 
+      {freeBuilderOpen&&<OverlayPortal onDismiss={()=>setFreeBuilderOpen(false)}><div className="same-day-sheet-backdrop" onClick={()=>setFreeBuilderOpen(false)}><section className="smart-builder-overlay" onClick={e=>e.stopPropagation()}><section className="simple-card"><div className="section-heading"><h3>Free workout</h3><button type="button" className="secondary-action" onClick={()=>setFreeBuilderOpen(false)}>Close</button></div><button type="button" className="wide-button" onClick={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}}>Add exercises myself</button></section><SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout}/></section></div></OverlayPortal>}
       {pendingWorkoutStart&&<OverlayPortal onDismiss={()=>setPendingWorkoutStart(null)}><div className="same-day-sheet-backdrop" onClick={()=>setPendingWorkoutStart(null)}>
         <section className="same-day-sheet" onClick={e=>e.stopPropagation()}>
           <span className="card-label">ANOTHER WORKOUT TODAY</span>

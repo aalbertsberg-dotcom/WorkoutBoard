@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {ProgramSuggestions} from './TrainingGuidance.jsx'
+import SmartProgramBuilder from './SmartProgramBuilder.jsx'
 import {progressWorkoutLink} from './historyNavigation.js'
 import {completedMainLiftSets,strengthTrendFromCompletedSets,completedStrengthSets} from './personalRecords.js'
 import { supabase } from './supabase'
@@ -894,6 +895,7 @@ export function PlanPage({
   const [sessions,setSessions] = useState([])
   const [showAdd,setShowAdd] = useState(false)
   const [showSubmit,setShowSubmit] = useState(false)
+  const [showSmartBuilder,setShowSmartBuilder]=useState(false)
   const [submitMode,setSubmitMode] = useState('build')
   const [form,setForm] = useState({
     scheduled_date:localDateKey(), title:'Squat 3×10', lift:'Squat', scheme:'3x10', notes:'',
@@ -1724,6 +1726,7 @@ export function PlanPage({
       </section>}
 
       <ProgramSuggestions key={session.user.id} userId={session.user.id} catalog={allPrograms} tracking={tracking} onPreview={openPreview}/>
+      <section className="simple-card"><div className="section-heading"><div><span className="card-label">YOUR EQUIPMENT · YOUR GOALS</span><h3>Build a program</h3></div><button type="button" className="secondary-action" onClick={()=>setShowSmartBuilder(v=>!v)}>{showSmartBuilder?'Close':'Build'}</button></div><p className="helper-text">Optional single or multi-week workouts matched to your equipment.</p>{showSmartBuilder&&<SmartProgramBuilder key={session.user.id} session={session} displayName={profile?.display_name} oneRepMaxes={oneRepMaxes} onClose={()=>setShowSmartBuilder(false)} onSaved={async row=>{await load();await onTrackingChanged?.();setShowSmartBuilder(false);setSearch('');setCategory('All');setMessage(row.name+' saved to My Programs.');showPreview(importedProgramKey(row.id))}}/>}</section>
       <section className="library-toolbar simple-card program-picker-toolbar">
         <div className="section-heading"><div><span className="card-label">PROGRAM LIBRARY</span><h3>Find your next program</h3></div><button className="mini-action" onClick={()=>{setSubmitMode('upload');setShowSubmit(v=>!v)}}>{showSubmit?'Close importer':'+ Upload / Add'}</button></div>
         <input className="text-input program-search" value={search} onChange={e=>setSearch(e.target.value)} enterKeyHint="search" onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}}} placeholder="Search 5/3/1, Squatober, powerbuilding…"/>
