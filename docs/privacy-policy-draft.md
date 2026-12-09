@@ -1,0 +1,9 @@
+# WorkSet privacy policy — INTERNAL DRAFT, not yet approved for publication
+
+Contact: a.aalbertsberg@gmail.com. Public release requires verified retention and deletion statements; do not publish this as a final policy until those are resolved.
+
+WorkSet uses account information (email, account identifier, display name), user-entered workouts, strength values, programs, nutrition/hydration, measurements, progress photos, messages, group participation and feedback to provide fitness tracking, synchronization, sharing selected by users and support. Outdoor workouts may collect precise route locations, timestamps and motion/step information when permissions allow. Do not describe route tracking as active outside workouts. Local storage keeps drafts, preferences and pending synchronization; user-initiated exports may contain personal data.
+
+Supabase hosts authentication, database and private photo storage. Source review identified USDA and FatSecret for food lookup, Resend for invitation and feedback email, Pwned Passwords for password screening, and OpenStreetMap tile requests for route displays. Confirm request payloads, provider terms, logs and retention before publishing. TestFlight processes beta metrics/feedback through Apple. Workout export to another app is user-initiated; no automatic WHOOP or Apple Health sync in the reviewed version.
+
+Users can choose available sharing controls, manage device permissions, export training history and request assistance via the support address. Full account deletion must be implemented and verified before public release. Do not promise a deletion timeframe, no third-party sharing, zero tracking, or a complete export of every data category without evidence. Confirm retention of active records, database backups, email/support logs, diagnostics and shared content, and applicable legal exceptions with the owner. Add final privacy choices and retention information before publication.
