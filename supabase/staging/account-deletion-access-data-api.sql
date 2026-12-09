@@ -6,8 +6,12 @@ create function public.workset_require_active_data_request()
 returns void language plpgsql security invoker set search_path=''
 as $$
 begin
- if current_user='authenticated' and not workset_deletion_gate.current_account_active() then
-  raise exception using errcode='42501',message='Account access suspended';
+ -- Separate the role branch from the private-schema call. An AND expression
+ -- can resolve the function under service_role/anon before short-circuiting.
+ if current_user='authenticated' then
+  if not workset_deletion_gate.current_account_active() then
+   raise exception using errcode='42501',message='Account access suspended';
+  end if;
  end if;
 end;
 $$;
