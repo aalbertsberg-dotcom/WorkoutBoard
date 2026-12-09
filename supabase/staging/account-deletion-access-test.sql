@@ -8,7 +8,14 @@ begin
     raise exception 'active account isolation changed';
   end if;
   if exists(select 1 from public.training_sessions where id=2) then raise exception 'other account exposed'; end if;
-  if has_table_privilege('authenticated','workset_deletion_private.requests','SELECT') then raise exception 'request table exposed'; end if;
+  -- Resolve the relation OID via catalog; a name lookup by authenticated is
+  -- correctly denied before has_table_privilege can run.
+  if has_table_privilege('authenticated',(select c.oid from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='workset_deletion_private' and c.relname='requests'),'SELECT') then raise exception 'request table exposed'; end if;
+  begin
+    perform 1 from workset_deletion_private.requests;
+    raise exception 'private request table readable';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 set local role service_role;
 select public.workset_deletion_request('00000000-0000-4000-8000-000000000001','schedule');
