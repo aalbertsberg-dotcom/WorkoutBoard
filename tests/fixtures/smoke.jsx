@@ -27,7 +27,7 @@ function ExerciseHelpFixture(){
  return <main style={{padding:12}}><ExerciseHelpSettings userId="help-fixture"/><button type="button" onClick={()=>setSetup(true)}>Open optional setup</button>
   {setup&&<DialogPortal label="Guidance setup" onDismiss={()=>setSetup(false)}><WelcomeGuidanceQuestions userId="help-fixture" onDone={()=>setSetup(false)} onSkip={()=>setSetup(false)}/></DialogPortal>}
   <article onClick={()=>setClicks(n=>n+1)}><h3>Deadlift <ExerciseHelp userId="help-fixture" name="Deadlift"/></h3><span>Workout changes: {clicks}</span></article>
-  <h3>Unknown <ExerciseHelp userId="help-fixture" name="Unknown machine variant"/></h3>
+  <h3>Unknown <ExerciseHelp userId="help-fixture" name="Unknown machine variant" prescription="3 sets of 8 controlled repetitions"/></h3>
   <h3>Leg Press <ExerciseHelp userId="help-fixture" name="Leg Press"/></h3>
  </main>
 }

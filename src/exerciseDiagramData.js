@@ -543,3 +543,35 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'machine-triceps':[F('Start','Elbows supported',machineTriStart,'curl-machine',{support:'preacher-pad'}),F('Extend','Control',machineTriEnd,'curl-machine',{support:'preacher-pad',arrow:'down'})],
  'reverse-lat':[F('Reach','Palms toward you',reverseLatStart,'lat-machine',{support:'lat-seat'}),F('Pull','To upper chest',reverseLatEnd,'lat-machine',{support:'lat-seat',arrow:'down'})]
 })
+
+const pinSquatBottom=EXERCISE_DIAGRAMS.squat[1].pose
+const doorLow=P([68,44],[63,59],[46,100],[66,119],[84,138],[88,65],[120,65])
+const doorHigh={...doorLow,h:[93,42],s:[88,57],p:[68,98],e:[81,82],w:[120,65]}
+const childCenter=P([111,111],[98,115],[52,118],[75,138],[25,138],[123,123],[149,126])
+const childSide={...childCenter,e:[112,119],w:[140,111],e2:[113,127],w2:[144,119]}
+const wallStretch=P([112,66],[99,73],[49,78],[48,109],[40,138],[120,67],[140,65])
+const wallReach={...wallStretch,h:[112,75],s:[99,82],p:[41,80],e:[120,72],w:[140,65]}
+const kneeRaise={...hang,k:[109,89],a:[104,117],k2:[101,89],a2:[96,117]}
+const kneesElbows={...hang,p:[84,99],k:[103,49],a:[111,80],k2:[95,49],a2:[103,80]}
+const wideLatStart={...latBase,e:[45,43],w:[35,17],e2:[115,43],w2:[125,17]}
+const wideLatEnd={...latPull,e:[42,83],w:[35,62],e2:[118,83],w2:[125,62]}
+const calfPressLow={...sledStraight,a:[137,82]}
+const calfPressHigh={...sledStraight,a:[143,75]}
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'pin-squat':[F('Set','Bar resting on pins',pinSquatBottom,'back-bar',{support:'squat-pins'}),F('Stand','Brace and drive',EXERCISE_DIAGRAMS.squat[0].pose,'back-bar',{support:'squat-pins',arrow:'up'}),F('Reset','Lower evenly',pinSquatBottom,'back-bar',{support:'squat-pins'})],
+ 'pin-bench':[F('Set','Bar resting on pins',benchLow,'side-bar',{support:'bench-pins'}),F('Press','Maintain position',benchHigh,'side-bar',{support:'bench-pins',arrow:'up'}),F('Reset','Lower evenly',benchLow,'side-bar',{support:'bench-pins'})],
+ 'doorway-row':[F('Reach','Secure support',doorLow,'none',{support:'doorway'}),F('Pull','Chest toward support',doorHigh,'none',{support:'doorway',arrow:'right'})],
+ 'squat-hold':[F('Lower','Comfortable depth',squatDown),F('Hold','Feet planted; breathe',squatDown,'none',{hold:true}),F('Stand','Control',squatTop,'none',{arrow:'up'})],
+ 'child-side-stretch':[F('Reach','Hips toward heels',childCenter),F('Reach to side','Follow prescribed side',childSide,'none',{hold:true})],
+ 'wall-down-dog':[F('Set','Hands on wall',wallStretch,'none',{support:'right-wall'}),F('Hold','Gentle hip hinge',wallReach,'none',{support:'right-wall',hold:true})],
+ 'hanging-knee':[F('Hang','Secure grip',hang,'pull-bar'),F('Raise','Knees upward',kneeRaise,'pull-bar',{arrow:'up'}),F('Lower','Avoid swinging',hang,'pull-bar')],
+ 'knees-elbows':[F('Hang','Brace',hang,'pull-bar'),F('Raise','Knees toward elbows',kneesElbows,'pull-bar',{arrow:'up'}),F('Lower','Control',hang,'pull-bar')],
+ 'wide-lat':[F('Reach','Comfortable wide grip',wideLatStart,'lat-machine',{support:'lat-seat'}),F('Pull','To upper chest',wideLatEnd,'lat-machine',{support:'lat-seat',arrow:'down'})],
+ 'calf-press':[F('Start','Forefeet secure',calfPressLow,'sled-platform',{support:'sled-seat'}),F('Raise','Move ankles only',calfPressHigh,'sled-platform',{support:'sled-seat',arrow:'up'})]
+})
+// Smith-machine side-view bar remains on its fixed guide rail in every frame.
+const smithSquatTop=P([81,24],[75,39],[75,82],[78,108],[69,138],[59,59],[69,40])
+const smithSquatBottom=P([87,46],[75,59],[49,95],[88,105],[69,138],[59,76],[69,60])
+const smithDeadBottom={...deadLow,w:[77,124],e:[88,101],a:[69,138]}
+EXERCISE_DIAGRAMS['smith-squat']=[F('Setup','Set stops',smithSquatTop,'smith-back-bar',{support:'smith-squat-rail'}),F('Lower','Feet planted',smithSquatBottom,'smith-back-bar',{support:'smith-squat-rail',arrow:'down'}),F('Stand','Secure hooks',smithSquatTop,'smith-back-bar',{support:'smith-squat-rail'})]
+EXERCISE_DIAGRAMS['smith-deadlift']=[F('Setup','Bar close',smithDeadBottom,'side-bar',{support:'smith-deadlift-rail'}),F('Stand','Hips tall',hingeHigh,'side-bar',{support:'smith-deadlift-rail',arrow:'up'}),F('Lower','Control',smithDeadBottom,'side-bar',{support:'smith-deadlift-rail'})]

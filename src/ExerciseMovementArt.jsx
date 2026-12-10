@@ -48,6 +48,12 @@ function Gear({frame}){
   {support==='smith-rails'&&<path d="M 45 6 V 139 M 99 6 V 139 M 37 139 H 108 M 37 6 H 108" strokeWidth="3" stroke="#829083"/>}
   {gear==='adductor-pads'&&<><path d={line([p.k[0]+8,p.k[1]-12],[p.k[0]+8,p.k[1]+8])} strokeWidth="7"/><path d={line([p.k2[0]-8,p.k2[1]-12],[p.k2[0]-8,p.k2[1]+8])} strokeWidth="7"/></>}
   {gear==='curl-machine'&&<><circle cx={p.e[0]} cy={p.e[1]} r="4"/><path d={line(p.e,w)} stroke="#466342" strokeWidth="3"/></>}
+  {support==='squat-pins'&&<path d="M 38 139 V 22 M 101 139 V 22 M 38 72 H 101" stroke="#829083" strokeWidth="3"/>}
+  {support==='bench-pins'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139 M 24 139 V 40 M 81 139 V 40 M 24 99 H 81" strokeWidth="2" fill="#e8e6dc"/>}
+  {support==='doorway'&&<path d="M 120 139 V 12 H 151 V 139" strokeWidth="5"/>}
+  {support==='right-wall'&&<path d="M 141 10 V 139" strokeWidth="4"/>}
+  {support==='smith-squat-rail'&&<path d="M 69 6 V 139 M 57 139 H 81 M 57 6 H 81" stroke="#829083" strokeWidth="3"/>}
+  {support==='smith-deadlift-rail'&&<path d="M 77 6 V 139 M 65 139 H 89 M 65 6 H 89" stroke="#829083" strokeWidth="3"/>}
   {support==='bench'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139" fill="#e8e6dc"/>}
   {support==='hand-bench'&&<path d="M 115 90 H 151 V 96 H 115 Z M 123 96 V 139 M 145 96 V 139" fill="#e8e6dc"/>}
   {support==='seat'&&<path d="M 35 101 H 75 V 106 H 35 Z M 43 106 V 139 M 65 106 V 139 M 146 84 V 139 M 138 134 H 154" fill="#e8e6dc"/>}

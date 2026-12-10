@@ -213,6 +213,7 @@ test('Exercise help works with guidance off and never activates the workout card
  await page.getByRole('button',{name:'Exercise help for Unknown machine variant'}).click()
  await page.getByRole('button',{name:/Show me how/}).click()
  await expect(page.getByRole('dialog')).toContainText('An exact illustrated guide is not available')
+ await expect(page.getByRole('dialog')).toContainText('3 sets of 8 controlled repetitions')
  await expect(page.locator('.exercise-art svg')).toHaveCount(0)
  await page.getByRole('button',{name:'Close exercise help'}).click()
  await page.getByRole('button',{name:'Exercise help for Leg Press'}).click()
@@ -253,7 +254,7 @@ test('all exercise illustrations render at narrow phone widths without overflow 
  const gallery=page.getByRole('main',{name:'Exercise illustration review gallery'})
  await expect(gallery).toBeVisible()
  const figures=gallery.locator('.exercise-art')
- expect(await figures.count()).toBeGreaterThanOrEqual(204)
+ expect(await figures.count()).toBeGreaterThanOrEqual(214)
  for(const width of [320,390]){
   await page.setViewportSize({width,height:700})
   const invalid=await figures.evaluateAll(nodes=>nodes.flatMap(el=>{
