@@ -2,7 +2,7 @@ import WorkoutSetTile from './WorkoutSetTile.jsx'
 import ExerciseFeedback from './ExerciseFeedback.jsx'
 import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
 import {DialogPortal,OverlayPortal} from './worksetDialogs'
-import {ExerciseGuide} from './TrainingGuidance.jsx'
+import ExerciseHelp from './ExerciseHelp.jsx'
 import {isNativeAndroid, WorksetUpdater, checkAndroidUpdate,canDownloadAndroid} from './androidUpdates.js'
 import {recoverWorkoutDraft,persistWorkoutDraft,clearWorkoutDraft} from './durableStore.js'
 import {readWorkoutFocus,saveWorkoutFocus,clearWorkoutFocus,resolveWorkoutFocus} from './workoutFocusState.js'
@@ -152,16 +152,6 @@ function plannedAlternatives(name) {
   if(/bird dog/.test(value)) return ['Dead Bug','Pallof Press','Plank','Bear Hold']
   if(/farmer carry/.test(value)) return ['Suitcase Carry','Front-Rack Carry','Trap-Bar Carry','Sled Drag']
   return []
-}
-
-function PlannedAlternatives({name}) {
-  const [open,setOpen]=useState(false)
-  const items=plannedAlternatives(name)
-  if(!items.length)return null
-  return <span className="planned-alternatives">
-    <button type="button" className="movement-alt-button" onClick={()=>setOpen(v=>!v)}>Alternatives</button>
-    {open&&<span className="movement-alt-popover"><b>Alternative movements</b>{items.map(item=><span key={item}>{item}</span>)}</span>}
-  </span>
 }
 
 // Wait for the newly expanded current-set panel to render before nudging
@@ -1338,7 +1328,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       >
         <div className="flex-exercise-title">
           <div>
-            <div className="exercise-name-line"><strong>{item.name}</strong>{isPR&&<b className="pr-mini">PR</b>}<PlannedAlternatives name={item.name}/><ExerciseGuide userId={planned.user_id} name={item.name}/></div>
+            <div className="exercise-name-line"><strong>{item.name}</strong>{isPR&&<b className="pr-mini">PR</b>}<ExerciseHelp userId={planned.user_id} name={item.name} alternatives={Array.isArray(item.alternatives)?item.alternatives:plannedAlternatives(item.name)}/></div>
             <span className="exercise-plan-line">{humanPrescription(item.prescription)}{rest?' · '+(rest<120?rest+' sec':rest/60+' min')+' rest':''}</span>
             {item.setProgress?.some(set=>Number(set.tm_offset)>0)&&
               <small className="program-increment-indicator">

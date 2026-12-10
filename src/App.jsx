@@ -30,7 +30,8 @@ import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOffli
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
 import WorkoutExport from './WorkoutExport.jsx'
-import {WorkoutFeeling,GuidanceProgress,ExerciseGuide} from './TrainingGuidance.jsx'
+import {WorkoutFeeling,GuidanceProgress} from './TrainingGuidance.jsx'
+import ExerciseHelp from './ExerciseHelp.jsx'
 import {completionCounts} from './completionReview.js'
 import MobilitySession from './mobilitySession'
 import { outdoorDistancePresentation } from './trackingRules'
@@ -979,16 +980,6 @@ function movementAlternativesFor(name) {
   if(/row/.test(value)) return ['Chest-Supported DB Row','Cable Row','Ring Row','Lat Pulldown']
   if(/lunge|split squat/.test(value)) return ['Reverse Lunge','Step-Up','Goblet Split Squat','Single-Leg Press']
   return []
-}
-
-function AlternativeMovements({name}) {
-  const [open,setOpen]=useState(false)
-  const items=movementAlternativesFor(name)
-  if(!items.length)return null
-  return <span className="alternative-movements">
-    <button type="button" className="movement-alt-button" onClick={()=>setOpen(v=>!v)}>Alternatives</button>
-    {open&&<span className="movement-alt-popover"><b>Alternative movements</b>{items.map(item=><span key={item}>{item}</span>)}</span>}
-  </span>
 }
 
 function NumericInput({value,onChange,placeholder,step=1}) {
@@ -4191,7 +4182,7 @@ function App() {
 
             <section className="exercise-card exercise-accent-a">
               <div className="exercise-title">
-                <div><span>MAIN LIFT</span><div className="exercise-heading-line"><h2>{lift}</h2><AlternativeMovements name={lift}/><ExerciseGuide userId={session.user.id} name={lift}/></div><small className="program-rest-label">Program rest: {plan.rest.main < 120 ? plan.rest.main+' sec' : plan.rest.main/60+' min'}</small></div>
+                <div><span>MAIN LIFT</span><div className="exercise-heading-line"><h2>{lift}</h2><ExerciseHelp userId={session.user.id} name={lift} alternatives={movementAlternativesFor(lift)}/></div><small className="program-rest-label">Program rest: {plan.rest.main < 120 ? plan.rest.main+' sec' : plan.rest.main/60+' min'}</small></div>
                 {previousWorkout && <small>Tap “Last” to reuse your previous set.</small>}
               </div>
               <div className="column-head"><span>SET / TARGET</span><span>WEIGHT</span><span>REPS</span><span>DONE</span></div>
@@ -4222,7 +4213,7 @@ function App() {
               <section className="simple-card joker-card exercise-accent-b">
                 <div className="section-heading">
                   <div><span className="card-label">OPTIONAL JOKERS</span><h3>{lift} Joker sets</h3><small className="program-rest-label">Same main lift · only use these when the top set moved well</small></div>
-                  <AlternativeMovements name={lift}/>
+                  <ExerciseHelp userId={session.user.id} name={lift} alternatives={movementAlternativesFor(lift)}/>
                 </div>
                 <p className="helper-text">Jokers are optional heavier sets after your main 5/3/1 work. They are not separate assistance exercises.</p>
                 <div className="joker-set-list">{(log.jokerSets||[]).map((set,i)=><div className={'joker-set-row '+(set.done?'completed':'')} key={i}>
@@ -4238,7 +4229,7 @@ function App() {
             {secondary && (
               <section className={'simple-card '+exerciseAccent(plan.jokers?.length?2:1)}>
                 <div className="section-heading">
-                  <div><span className="card-label">{secondary.label}</span><h3>{secondary.title}</h3><div className="supplemental-movement-line"><strong>Movement: {lift}</strong><AlternativeMovements name={lift}/><ExerciseGuide userId={session.user.id} name={lift}/></div><small className="program-rest-label">Program rest: {plan.rest.secondary < 120 ? plan.rest.secondary+' sec' : plan.rest.secondary/60+' min'}</small></div>
+                  <div><span className="card-label">{secondary.label}</span><h3>{secondary.title}</h3><div className="supplemental-movement-line"><strong>Movement: {lift}</strong><ExerciseHelp userId={session.user.id} name={lift} alternatives={movementAlternativesFor(lift)}/></div><small className="program-rest-label">Program rest: {plan.rest.secondary < 120 ? plan.rest.secondary+' sec' : plan.rest.secondary/60+' min'}</small></div>
                   <div className="supplemental-head-right">
                     {secondaryTarget && <strong className="target-pill">{secondaryTarget} lb</strong>}
                     {log.backoffSets?.length>0&&<span className="set-count-pill">{log.backoffSets.filter(x=>x.done).length}/{log.backoffSets.length} done</span>}
@@ -4278,7 +4269,7 @@ function App() {
               {log.assistance.map((item,i) => (
                 <div className={'assist assist-with-progress '+exerciseAccent(i+1+(plan.jokers?.length?1:0)+(secondary?1:0))+' '+(mainSetsComplete&&backoffSetsComplete&&i===nextAssistanceIndex?'current-exercise':'')} key={item.name}>
                   <div className="assist-title-row">
-                    <div className="assist-name-with-alt"><span>{item.name}<small className="assistance-rest-label"> · {plan.rest.assistance(item.name) < 120 ? plan.rest.assistance(item.name)+' sec' : plan.rest.assistance(item.name)/60+' min'} rest</small></span><AlternativeMovements name={item.name}/><ExerciseGuide userId={session.user.id} name={item.name}/></div>
+                    <div className="assist-name-with-alt"><span>{item.name}<small className="assistance-rest-label"> · {plan.rest.assistance(item.name) < 120 ? plan.rest.assistance(item.name)+' sec' : plan.rest.assistance(item.name)/60+' min'} rest</small></span><ExerciseHelp userId={session.user.id} name={item.name} alternatives={movementAlternativesFor(item.name)}/></div>
                     {item.setProgress?.length>0&&<b>{item.setProgress.filter(x=>x.done).length}/{item.setProgress.length}</b>}
                   </div>
                   <input placeholder="weight × reps × sets" value={item.result}

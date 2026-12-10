@@ -1,14 +1,18 @@
 import {useEffect,useRef,useState} from 'react'
 import {DialogPortal} from './worksetDialogs'
 import {supabase} from './supabase'
+import {WelcomeGuidanceQuestions} from './ExerciseHelp.jsx'
 import {WELCOME_TOUR_VERSION,tourPending,tourStorageKey,tourPages,helpTips} from './welcomeTourRules.js'
 
-export function WelcomeTour({onClose,onExplorePrograms}){
+export function WelcomeTour({onClose,onExplorePrograms,userId,allowSetup=false}){
  const [step,setStep]=useState(0)
+ const [setup,setSetup]=useState(false)
+ const [setupDone,setSetupDone]=useState(false)
  const page=tourPages[step]
- const previous=()=>step>0?setStep(n=>n-1):onClose()
+ const previous=()=>setup?setSetup(false):step>0?setStep(n=>n-1):onClose()
  return <DialogPortal label="WorkSet welcome tour" onDismiss={previous}>
   <div className="welcome-tour">
+   {setup?<WelcomeGuidanceQuestions userId={userId} onSkip={()=>setSetup(false)} onDone={()=>{setSetupDone(true);setSetup(false)}}/>:<>
    <div className="welcome-tour-top"><span>GET TO KNOW WORKSET · {step+1} OF {tourPages.length}</span><button type="button" className="welcome-tour-skip" onClick={onClose}>Skip</button></div>
    <div className="welcome-tour-progress" aria-hidden="true">{tourPages.map((p,i)=><i key={p.name} className={i<=step?'filled':''}/>)}</div>
    <div className="welcome-tour-content" aria-live="polite">
@@ -17,8 +21,10 @@ export function WelcomeTour({onClose,onExplorePrograms}){
     <p className="welcome-tour-tip">{page.tip}</p>
    </div>
    <div className="welcome-tour-nav" aria-hidden="true">{tourPages.map((p,i)=><span className={i===step?'active':''} key={p.name}><b>{p.icon}</b>{p.name}</span>)}</div>
+   {allowSetup&&!setupDone&&(step===0||step===tourPages.length-1)&&<button type="button" className="secondary-action" onClick={()=>setSetup(true)}>Set up exercise guidance (optional)</button>}
    <div className="welcome-tour-actions"><button type="button" className="secondary-action" disabled={step===0} onClick={previous}>Back</button><button type="button" className="primary-action" onClick={()=>step===tourPages.length-1?onClose():setStep(n=>n+1)}>{step===tourPages.length-1?'Get started':'Next'}</button></div>
    {step===tourPages.length-1&&onExplorePrograms&&<button type="button" className="secondary-action welcome-explore" onClick={()=>{onClose();onExplorePrograms()}}>Explore training programs</button>}
+   </>}
   </div>
  </DialogPortal>
 }
@@ -55,7 +61,7 @@ export function WelcomeTourController({session,ready,replay,onReplayClosed,onExp
   }
   onReplayClosed()
  }
- return (replay||(ready&&eligible&&!dismissed))?<WelcomeTour onClose={close} onExplorePrograms={!replay?onExplorePrograms:null}/>:null
+ return (replay||(ready&&eligible&&!dismissed))?<WelcomeTour userId={id} allowSetup={!replay&&eligible} onClose={close} onExplorePrograms={!replay?onExplorePrograms:null}/>:null
 }
 export function HelpTips({onReplay}){
  return <section className="simple-card help-tips-card">
