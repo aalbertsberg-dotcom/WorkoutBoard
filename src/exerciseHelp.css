@@ -43,3 +43,6 @@
 @keyframes workset-welcome-help-ring{0%{box-shadow:0 0 0 0 rgba(155,210,74,.75)}100%{box-shadow:0 0 0 10px rgba(155,210,74,0)}}
 @media(prefers-reduced-motion:reduce){.exercise-help-icon.welcome-pulse{animation:none}}
 @media(max-width:350px){.exercise-art{padding:6px}.exercise-art-frame b,.exercise-art-frame small{font-size:10px}}
+
+.exercise-art-frames.frames-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.exercise-help-panel p{margin:7px 0;line-height:1.5}
