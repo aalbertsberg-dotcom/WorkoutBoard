@@ -12,6 +12,10 @@ function Gear({frame}){
   {support==='squat-box'&&<rect x="24" y="99" width="40" height="40" rx="2" fill="#e8e6dc"/>}
   {support==='preacher-pad'&&<path d="M 62 67 L 100 92 L 96 99 L 58 74 Z M 79 88 V 139 M 43 103 H 72 V 109 H 43 Z M 55 109 V 139" fill="#e8e6dc"/>}
   {gear==='dual-cable'&&<path d={'M 10 139 V 44 '+line([10,44],w)+' M 150 139 V 44 '+line([150,44],w2)} stroke="#466342"/>}
+  {support==='fly-bench'&&<rect x="58" y="24" width="44" height="90" rx="5" fill="#e8e6dc"/>}
+  {support==='concentration-seat'&&<path d="M 34 103 H 74 V 108 H 34 Z M 42 108 V 139 M 65 108 V 139" fill="#e8e6dc"/>}
+  {gear==='machine-press'&&<path d={'M 28 139 V 46 H 42 '+line([42,46],w)+' M '+pt(shift(w,0,-6))+' v 12'} stroke="#466342" strokeWidth="3"/>}
+  {gear==='low-curl-cable'&&<path d={'M 147 139 H 120 '+line([120,139],w)} stroke="#466342"/>}
   {support==='bench'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139" fill="#e8e6dc"/>}
   {support==='hand-bench'&&<path d="M 115 90 H 151 V 96 H 115 Z M 123 96 V 139 M 145 96 V 139" fill="#e8e6dc"/>}
   {support==='seat'&&<path d="M 35 101 H 75 V 106 H 35 Z M 43 106 V 139 M 65 106 V 139 M 146 84 V 139 M 138 134 H 154" fill="#e8e6dc"/>}
