@@ -4,7 +4,7 @@ const entries=[]
 function add(id,title,aliases,muscles,about,steps,mistakes,alternatives,diagram=id){
  entries.push({id,title,aliases:[title,...aliases.split('|').filter(Boolean)],muscles,about,steps:steps.split('|'),mistakes:mistakes.split('|'),alternatives:alternatives.split('|').filter(Boolean),diagram})
 }
-add('squat','Barbell back squat','Squat|Back Squat|Barbell Squat|Competition Squat|Tempo Squat|Pause Back Squat|Pause Squat|Squats|Paused Squat','Quadriceps, glutes, trunk','A squat with the bar supported across the upper back.','Set rack safeties; place the bar on your upper back and brace.|Bend hips and knees together; keep the whole foot planted.|Stand by driving through the floor.','Heels lifting|Knees collapsing inward|Forcing depth beyond control','Goblet Squat|Bodyweight Squat|Front Squat')
+add('squat','Barbell back squat','Squat|Back Squat|Barbell Squat|Competition Squat|Tempo Squat|Squats','Quadriceps, glutes, trunk','A squat with the bar supported across the upper back.','Set rack safeties; place the bar on your upper back and brace.|Bend hips and knees together; keep the whole foot planted.|Stand by driving through the floor.','Heels lifting|Knees collapsing inward|Forcing depth beyond control','Goblet Squat|Bodyweight Squat|Front Squat')
 add('body-squat','Bodyweight Squat','Air Squat','Quadriceps, glutes, trunk','A squat without external weight.','Stand with feet comfortably apart.|Bend knees and hips, reaching arms forward for balance.|Stand tall under control.','Heels lifting|Collapsing knees','Goblet Squat|Reverse Lunge')
 add('goblet','Goblet Squat','Dumbbell Goblet Squat|Narrow Goblet Squat','Quadriceps, glutes, trunk','Hold a dumbbell close to the chest while squatting.','Hold one dumbbell securely at chest height.|Brace and descend between your hips.|Drive through your feet to stand.','Letting the weight drift away|Losing balance','Bodyweight Squat|Kettlebell Goblet Squat')
 add('kb-goblet','Kettlebell Goblet Squat','','Quadriceps, glutes, trunk','A squat holding a kettlebell close to the chest.','Hold the bell securely by the horns.|Bend your knees and hips while keeping your feet planted.|Stand without swinging the bell.','Bell drifting forward|Rushing the descent','Goblet Squat|Bodyweight Squat')
@@ -164,15 +164,50 @@ add("russian-twist","Seated Russian Twist","Russian Twist|Bodyweight Russian Twi
 add("db-curl-press","Dumbbell Curl to Press","DB Curl to Press|Dumbbell Curl and Press","Biceps, shoulders, triceps","A curl followed by a standing dumbbell overhead press.","Stand tall and curl dumbbells to shoulders.|Brace, rotate to a comfortable pressing grip and press overhead.|Lower to shoulders, then lower to sides under control.","Swinging curl|Arching the back","Dumbbell curl|Dumbbell Shoulder Press")
 add("single-leg-rdl","Single-Leg Dumbbell Romanian Deadlift","1-Leg Romanian Deadlift|Single-Leg DB RDL","Hamstrings, glutes, balance","An unsupported single-leg hip hinge with a dumbbell.","Stand on one leg with a soft knee and hold a manageable weight.|Hinge while reaching the free leg backward and keeping hips level.|Return to standing slowly and switch legs; use support if balance is limited.","Rotating pelvis|Forcing depth","Supported Single-Leg Romanian Deadlift|Dumbbell Romanian Deadlift")
 add("db-walking-lunge","Dumbbell Walking Lunge","DB Walking Lunge|DB Walking Lunges","Quadriceps, glutes, balance","Alternate forward lunges with dumbbells at the sides.","Clear a walking path and hold manageable weights at sides.|Step forward and lower with front foot flat and torso steady.|Drive through front foot and step through into the next repetition.","Overstriding|Swinging weights","Walking Lunge|Dumbbell Reverse Lunge")
+add("snatch-pull","Snatch Pull","","Legs, hips, upper back, trunk","Wide-grip weightlifting pull without a catch.","Learn with a qualified coach and light training bar.|Drive through the floor, keeping the bar close.|Extend tall with long arms; lower safely and reset.","Early arm bend|Bar drifting away","Snatch-Grip Deadlift|Barbell Squat Snatch")
+add("clean-pull","Clean Pull","","Legs, hips, upper back, trunk","Clean-grip pull emphasizing extension without a catch.","Learn with a qualified coach and light bar.|Lift close to the body and extend legs and hips.|Finish tall with long arms; lower safely.","Early arm bend|Leaning backward","Power Clean|Barbell deadlift")
+add("snatch-dl","Snatch-Grip Deadlift","Snatch Deadlift","Hamstrings, glutes, back, trunk","Wide-grip deadlift from the floor.","Brace with a secure wide grip and manageable weight.|Stand by extending hips and knees with bar close.|Lower under control and reset.","Rounding under load|Bar drifting away","Barbell deadlift|Snatch Pull")
+add("snatch-rdl","Snatch-Grip Romanian Deadlift","Snatch-Grip RDL","Hamstrings, glutes, trunk","Hip hinge using a wide grip.","Stand with wide grip and knees softly bent.|Hinge at hips, keeping the bar close within a controlled range.|Stand tall without leaning backward.","Forcing depth|Losing trunk tension","Barbell Romanian Deadlift|Snatch-Grip Deadlift")
+add("split-jerk","Split Jerk","Barbell Split Jerk","Legs, shoulders, triceps, trunk","Drive a bar overhead and receive in a split stance.","Learn with a qualified coach and light training bar.|Dip and drive upright, then move under into a balanced split.|Stabilize, recover feet in line and lower safely.","Forward dip|Unstable overhead catch","Barbell Push Press|Clean and Split Jerk")
+add("push-jerk","Push Jerk","Barbell Push Jerk|Power Jerk","Legs, shoulders, triceps, trunk","Drive a bar overhead and receive with knees bent without splitting.","Learn with a qualified coach and light bar.|Dip and drive vertically, then bend knees again to receive overhead.|Stand stable and lower safely.","Pressing too early|Unstable catch","Barbell Push Press|Split Jerk")
+add("snatch-balance","Snatch Balance","","Legs, shoulders, trunk","Move under a back-racked bar into an overhead squat.","Practice with qualified weightlifting coaching and a light bar.|Use a comfortable wide grip; dip and drive to move beneath the bar.|Receive in a balanced squat, stand and lower safely.","Bar drifting forward|Unstable catch","Overhead Squat|Barbell Squat Snatch")
+add("behind-neck-push-press","Behind-Neck Push Press","","Legs, shoulders, triceps, trunk","Drive a back-racked bar overhead without a second knee bend.","Use qualified coaching, light load and comfortable shoulder mobility.|Dip upright, drive through legs and press overhead.|Stabilize and lower safely under supervision.","Forcing shoulder range|Uncontrolled lowering","Barbell Push Press|Standing overhead press")
+add("behind-neck-push-jerk","Behind-Neck Push Jerk","","Legs, shoulders, trunk","Drive a back-racked bar overhead and receive with knees bent.","Learn with qualified coaching, light load and adequate shoulder mobility.|Dip and drive upright, then move under with knees bent.|Stand stable and lower under supervision.","Painful rack position|Unstable catch","Push Jerk|Split Jerk")
+add("muscle-snatch","Muscle Snatch","","Legs, upper back, shoulders","Move a wide-grip bar overhead without a receiving squat.","Practice with qualified coaching and a light bar.|Extend legs and hips, guide bar close and turn over.|Finish tall overhead and lower safely.","Bar swinging away|Excessive load","Power Snatch|Snatch Pull")
+add("hang-power-snatch","Hang Power Snatch","Barbell Hang Power Snatch","Legs, hips, shoulders, trunk","Snatch from hang with a high receiving position.","Learn with a qualified coach and light bar.|Start in a balanced hang with wide grip; extend hips and knees.|Receive overhead above parallel, stabilize and lower safely.","Bar drifting away|Unstable catch","Power Snatch|Overhead Squat")
+add("snatch-high-pull","Snatch High Pull","","Legs, upper back, shoulders","Wide-grip pull with elbows rising after extension.","Practice with qualified coaching and light loads.|Extend hips and legs with bar close, then guide elbows out and up.|Lower safely without forcing shoulder range.","Pulling early with arms|Forcing elbow height","Snatch Pull|Muscle Snatch")
+add("hang-clean-high-pull","Hang Clean High Pull","","Legs, hips, upper back","Clean-grip high pull from hang.","Practice with qualified coaching and light bar.|Start balanced in hang and extend hips and knees before elbows rise.|Lower safely and reset.","Early arm pull|Jerking lower back","Clean Pull|Hang Power Clean")
+add("hang-snatch-high-pull","Hang Snatch High Pull","","Legs, hips, upper back","Wide-grip high pull from hang.","Practice with qualified coaching and light bar.|Start balanced in hang; extend hips and legs before guiding elbows up.|Lower safely and reset.","Early arm pull|Forcing shoulder range","Snatch High Pull|Snatch Pull")
+add("pause-squat","Paused Barbell Back Squat","Paused Squat|Pause Squat|Pause Back Squat","Quadriceps, glutes, trunk","Back squat with a deliberate bottom pause.","Set safeties and brace before descending.|Pause at controlled depth, maintaining tension for the prescribed duration.|Drive through feet without bouncing.","Relaxing in bottom|Losing balance","Barbell back squat|Box Squat")
+add("pause-bench","Paused Barbell Bench Press","Paused Bench Press|Pause Bench Press","Chest, triceps, front shoulders","Bench press with a deliberate pause at the chest.","Use a spotter or correctly set safeties.|Lower under control and pause at the chest while maintaining tension.|Press smoothly without bouncing.","Bouncing|Losing tension","Barbell bench press|Close-Grip Bench Press")
+add("pause-incline","Paused Incline Barbell Bench Press","Paused Incline Bench","Upper chest, triceps, shoulders","Incline press with a deliberate chest pause.","Set incline bench and appropriate safeties or spotter.|Lower to upper chest and pause within comfortable range.|Press smoothly while keeping hips supported.","Uncontrolled touch|Excessive arch","Incline Barbell Bench Press|Paused Barbell Bench Press")
+add("zercher-squat","Zercher Squat","Barbell Zercher Squat","Quadriceps, glutes, upper back, trunk","Squat with bar supported in the elbow crooks.","Set rack at appropriate height and use a manageable load.|Secure bar in elbows, brace and squat to controlled depth.|Stand tall without losing bar position.","Unstable bar position|Trunk collapsing","Front Squat|Goblet Squat")
+add("front-rack-lunge","Barbell Front-Rack Reverse Lunge","Front-Rack Reverse Lunge","Quadriceps, glutes, trunk","Reverse lunge with a bar in front rack.","Establish stable front rack and clear space behind.|Step backward and lower with elbows lifted and front foot planted.|Drive through front foot and alternate sides.","Elbows dropping|Losing balance","Barbell Reverse Lunge|Front Squat")
+add("power-shrug","Barbell Power Shrug","Power Shrug","Upper trapezius, hips, legs","Shrug assisted by leg and hip drive.","Learn with a qualified coach and manageable bar.|Use a small knee and hip bend, extend and shrug vertically with long arms.|Lower under control and reset.","Rolling shoulders|Leaning back","Barbell Shrug|Clean Pull")
 export const EXERCISE_HELP=Object.freeze(entries)
 export const exerciseHelpKey=name=>String(name||'').normalize('NFKC').trim().toLowerCase().replace(/[‐‑‒–—-]/g,' ').replace(/\s+/g,' ')
 const lookup=new Map()
 for(const item of entries)for(const name of item.aliases)lookup.set(exerciseHelpKey(name),item)
 // Only remove a terminal recognizable set/rep prescription, not a variant or circuit.
 const sourceMovementKey=name=>exerciseHelpKey(name).replace(/\s+\d+\s*[x×]\s*\d+(?:\s*(?:\/leg|\/side|yd|m|sec|min))?$/,'').replace(/\s+\d+\s+sets?$/,'').replace(/\s+\d+\s+reps?$/,'').trim()
-export const getExerciseHelp=name=>lookup.get(exerciseHelpKey(name))||lookup.get(sourceMovementKey(name))||null
+// Only remove recognized whole prescription columns from an exact workbook movement label.
+function sourceColumnsKey(name){
+ const parts=String(name||'').trim().split(/\s+[—–]\s+/)
+ if(parts.length<2)return ''
+ const recognized=part=>/^(?:regular|negative|positive|static|failure|bodyweight|bw|[\d.,]+(?:\s*(?:lbs?|kg|%|reps?|sets?))?|\d+\s*[x×]\s*\d+|\d+\s+sets?(?:\s+of\s+\d+(?:\s*[-–]\s*\d+)?\s+reps?)?|rep goal\s+\d+)$/i.test(part.trim())
+ return parts.slice(1).every(recognized)?exerciseHelpKey(parts[0]):''
+}
+const movementKeys=name=>[exerciseHelpKey(name),sourceMovementKey(name),sourceColumnsKey(name)].filter(Boolean)
+export const getExerciseHelp=name=>{for(const key of movementKeys(name)){const guide=lookup.get(key);if(guide)return guide}return null}
 // Explicit source-program choice labels, not a single guessed demonstration.
 const choices={
+ 'front or zercher squat':['Front Squat','Zercher Squat'],
+ 'power clean + split jerk':['Power Clean','Split Jerk'],
+ 'power snatch + oh squat':['Power Snatch','Overhead Squat'],
+ 'hang clean + front squat':['Hang Power Clean','Hang Squat Clean','Front Squat'],
+ 'power clean + 2 push press':['Power Clean','Barbell Push Press'],
+ 'hang clean + 2 split jerks':['Hang Power Clean','Hang Squat Clean','Split Jerk'],
+
  'lat pulldown / assisted pullup':['Lat Pulldown','Machine-Assisted Pull-up'],
  'barbell lunge':['Barbell Reverse Lunge','Barbell Walking Lunge'],
  'extension progression':['Back Extension','Bird Dog'],
@@ -275,6 +310,6 @@ const choices={
  'single leg / core 50 100 reps':['Reverse Lunge','Dead Bug']
 }
 export function exerciseHelpChoices(name){
- for(const key of [exerciseHelpKey(name),sourceMovementKey(name)])if(Object.hasOwn(choices,key))return choices[key]
+ for(const key of movementKeys(name))if(Object.hasOwn(choices,key))return choices[key]
  return []
 }

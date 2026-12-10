@@ -80,6 +80,7 @@ function Weights({frame}){
  if(gear==='med-ball'||gear==='med-ball-flight')return <circle cx={gear==='med-ball'?w[0]+6:w[0]+18} cy={w[1]} r="8" fill="#d9ecc8" strokeWidth="2"/>
  if(gear==='side-bar')return <Plate p={w}/>
  if(gear==='back-bar')return <Plate p={shift(p.s,-6,-1)}/>
+ if(gear==='zercher-bar')return <Plate p={shift(p.e,0,-4)}/>
  if(gear==='front-rack-bar')return <Plate p={shift(p.s,9,1)}/>
  if(gear==='trap-bar')return <g><path d={'M '+pt(w)+' L '+pt(shift(w,-10,-6))+' L '+pt(shift(w2,10,-6))+' L '+pt(w2)+' L '+pt(shift(w2,7,10))+' L '+pt(shift(w,-7,10))+' Z'} strokeWidth="2.5"/><Plate p={shift(w,-13,0)} r={8}/><Plate p={shift(w2,13,0)} r={8}/></g>
  if(gear==='ez-bar')return <g><path d={'M '+pt(shift(w,-13,0))+' L '+pt(w)+' L '+pt([w[0]+6,w[1]-5])+' L '+pt([w2[0]-6,w2[1]-5])+' L '+pt(w2)+' L '+pt(shift(w2,13,0))} strokeWidth="3"/><Plate p={shift(w,-13,0)} r={7}/><Plate p={shift(w2,13,0)} r={7}/></g>
