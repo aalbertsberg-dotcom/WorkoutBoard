@@ -23,6 +23,8 @@ function Gear({frame}){
   {support==='incline-fly-bench'&&<path d="M 57 17 H 103 V 94 H 96 V 110 H 64 V 94 H 57 Z" fill="#e8e6dc"/>}
   {gear==='kickback-cable'&&<path d={'M 150 139 H 143 '+line([143,139],w)} stroke="#466342"/>}
   {gear==='shrug-machine'&&<><path d={'M 24 139 V 111 '+line([24,111],w)+' M 136 139 V 111 '+line([136,111],w2)} stroke="#466342" strokeWidth="3"/><path d="M 16 139 H 144" strokeWidth="3"/></>}
+  {support==='donkey-support'&&<path d="M 116 106 H 151 V 112 H 116 Z M 124 112 V 139 M 145 112 V 139" fill="#e8e6dc"/>}
+  {gear==='rope-curl-cable'&&<path d={'M 147 139 H 120 L 80 110 '+line([80,110],w)+' '+line([80,110],w2)} stroke="#466342"/>}
   {support==='bench'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139" fill="#e8e6dc"/>}
   {support==='hand-bench'&&<path d="M 115 90 H 151 V 96 H 115 Z M 123 96 V 139 M 145 96 V 139" fill="#e8e6dc"/>}
   {support==='seat'&&<path d="M 35 101 H 75 V 106 H 35 Z M 43 106 V 139 M 65 106 V 139 M 146 84 V 139 M 138 134 H 154" fill="#e8e6dc"/>}
