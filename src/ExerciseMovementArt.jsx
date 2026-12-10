@@ -30,6 +30,10 @@ function Gear({frame}){
   {gear==='high-cable'&&<path d={'M 145 139 V 12 H 135 '+line([135,12],w)} stroke="#466342"/>}
   {gear==='face-cable'&&<path d={'M 145 139 V 42 H 135 '+line([135,42],w)} stroke="#466342"/>}
   {gear==='hand-band'&&<path d={line(w,w2)} stroke="#4b9128" strokeDasharray="3 2" strokeWidth="3"/>}
+  {support==='horizontal-seat'&&<path d="M 22 50 L 38 113 H 70 V 119 H 32 L 17 50 Z M 40 119 V 139 M 65 119 V 139 M 77 137 H 154" fill="#e8e6dc"/>}
+  {gear==='horizontal-platform'&&<path d={line(shift(p.a,0,-18),shift(p.a,0,15))} stroke="#466342" strokeWidth="5"/>}
+  {gear==='low-bar'&&<path d="M 14 140 V 28 H 146 V 140" strokeWidth="3"/>}
+  {gear==='high-band'&&<><path d="M 145 139 V 12 H 135" stroke="#466342"/><path d={line([135,12],w)} stroke="#4b9128" strokeDasharray="3 2" strokeWidth="3"/></>}
   {gear==='pull-bar'&&<path d="M 17 141 V 17 H 143 V 141 M 11 141 H 24 M 136 141 H 150" strokeWidth="3"/>}
   {gear==='dip-bars'&&<path d="M 46 87 H 64 M 55 87 V 141 M 96 87 H 114 M 105 87 V 141" strokeWidth="3"/>}
   {gear==='cable-back'&&<path d={'M 12 139 V 57 H 19 '+line([19,57],w)} stroke="#466342"/>}
@@ -39,6 +43,7 @@ function Gear({frame}){
 }
 function Weights({frame}){
  const {pose:p,gear}=frame,w=p.w,w2=p.w2||shift(w,7,-3)
+ if(gear==='med-ball'||gear==='med-ball-flight')return <circle cx={gear==='med-ball'?w[0]+6:w[0]+18} cy={w[1]} r="8" fill="#d9ecc8" strokeWidth="2"/>
  if(gear==='side-bar')return <Plate p={w}/>
  if(gear==='back-bar')return <Plate p={shift(p.s,-6,-1)}/>
  if(gear==='front-rack-bar')return <Plate p={shift(p.s,9,1)}/>
@@ -78,7 +83,7 @@ export default function ExerciseMovementArt({diagram,title}){
  return <figure className="exercise-art" aria-label={'Illustrated movement sequence: '+title}>
   <figcaption>{title}</figcaption>
   <div className={'exercise-art-frames frames-'+frames.length}>{frames.map((frame,i)=><div className="exercise-art-frame" key={i}>
-   <svg viewBox="0 0 160 160" role="img" aria-label={frame.label+': '+frame.cue}>
+   <svg viewBox="0 -10 160 170" role="img" aria-label={frame.label+': '+frame.cue}>
     {!frame.topView&&<path d="M 7 141 H 153" stroke="#abb3a2" strokeWidth="1.2" strokeDasharray="4 3"/>}
     <Gear frame={frame}/><Person frame={frame}/><g stroke="#212821" strokeLinecap="round" strokeLinejoin="round" fill="none"><Weights frame={frame}/></g>
     {frame.arrow&&<Arrow direction={frame.arrow}/>}

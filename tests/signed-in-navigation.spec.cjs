@@ -1870,3 +1870,18 @@ test('Opening another exercise brings its active set controls into view without 
  await expect(press.locator('.set-progress-button.done')).toHaveCount(2)
  await expect(press.locator('.exercise-feedback summary')).toContainText('RPE (1–10)')
 })
+
+test('New signup can choose optional exercise guidance within welcome and still skip the tour',async({page})=>{
+ await signedIn(page,{newSignup:true})
+ const dialog=page.getByRole('alertdialog',{name:'WorkSet welcome tour'})
+ await dialog.getByRole('button',{name:'Set up exercise guidance (optional)'}).click()
+ await dialog.getByRole('radio',{name:'Beginner'}).check()
+ await dialog.getByRole('button',{name:'Next'}).click()
+ await dialog.getByRole('radio',{name:'Yes',exact:true}).check()
+ await dialog.getByRole('button',{name:'Next'}).click()
+ await expect(dialog.locator('.welcome-pulse')).toHaveCount(1)
+ await dialog.getByRole('button',{name:'Save preferences'}).click()
+ await dialog.getByRole('button',{name:'Skip',exact:true}).click()
+ await expect(dialog).toHaveCount(0)
+ await expect.poll(()=>page.evaluate(id=>JSON.parse(localStorage.getItem('workset:exercise-help:v1:'+id)),userId)).toEqual({experience:'Beginner',explanations:'Yes',coaching:'Simple'})
+})

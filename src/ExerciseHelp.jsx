@@ -5,9 +5,10 @@ import ExerciseMovementArt from './ExerciseMovementArt.jsx'
 import {EXPERIENCE,EXPLANATIONS,COACHING,readExercisePreferences,writeExercisePreferences,claimWelcomePulse,highlightExerciseHelp} from './exerciseHelpPreferences.js'
 import './exerciseHelp.css'
 const eventName='workset:exercise-help-changed'
-const read=id=>readExercisePreferences(id,window.localStorage)
+const storage=()=>{try{return window.localStorage}catch{return null}}
+const read=id=>readExercisePreferences(id,storage())
 function save(id,value){
- if(!writeExercisePreferences(id,value,window.localStorage))return false
+ if(!writeExercisePreferences(id,value,storage()))return false
  window.dispatchEvent(new Event(eventName));return true
 }
 function useExercisePreferences(id){
@@ -41,7 +42,7 @@ export function WelcomeGuidanceQuestions({userId,onDone,onSkip}){
  const q=questions[step]
  const next=()=>{
   if(step===2){if(save(userId,draft))onDone();else setError('Could not save preferences. Try again, or skip.');return}
-  if(step===1)setPulse(claimWelcomePulse(userId,draft,window.localStorage))
+  if(step===1)setPulse(claimWelcomePulse(userId,draft,storage()))
   else setPulse(false)
   setStep(n=>n+1)
  }

@@ -1,3 +1,4 @@
+import ExerciseHelp,{ExerciseHelpSettings,WelcomeGuidanceQuestions} from '../../src/ExerciseHelp.jsx'
 import WorkoutSetTile from '../../src/WorkoutSetTile.jsx'
 import ExerciseFeedback from '../../src/ExerciseFeedback.jsx'
 import React,{useState} from 'react'
@@ -19,11 +20,21 @@ function BuilderModalFixture(){
  const [open,setOpen]=useState(true)
  return <main><div style={{height:'150vh'}}/>{open&&<div className="same-day-sheet-backdrop smart-builder-backdrop"><section className="smart-builder-overlay" role="dialog" aria-label="Free workout builder"><SmartProgramBuilder single session={{user:{id:'00000000-0000-4000-8000-000000000001'}}} onClose={()=>setOpen(false)} onManual={()=>setOpen(false)} onStart={async()=>{setOpen(false);return true}}/></section></div>}</main>
 }
+function ExerciseHelpFixture(){
+ const [setup,setSetup]=useState(false),[clicks,setClicks]=useState(0)
+ return <main style={{padding:12}}><ExerciseHelpSettings userId="help-fixture"/><button type="button" onClick={()=>setSetup(true)}>Open optional setup</button>
+  {setup&&<DialogPortal label="Guidance setup" onDismiss={()=>setSetup(false)}><WelcomeGuidanceQuestions userId="help-fixture" onDone={()=>setSetup(false)} onSkip={()=>setSetup(false)}/></DialogPortal>}
+  <article onClick={()=>setClicks(n=>n+1)}><h3>Deadlift <ExerciseHelp userId="help-fixture" name="Deadlift"/></h3><span>Workout changes: {clicks}</span></article>
+  <h3>Unknown <ExerciseHelp userId="help-fixture" name="Unknown machine variant"/></h3>
+  <h3>Leg Press <ExerciseHelp userId="help-fixture" name="Leg Press"/></h3>
+ </main>
+}
 function TestFixture(){
   const [confirming,setConfirming]=useState(false)
   const [pocket,setPocket]=useState(false)
   const [templateRemoved,setTemplateRemoved]=useState(false)
   const [generated,setGenerated]=useState('')
+  if(new URLSearchParams(window.location.search).has('exerciseHelp'))return <ExerciseHelpFixture/>
   if(new URLSearchParams(window.location.search).has('setTiles'))return <TileFixture/>
   if(new URLSearchParams(window.location.search).has('builderModal'))return <BuilderModalFixture/>
   if(new URLSearchParams(window.location.search).has('exerciseFeedback'))return <FeedbackFixture/>

@@ -156,3 +156,17 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'seated-press':overhead('db-pair',seatedPressLow,seatedPressHigh).map(x=>({...x,support:'pressseat'})),
  hipthrust:[F('Start','Bench secured',thrustLow,'none',{support:'thrustbench'}),F('Lift','Glutes',thrustHigh,'none',{support:'thrustbench',arrow:'up'})]
 })
+
+const invertedLow=P([126,71],[111,84],[73,107],[44,124],[19,138],[101,53],[105,28])
+const invertedHigh=P([123,30],[108,42],[70,82],[45,111],[19,138],[82,55],[105,28])
+const horizontalLegBent=P([28,50],[37,65],[48,108],[85,72],[112,105],[49,91],[68,107])
+const horizontalLegStraight={...horizontalLegBent,k:[91,105],a:[145,105]}
+const passStart=P([61,24],[61,39],[61,82],[81,109],[90,138],[74,60],[82,43],{k2:[42,110],a2:[29,138]})
+const passEnd={...passStart,e:[91,42],w:[120,42]}
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'horizontal-legpress':[F('Lower','Back supported',horizontalLegBent,'horizontal-platform',{support:'horizontal-seat'}),F('Press','Smooth extension',horizontalLegStraight,'horizontal-platform',{support:'horizontal-seat',arrow:'right'})],
+ 'inverted-row':[F('Setup','Secure bar',invertedLow,'low-bar'),F('Pull','Body straight',invertedHigh,'low-bar',{arrow:'up'})],
+ 'med-ball-pass':[F('Load','Clear target',passStart,'med-ball'),F('Throw','Push forward',passEnd,'med-ball-flight',{arrow:'right'})],
+ 'box-jump':[F('Load','Stable low box',P([60,48],[56,61],[30,92],[60,107],[49,138],[72,85],[92,77]),'none',{support:'stepbox'}),F('Land','Soft knees',P([117,26],[111,41],[93,70],[120,84],[112,108],[128,57],[140,58]),'none',{support:'stepbox',arrow:'up'}),F('Stand','Step down safely',P([113,0],[113,15],[113,53],[113,80],[113,108],[122,42],[122,62]),'none',{support:'stepbox'})],
+ 'band-pushdown':[F('Start','Secure anchor',pushDownLow,'high-band'),F('Press down','Control return',pushDownHigh,'high-band',{arrow:'down'})]
+})
