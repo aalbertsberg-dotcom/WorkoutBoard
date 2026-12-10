@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState} from 'react'
 import {durableRead,durableWrite} from './durableStore.js'
 import {supabase} from './supabase'
-import {DialogPortal} from './worksetDialogs'
-import {DIFFICULTIES,GUIDANCE_DEFAULTS,guidancePreferences,guidanceKey,ratingKey,validRatings,workoutFeelSummary,progressionSuggestions,recommendPrograms,exerciseGuide} from './trainingGuidance.js'
+import {ExerciseHelpSettings} from './ExerciseHelp.jsx'
+import {DIFFICULTIES,GUIDANCE_DEFAULTS,guidancePreferences,guidanceKey,ratingKey,validRatings,workoutFeelSummary,progressionSuggestions,recommendPrograms} from './trainingGuidance.js'
 const eventName='workset:guidance-changed'
 const readLocal=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)||'null')??fallback}catch{return fallback}}
 const writeLocal=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
@@ -57,7 +57,8 @@ export function GuidanceSettings({userId}){
  const labels={feedback:'Workout difficulty feedback',progression:'Training progression suggestions',programs:'Program recommendations',exercises:'Exercise demonstrations'}
  const descriptions={feedback:'Optional after-workout rating. Skipping never affects your workout.',progression:'Review repeated logged performance. Never changes prescribed weights.',programs:'Explore programs based on your goals and completed programs.',exercises:'Show a technique guide link on supported exercises.'}
  return <section className="me-inner-card guidance-settings" aria-label="Training guidance"><h4>Optional training guidance</h4><p>Settings and difficulty ratings are saved for this account on this device. No changes to programs or training maxes.</p>
- {Object.keys(GUIDANCE_DEFAULTS).map(key=><label className="settings-row" key={key}><div><strong>{labels[key]}</strong><span>{descriptions[key]}</span></div><input type="checkbox" checked={prefs[key]} onChange={e=>{if(!writeLocal(guidanceKey(userId),{...prefs,[key]:e.target.checked})){setError('Could not save preferences.');return}setError('');announce()}}/></label>)}
+ {Object.keys(GUIDANCE_DEFAULTS).filter(key=>key!=='exercises').map(key=><label className="settings-row" key={key}><div><strong>{labels[key]}</strong><span>{descriptions[key]}</span></div><input type="checkbox" checked={prefs[key]} onChange={e=>{if(!writeLocal(guidanceKey(userId),{...prefs,[key]:e.target.checked})){setError('Could not save preferences.');return}setError('');announce()}}/></label>)}
+ <ExerciseHelpSettings userId={userId}/>
  {error&&<p role="alert">{error}</p>}</section>
 }
 export function WorkoutFeeling({userId,sessionId,history=false}){
@@ -109,11 +110,4 @@ export function ProgramSuggestions({userId,catalog,tracking,onPreview}){
  if(!prefs.programs)return null
  const recs=recommendPrograms(catalog,tracking,goals,userId)
  return <details className="simple-card guidance-section"><summary>Suggested programs</summary><p className="helper-text">Optional ideas based on existing goals and past completed programs. Active programs stay unchanged.</p>{!recs.length&&<p className="helper-text" role="status">{goalStatus==='loading'?'Checking your existing goals…':goalStatus==='offline'||goalStatus==='error'?'Goal-based suggestions are unavailable right now. You can still browse the library.':'Suggestions appear when your saved goals or completed programs match an available program.'}</p>}{recs.map(({program,reasons})=><div className="guidance-recommendation" key={program.key}><strong>{program.name}</strong><p>{reasons.join(' · ')}</p><button type="button" className="secondary-action" onClick={()=>onPreview(program.key)}>Preview {program.name}</button></div>)}</details>
-}
-export function ExerciseGuide({userId,name}){
- const prefs=usePreferences(userId)
- const [open,setOpen]=useState(false)
- const guide=exerciseGuide(name)
- if(!prefs.exercises||!guide)return null
- return <><button type="button" className="movement-alt-button" onClick={()=>setOpen(true)} aria-haspopup="dialog">Technique</button>{open&&<DialogPortal label={guide.title+' guide'} onDismiss={()=>setOpen(false)}><h3>{guide.title}</h3><p>Optional technique reference. Use a load and range you can control.</p><ul>{guide.cues.map(c=><li key={c}>{c}</li>)}</ul><a className="guidance-demo-link" href={guide.url} target="_blank" rel="noopener noreferrer">View illustrated demonstration (ACE)</a><p className="helper-text">Opens an external page; no workout data is sent.</p><button type="button" className="secondary-action" onClick={()=>setOpen(false)}>Back to workout</button></DialogPortal>}</>
 }

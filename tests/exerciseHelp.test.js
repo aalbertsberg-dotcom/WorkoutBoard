@@ -1,0 +1,61 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {MOVEMENTS} from '../src/smartProgramBuilder.js'
+import {EXERCISE_HELP,exerciseHelpKey,getExerciseHelp,exerciseHelpChoices} from '../src/exerciseHelpCatalog.js'
+import {EXERCISE_DIAGRAMS} from '../src/exerciseDiagramData.js'
+import {DEFAULT_EXERCISE_PREFS,normalizeExercisePreferences,readExercisePreferences,writeExercisePreferences,exercisePreferencesKey,claimWelcomePulse,highlightExerciseHelp,welcomePulseKey} from '../src/exerciseHelpPreferences.js'
+const memory=()=>{const rows=new Map();return {getItem:k=>rows.get(k)??null,setItem:(k,v)=>rows.set(k,String(v))}}
+test('every generated workout movement has exact instructions and original art',()=>{
+ const names=Object.values(MOVEMENTS).flat().map(x=>x.name)
+ assert.equal(names.length,28)
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name)}
+})
+test('all curated guides have distinct identity, complete text and two to four illustrated positions',()=>{
+ const ids=new Set(),aliases=new Map()
+ for(const g of EXERCISE_HELP){
+  assert.ok(!ids.has(g.id));ids.add(g.id)
+  assert.ok(g.muscles&&g.about&&g.steps.length>=3&&g.mistakes.length>=2&&g.alternatives.length>=1,g.id)
+  const frames=EXERCISE_DIAGRAMS[g.diagram]
+  assert.ok(frames?.length>=2&&frames.length<=4,g.id)
+  for(const frame of frames){assert.ok(frame.cue&&frame.label);for(const key of ['h','s','p','k','a','e','w'])assert.ok(frame.pose[key]?.length===2&&frame.pose[key].every(Number.isFinite),g.id+' '+key)}
+  for(const alias of g.aliases){const key=exerciseHelpKey(alias);assert.ok(!aliases.has(key)||aliases.get(key)===g.id,'duplicate alias '+key);aliases.set(key,g.id);assert.equal(getExerciseHelp(alias)?.id,g.id)}
+ }
+ assert.ok(ids.size>=104)
+})
+test('unknown and compound movements do not silently receive another exercise demonstration',()=>{
+ for(const name of ['Snatch + Front Squat','Unknown machine row','DB Bench Press Variation','Kipping Pullup','Leg Press','Throws','Jumps','Source step 2'])assert.equal(getExerciseHelp(name),null,name)
+ for(const name of ['Pushups or Dips','Chinups or Pullups','Situps or Back Extensions','Jumps','Throws','Leg Press','Leg Curl','Shoulder Press','Biceps Curl','Pullup / Inverted Row'])for(const choice of exerciseHelpChoices(name))assert.ok(getExerciseHelp(choice),choice)
+ assert.equal(getExerciseHelp('DB Split Squat 3x8/leg').id,'db-split')
+ assert.equal(getExerciseHelp('RDL 3x8').id,'rdl')
+ assert.deepEqual(exerciseHelpChoices('Curl + Pushdown 3x12'),['Dumbbell curl','Cable Triceps Pushdown'])
+ assert.equal(getExerciseHelp('Squat + Bench 3x5'),null)
+ assert.notEqual(getExerciseHelp('DB Bench Press').diagram,getExerciseHelp('Bench').diagram)
+ assert.notEqual(getExerciseHelp('DB RDL').diagram,getExerciseHelp('Deadlift').diagram)
+})
+test('preferences validate independently and preserve legacy enabled guidance',()=>{
+ const storage=memory()
+ assert.deepEqual(readExercisePreferences('a',storage),DEFAULT_EXERCISE_PREFS)
+ storage.setItem('workset:guidance:v1:a',JSON.stringify({exercises:true}))
+ assert.equal(readExercisePreferences('a',storage).explanations,'Yes')
+ const prefs={experience:'Beginner',explanations:'Yes',coaching:'More guidance'}
+ assert.equal(writeExercisePreferences('a',prefs,storage),true)
+ assert.deepEqual(readExercisePreferences('a',storage),prefs)
+ assert.deepEqual(readExercisePreferences('b',storage),DEFAULT_EXERCISE_PREFS)
+ assert.deepEqual(normalizeExercisePreferences({experience:'bad',explanations:'bad',coaching:'bad'}),DEFAULT_EXERCISE_PREFS)
+ assert.equal(highlightExerciseHelp(prefs),true);assert.equal(highlightExerciseHelp({...prefs,explanations:'No'}),false)
+ assert.equal(writeExercisePreferences('a',prefs,null),false)
+})
+test('welcome pulse is consumed once for beginner opt-in and cannot be rearmed by settings edits',()=>{
+ const storage=memory(),prefs={experience:'Beginner',explanations:'Yes',coaching:'Simple'}
+ assert.equal(claimWelcomePulse('a',{...prefs,experience:'Advanced'},storage),false)
+ assert.equal(claimWelcomePulse('a',{...prefs,explanations:'No'},storage),false)
+ assert.equal(claimWelcomePulse('a',prefs,storage),true)
+ assert.equal(storage.getItem(welcomePulseKey('a')),'seen')
+ writeExercisePreferences('a',{...prefs,experience:'Advanced'},storage)
+ writeExercisePreferences('a',prefs,storage)
+ assert.equal(claimWelcomePulse('a',prefs,storage),false)
+ assert.equal(claimWelcomePulse('b',prefs,storage),true)
+ assert.equal(claimWelcomePulse('a',prefs,null),false)
+})
+
+test('custom exercise names cannot resolve inherited choice properties',()=>{for(const name of ['constructor','__proto__','toString','hasOwnProperty'])assert.deepEqual(exerciseHelpChoices(name),[])})

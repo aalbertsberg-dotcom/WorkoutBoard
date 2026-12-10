@@ -1,0 +1,106 @@
+import {EXERCISE_DIAGRAMS} from './exerciseDiagramData.js'
+const pt=(v)=>v.join(' ')
+const shift=(v,x,y)=>[v[0]+x,v[1]+y]
+const line=(a,b)=>'M '+pt(a)+' L '+pt(b)
+function Plate({p,r=11}){return <g><circle cx={p[0]} cy={p[1]} r={r} fill="#f8f7f1" strokeWidth="2.5"/><circle cx={p[0]} cy={p[1]} r="2" fill="none"/></g>}
+function Dumbbell({p,neutral=false}){return <g transform={'translate('+pt(p)+')'+(neutral?' rotate(90)':'')}><path d="M -10 0 H 10" strokeWidth="3"/><rect x="-11" y="-5" width="4" height="10" rx="1.5" fill="#eeeae0"/><rect x="7" y="-5" width="4" height="10" rx="1.5" fill="#eeeae0"/></g>}
+function Bell({p,goblet=false}){return <g transform={'translate('+pt(p)+')'}><path d="M -4 2 V -3 Q 0 -7 4 -3 V 2" fill="none"/><circle cx="0" cy={goblet?5:9} r="7" fill="#eeeae0"/></g>}
+function Gear({frame}){
+ const {pose:p,gear,support}=frame
+ const w=p.w,w2=p.w2||shift(w,7,-3)
+ return <g strokeWidth="2" stroke="#263028" strokeLinecap="round" strokeLinejoin="round" fill="none">
+  {support==='bench'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139" fill="#e8e6dc"/>}
+  {support==='hand-bench'&&<path d="M 115 90 H 151 V 96 H 115 Z M 123 96 V 139 M 145 96 V 139" fill="#e8e6dc"/>}
+  {support==='seat'&&<path d="M 35 101 H 75 V 106 H 35 Z M 43 106 V 139 M 65 106 V 139 M 146 84 V 139 M 138 134 H 154" fill="#e8e6dc"/>}
+  {support==='incline-bench'&&<path d="M 22 53 L 83 106 H 109 V 111 H 80 L 18 58 Z M 48 82 V 139 M 94 111 V 139" fill="#e8e6dc"/>}
+  {support==='chest-bench'&&<path d="M 118 66 L 70 105 L 66 101 L 114 61 Z M 86 90 V 139 M 110 70 V 139" fill="#e8e6dc"/>}
+  {support==='backbench'&&<path d="M 60 89 L 78 77 L 83 84 L 64 99 Z M 68 94 V 139 M 25 138 L 43 126" fill="#e8e6dc"/>}
+  {support==='incline-platform'&&<path d="M 115 98 H 151 V 104 H 115 Z M 121 104 V 139 M 145 104 V 139" fill="#e8e6dc"/>}
+  {support==='lat-seat'&&<path d="M 54 111 H 106 V 116 H 54 Z M 67 116 V 139 M 95 116 V 139 M 59 100 H 101" strokeWidth="4"/>}
+  {support==='legseat'&&<path d="M 34 50 L 45 103 H 94 V 108 H 41 L 29 51 Z M 48 108 V 139 M 81 108 V 139" fill="#e8e6dc"/>}
+  {support==='lying-machine'&&<path d="M 18 104 H 118 V 109 H 18 Z M 30 109 V 139 M 105 109 V 139" fill="#e8e6dc"/>}
+  {support==='sled-seat'&&<path d="M 23 84 L 75 126 H 99 L 102 132 H 72 L 19 90 Z M 77 132 V 140 M 89 134 L 148 40" fill="#e8e6dc"/>}
+  {support==='stepbox'&&<rect x="96" y="109" width="50" height="30" rx="2" fill="#e8e6dc"/>}
+  {support==='rear-bench'&&<path d="M 14 113 H 42 V 118 H 14 Z M 20 118 V 139 M 36 118 V 139" fill="#e8e6dc"/>}
+  {support==='pressseat'&&<path d="M 65 46 V 102 H 97 V 107 H 60 V 46 Z M 72 107 V 139 M 93 107 V 139" fill="#e8e6dc"/>}
+  {support==='thrustbench'&&<path d="M 10 91 H 48 V 97 H 10 Z M 17 97 V 139 M 42 97 V 139" fill="#e8e6dc"/>}
+  {gear==='lat-machine'&&<path d={'M 15 139 V 6 H 80 '+line([80,6],[80,w[1]])+' M '+pt(w)+' L '+pt(w2)} stroke="#466342" strokeWidth="3"/>}
+  {gear==='leg-machine'&&<><circle cx={p.k[0]} cy={p.k[1]} r="3" fill="#d9ecc8"/><path d={line(p.k,p.a)} stroke="#466342"/><circle cx={p.a[0]} cy={p.a[1]} r="5" fill="#e8e6dc"/></>}
+  {gear==='sled-platform'&&<path d={line(shift(p.a,-8,-13),shift(p.a,11,11))} stroke="#466342" strokeWidth="5"/>}
+  {gear==='high-cable'&&<path d={'M 145 139 V 12 H 135 '+line([135,12],w)} stroke="#466342"/>}
+  {gear==='face-cable'&&<path d={'M 145 139 V 42 H 135 '+line([135,42],w)} stroke="#466342"/>}
+  {gear==='hand-band'&&<path d={line(w,w2)} stroke="#4b9128" strokeDasharray="3 2" strokeWidth="3"/>}
+  {support==='horizontal-seat'&&<path d="M 22 50 L 38 113 H 70 V 119 H 32 L 17 50 Z M 40 119 V 139 M 65 119 V 139 M 77 137 H 154" fill="#e8e6dc"/>}
+  {gear==='horizontal-platform'&&<path d={line(shift(p.a,0,-18),shift(p.a,0,15))} stroke="#466342" strokeWidth="5"/>}
+  {gear==='low-bar'&&<path d="M 14 140 V 28 H 146 V 140" strokeWidth="3"/>}
+  {gear==='high-band'&&<><path d="M 145 139 V 12 H 135" stroke="#466342"/><path d={line([135,12],w)} stroke="#4b9128" strokeDasharray="3 2" strokeWidth="3"/></>}
+  {support==='calf-seat'&&<path d="M 38 103 H 79 V 108 H 38 Z M 48 108 V 139 M 69 108 V 139 M 97 139 V 133 H 126 V 139" fill="#e8e6dc"/>}
+  {support==='wall'&&<path d="M 38 6 V 141" strokeWidth="4"/>}
+  {support==='deficit-block'&&<rect x="43" y="132" width="58" height="9" rx="1" fill="#e8e6dc"/>}
+  {support==='rack-block'&&<rect x="82" y="117" width="35" height="24" rx="2" fill="#e8e6dc"/>}
+  {support==='ghr'&&<path d="M 52 115 Q 63 107 80 108 H 98 V 118 H 52 Z M 70 118 V 139 M 20 105 V 115 H 38 M 22 115 V 139 M 12 139 H 84" strokeWidth="4" fill="#e8e6dc"/>}
+  {support==='abmat'&&<path d="M 57 139 Q 73 122 91 139 Z" fill="#d9ecc8"/>}
+  {gear==='neutral-bar'&&<path d="M 17 141 V 12 H 143 V 141 M 48 12 V 23 M 109 12 V 23" strokeWidth="3"/>}
+  {gear==='rings'&&<><path d="M 103 3 L 106 31 M 112 3 L 115 31" strokeWidth="2"/><circle cx="106" cy="37" r="6"/><circle cx="115" cy="37" r="6"/></>}
+  {gear==='pallof-cable'&&<path d={'M 15 139 V 50 H 23 '+line([23,50],w)} stroke="#466342"/>}
+  {gear==='goodmorning-band'&&<path d={'M '+pt(p.a)+' L '+pt(p.s)+' L '+pt(shift(p.a,10,0))} stroke="#4b9128" strokeDasharray="4 2"/>}
+  {gear==='low-back-cable'&&<path d={'M 12 139 V 124 H 20 '+line([20,124],w)} stroke="#466342"/>}
+  {gear==='pull-bar'&&<path d="M 17 141 V 17 H 143 V 141 M 11 141 H 24 M 136 141 H 150" strokeWidth="3"/>}
+  {gear==='dip-bars'&&<path d="M 46 87 H 64 M 55 87 V 141 M 96 87 H 114 M 105 87 V 141" strokeWidth="3"/>}
+  {gear==='cable-back'&&<path d={'M 12 139 V 57 H 19 '+line([19,57],w)} stroke="#466342"/>}
+  {gear==='cable-low'&&<path d={line([146,84],w)} stroke="#466342"/>}
+  {gear==='band-front'&&<><path d="M 145 139 V 70 H 153" stroke="#465349"/><path d={line([145,70],w)} stroke="#4b9128" strokeDasharray="3 2"/></>}
+ </g>
+}
+function Weights({frame}){
+ const {pose:p,gear}=frame,w=p.w,w2=p.w2||shift(w,7,-3)
+ if(gear==='med-ball'||gear==='med-ball-flight')return <circle cx={gear==='med-ball'?w[0]+6:w[0]+18} cy={w[1]} r="8" fill="#d9ecc8" strokeWidth="2"/>
+ if(gear==='side-bar')return <Plate p={w}/>
+ if(gear==='back-bar')return <Plate p={shift(p.s,-6,-1)}/>
+ if(gear==='front-rack-bar')return <Plate p={shift(p.s,9,1)}/>
+ if(gear==='trap-bar')return <g><path d={'M '+pt(w)+' L '+pt(shift(w,-10,-6))+' L '+pt(shift(w2,10,-6))+' L '+pt(w2)+' L '+pt(shift(w2,7,10))+' L '+pt(shift(w,-7,10))+' Z'} strokeWidth="2.5"/><Plate p={shift(w,-13,0)} r={8}/><Plate p={shift(w2,13,0)} r={8}/></g>
+ if(gear==='front-bar')return <g><path d={line(shift(w,-10,0),shift(w2,10,0))} strokeWidth="3"/><Plate p={shift(w,-13,0)} r={7}/><Plate p={shift(w2,13,0)} r={7}/></g>
+ if(gear==='db-goblet')return <g transform={'translate('+pt(w)+') rotate(90)'}><Dumbbell p={[0,0]}/></g>
+ if(gear==='kb-goblet')return <Bell p={w} goblet/>
+ if(gear==='db-side'||gear==='db-pair'||gear==='db-neutral')return <><Dumbbell p={w2} neutral={gear==='db-neutral'}/><Dumbbell p={w} neutral={gear==='db-neutral'}/></>
+ if(gear==='db-single')return <Dumbbell p={w}/>
+ if(gear==='kb-single'||gear==='kb-side')return <Bell p={w}/>
+ return null
+}
+function Person({frame}){
+ const p=frame.pose
+ const f=(key)=>p[key+'2']||shift(p[key],-6,-2)
+ const farLeg=p.k2&&p.a2,farArm=p.e2&&p.w2
+ const path=(points)=>'M '+points.map(pt).join(' L ')
+ return <g stroke="#212821" strokeLinecap="round" strokeLinejoin="round" fill="none">
+  <g strokeWidth="4" opacity=".57"><path d={path([p.p,f('k'),f('a')])}/><path d={path([p.s,f('e'),f('w')])}/></g>
+  <path d={path([p.s,p.p,p.k,p.a])} strokeWidth="5"/>
+  <path d={path([p.s,p.e,p.w])} strokeWidth="4"/>
+  {farLeg&&<path d={path([p.p,p.k2,p.a2])} strokeWidth="4"/>}
+  {farArm&&<path d={path([p.s,p.e2,p.w2])} strokeWidth="4"/>}
+  <path d={line(p.h,p.s)} strokeWidth="3"/>
+  <circle cx={p.h[0]} cy={p.h[1]} r="8" fill="#f8f7f1" strokeWidth="2.5"/>
+  <circle cx={p.p[0]} cy={p.p[1]} r="2" fill="#527b35" stroke="none"/>
+  {!frame.topView&&<path d={frame.toe?path([p.a,[p.a[0]+8,139],[p.a[0]+13,139]]):line(p.a,shift(p.a,10,0))} strokeWidth="4"/>}
+  {!frame.topView&&farLeg&&<path d={line(p.a2,shift(p.a2,8,0))} strokeWidth="3"/>}
+ </g>
+}
+function Arrow({direction}){
+ const d=direction==='up'?'M 146 112 V 75 M 140 82 L 146 75 L 152 82':direction==='down'?'M 146 75 V 112 M 140 105 L 146 112 L 152 105':direction==='left'?'M 149 149 H 120 M 127 143 L 120 149 L 127 155':'M 120 149 H 149 M 142 143 L 149 149 L 142 155'
+ return <path d={d} fill="none" stroke="#368520" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"/>
+}
+export default function ExerciseMovementArt({diagram,title}){
+ const frames=EXERCISE_DIAGRAMS[diagram]
+ if(!frames)return null
+ return <figure className="exercise-art" aria-label={'Illustrated movement sequence: '+title}>
+  <figcaption>{title}</figcaption>
+  <div className={'exercise-art-frames frames-'+frames.length}>{frames.map((frame,i)=><div className="exercise-art-frame" key={i}>
+   <svg viewBox="0 -10 160 170" role="img" aria-label={frame.label+': '+frame.cue}>
+    {!frame.topView&&<path d="M 7 141 H 153" stroke="#abb3a2" strokeWidth="1.2" strokeDasharray="4 3"/>}
+    <Gear frame={frame}/><Person frame={frame}/><g stroke="#212821" strokeLinecap="round" strokeLinejoin="round" fill="none"><Weights frame={frame}/></g>
+    {frame.arrow&&<Arrow direction={frame.arrow}/>}
+    {frame.hold&&<path d="M 13 15 h 13 m -10 5 h 7 m -4 5 h 1" stroke="#368520" strokeWidth="2.5" strokeLinecap="round"/>}
+   </svg><b>{i+1}. {frame.label}</b><small>{frame.cue}</small>
+  </div>)}</div>
+ </figure>
+}
