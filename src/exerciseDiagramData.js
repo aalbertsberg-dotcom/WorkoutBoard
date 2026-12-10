@@ -310,3 +310,27 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'reverse-curl':[F('Start','Overhand grip',curlLow,'front-bar'),F('Curl','Wrists straight',reverseCurlTop,'front-bar',{arrow:'up'})],
  'burpee':[F('Stand','Clear space',burpeeStand),F('Hands down','Bend hips and knees',burpeeCrouch),F('Plank','Step or jump back',pushTop),F('Stand','Return through crouch',burpeeStand,'none',{arrow:'up'})]
 })
+
+const hackTop=P([68,30],[78,43],[99,87],[111,113],[102,138],[91,56],[98,45])
+const hackBottom=P([45,58],[55,71],[76,115],[114,108],[102,138],[68,84],[75,73])
+const pecOpen=P([80,24],[80,39],[80,98],[65,113],[63,138],[44,44],[24,65],{e2:[116,44],w2:[136,65],k2:[95,113],a2:[97,138]})
+const pecClosed={...pecOpen,e:[67,48],w:[77,66],e2:[93,48],w2:[83,66]}
+const inclineFlyOpen={...flyBenchOpen,h:[80,29],s:[80,44],p:[80,92],k:[62,112],a:[58,138],k2:[98,112],a2:[102,138]}
+const inclineFlyClosed={...inclineFlyOpen,e:[64,42],w:[75,16],e2:[96,42],w2:[85,16]}
+const arnoldStart={...pressLow,e:[66,66],w:[70,44],e2:[94,66],w2:[90,44]}
+const arnoldMid={...pressLow,e:[48,65],w:[48,43],e2:[112,65],w2:[112,43]}
+const cableKickStart={...kickStart,w:[72,103]}
+const cableKickEnd={...kickStart,w:[42,80]}
+const stiffLow=P([113,65],[100,77],[54,83],[66,110],[65,138],[101,101],[101,126])
+const shrugDown=P([80,24],[80,43],[80,82],[69,109],[66,138],[64,66],[64,89],{e2:[96,66],w2:[96,89],k2:[91,109],a2:[94,138]})
+const shrugUp={...shrugDown,s:[80,34],e:[64,57],w:[64,80],e2:[96,57],w2:[96,80]}
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'hack-squat':[F('Setup','Back supported',hackTop,'hack-sled',{support:'hack-rails'}),F('Lower','Feet stay planted',hackBottom,'hack-sled',{support:'hack-rails',arrow:'down'}),F('Stand','Drive through feet',hackTop,'hack-sled',{support:'hack-rails',arrow:'up'})],
+ 'pec-deck':[F('Open','Shoulders supported',pecOpen,'pec-machine',{support:'pec-seat'}),F('Close','Bring arms together',pecClosed,'pec-machine',{support:'pec-seat'})],
+ 'incline-db-fly':[F('Open','Soft elbows',inclineFlyOpen,'db-pair',{support:'incline-fly-bench',topView:true}),F('Close','Above upper chest',inclineFlyClosed,'db-pair',{support:'incline-fly-bench',topView:true})],
+ 'arnold-press':[F('Start','Palms face you',arnoldStart,'db-pair'),F('Rotate','Open elbows',arnoldMid,'db-pair'),F('Press','Reach overhead',pressHigh,'db-pair',{arrow:'up'})],
+ 'cable-kickback':[F('Setup','Upper arm still',cableKickStart,'kickback-cable',{support:'hand-bench'}),F('Extend','Straighten elbow',cableKickEnd,'kickback-cable',{support:'hand-bench'}),F('Return','Control',cableKickStart,'kickback-cable',{support:'hand-bench'})],
+ 'stiff-leg-dl':[F('Stand','Soft knees',hingeHigh,'side-bar'),F('Hinge','Small knee bend',stiffLow,'side-bar',{arrow:'down'}),F('Stand','Hips forward',hingeHigh,'side-bar',{arrow:'up'})],
+ 'db-stiff-leg-dl':[F('Stand','Soft knees',hingeHigh,'db-side'),F('Hinge','Small knee bend',stiffLow,'db-side',{arrow:'down'}),F('Stand','Hips forward',hingeHigh,'db-side',{arrow:'up'})],
+ 'machine-shrug':[F('Setup','Arms straight',shrugDown,'shrug-machine'),F('Lift','Shoulders straight up',shrugUp,'shrug-machine',{arrow:'up'})]
+})
