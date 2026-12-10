@@ -1,4 +1,5 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
+import {installExerciseHelpHistory} from './exerciseHelpNavigation.js'
 import {DialogPortal} from './worksetDialogs'
 import {getExerciseHelp,exerciseHelpChoices} from './exerciseHelpCatalog.js'
 import ExerciseMovementArt from './ExerciseMovementArt.jsx'
@@ -60,25 +61,44 @@ export default function ExerciseHelp({userId,name,alternatives=[],prescription='
  const [open,setOpen]=useState(false),[view,setView]=useState('menu'),[choice,setChoice]=useState('')
  const guide=getExerciseHelp(choice||name)
  const options=exerciseHelpChoices(name)
- const close=()=>{setOpen(false);setView('menu');setChoice('')}
+ const navigationRef=useRef(null),viewRef=useRef({view,choice,returnView:'menu'})
+ const [returnView,setReturnView]=useState('menu')
+ viewRef.current={view,choice,returnView}
+ const reset=()=>{setOpen(false);setView('menu');setChoice('');setReturnView('menu')}
+ const goUp=()=>{
+  const current=viewRef.current
+  if(current.view==='menu')return false
+  const target=current.view==='demo'&&current.returnView==='alternatives'?'alternatives':'menu'
+  setChoice('');setReturnView('menu');setView(target)
+  viewRef.current={view:target,choice:'',returnView:'menu'}
+  return true
+ }
+ useEffect(()=>{
+  if(!open)return
+  let navigation
+  try{navigation=installExerciseHelpHistory(window,{onBack:goUp,onClose:reset});navigationRef.current=navigation}catch{}
+  return()=>{navigation?.dispose();navigationRef.current=null}
+ },[open])
+ const close=()=>{if(navigationRef.current)navigationRef.current.close();else reset()}
+ const back=()=>{if(!goUp())close()}
  // Existing program suggestions remain visible, but are explicitly suggestions.
  const alternativesList=[...new Set([...(guide?.alternatives||[]),...(Array.isArray(alternatives)?alternatives.filter(x=>typeof x==='string'):[]),...options])].filter(x=>x.toLowerCase()!==String(choice||name).toLowerCase()&&x.toLowerCase()!==guide?.title.toLowerCase()&&(!guide||getExerciseHelp(x)?.id!==guide.id))
  const more=prefs.coaching==='More guidance'
  return <span className="exercise-help-root" onClick={e=>e.stopPropagation()}>
-  <button type="button" className={'exercise-help-icon '+(highlightExerciseHelp(prefs)?'guidance-highlight':'')} aria-label={'Exercise help for '+name} aria-haspopup="dialog" onClick={()=>{setView('menu');setChoice('');setOpen(true)}}>?</button>
-  {open&&<DialogPortal label={'Exercise help: '+name} role="dialog" onDismiss={close}>
+  <button type="button" className={'exercise-help-icon '+(highlightExerciseHelp(prefs)?'guidance-highlight':'')} aria-label={'Exercise help for '+name} aria-haspopup="dialog" onClick={()=>{setView('menu');setChoice('');setReturnView('menu');setOpen(true)}}>?</button>
+  {open&&<DialogPortal label={'Exercise help: '+name} role="dialog" onDismiss={close} onBack={back}>
    <div className="exercise-help-panel">
     <header><div><span className="card-label">EXERCISE HELP</span><h3>{name}</h3></div><button type="button" className="exercise-help-close" aria-label="Close exercise help" onClick={close}>×</button></header>
     {view==='menu'?<div className="exercise-help-menu">
      {[['about','About this exercise','Purpose, muscles worked and technique cues.','ⓘ'],['demo','Show me how','Illustrated movement guide.','↗'],['alternatives','Alternatives','Find a suitable replacement exercise.','⇄']].map(([key,title,description,icon])=><button type="button" key={key} onClick={()=>setView(key)}><span aria-hidden="true">{icon}</span><span><strong>{title}</strong><small>{description}</small></span><b aria-hidden="true">›</b></button>)}
     </div>:<>
-     <button type="button" className="exercise-help-back" onClick={()=>{setChoice('');setView('menu')}}>‹ Exercise help</button>
+     <button type="button" className="exercise-help-back" onClick={back}>{view==='demo'&&returnView==='alternatives'?'‹ Alternatives':'‹ Exercise help'}</button>
      {options.length>0&&view!=='alternatives'&&<div className="exercise-help-choices"><p>Choose the movement you are performing:</p>{options.map(x=><button type="button" key={x} aria-pressed={choice===x} onClick={()=>setChoice(x)}>{x}</button>)}</div>}
      {view==='about'&&guide&&<><h4>{guide.title}</h4><p>{guide.about}</p><p><strong>Muscles worked:</strong> {guide.muscles}</p><h4>Technique cues</h4><ol>{guide.steps.map(s=><li key={s}>{s}</li>)}</ol><details open={more||undefined}><summary>Common mistakes</summary><ul>{guide.mistakes.map(s=><li key={s}>{s}</li>)}</ul></details></>}
      {view==='demo'&&guide&&<><ExerciseMovementArt diagram={guide.diagram} title={guide.title}/><ol>{guide.steps.map(s=><li key={s}>{s}</li>)}</ol><p className="helper-text">Schematic base movement. Equipment, grip, load and range can vary. Start light, use appropriate safeties and seek qualified coaching for unfamiliar movements.</p></>}
      {(view==='demo'||view==='about')&&typeof prescription==='string'&&prescription.trim()&&<div className="exercise-help-program-instructions"><h4>Program instructions</h4><p style={{whiteSpace:'pre-wrap'}}>{prescription}</p></div>}
      {(view==='demo'||view==='about')&&!guide&&<p role="status">{options.length&&!choice?'Choose one of the movements above.':'An exact illustrated guide is not available for this exercise yet. Follow the program’s written instructions or ask a qualified coach; a different movement will not be substituted.'}</p>}
-     {view==='alternatives'&&<><h4>Alternative movements</h4>{alternativesList.length?<ul className="exercise-help-alternatives">{alternativesList.map(x=><li key={x}><span>{x}</span>{getExerciseHelp(x)&&<button type="button" onClick={()=>{setChoice(x);setView('demo')}}>Show how</button>}</li>)}</ul>:<p>No verified alternative listed for this movement yet.</p>}<p className="helper-text">Suggestions only. Choose equipment you have and adjust loads with your program or coach. Nothing here replaces an exercise or changes prescribed sets or weights.</p></>}
+     {view==='alternatives'&&<><h4>Alternative movements</h4>{alternativesList.length?<ul className="exercise-help-alternatives">{alternativesList.map(x=><li key={x}><span>{x}</span>{getExerciseHelp(x)&&<button type="button" onClick={()=>{setChoice(x);setReturnView('alternatives');setView('demo')}}>Show how</button>}</li>)}</ul>:<p>No verified alternative listed for this movement yet.</p>}<p className="helper-text">Suggestions only. Choose equipment you have and adjust loads with your program or coach. Nothing here replaces an exercise or changes prescribed sets or weights.</p></>}
     </>}
    </div>
   </DialogPortal>}

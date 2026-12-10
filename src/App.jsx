@@ -1435,6 +1435,8 @@ function App() {
     }
     const onPopState=e=>{
       const next=e.state
+      // A stale forward entry must never trigger a workout-exit prompt.
+      if(next?.worksetExerciseHelp)return
       if(extraWorkoutOpenRef.current && next?.todayOverlay!=='baseline'){
         setExtraWorkoutOpen(false)
         return

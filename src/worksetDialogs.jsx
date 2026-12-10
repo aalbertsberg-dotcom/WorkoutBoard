@@ -4,10 +4,12 @@ import {createRoot} from 'react-dom/client'
 
 // All WorkSet-owned confirmations use one visible, keyboard-accessible modal.
 // Unlike an inline card, this portal never inherits the page's scroll position.
-export function DialogPortal({children,onDismiss,label='WorkSet confirmation',role='alertdialog'}){
+export function DialogPortal({children,onDismiss,onBack,label='WorkSet confirmation',role='alertdialog'}){
   const panelRef=useRef(null)
   const dismissRef=useRef(onDismiss)
+  const backRef=useRef(onBack)
   dismissRef.current=onDismiss
+  backRef.current=onBack
   useEffect(()=>{
     const previous=document.activeElement
     const previousOverflow=document.body.style.overflow
@@ -18,7 +20,7 @@ export function DialogPortal({children,onDismiss,label='WorkSet confirmation',ro
     const initial=panel?.querySelector('[data-dialog-focus]')||focusables()[0]||panel
     initial?.focus?.()
     const onKey=e=>{
-      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();dismissRef.current?.();return}
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();(backRef.current||dismissRef.current)?.();return}
       if(e.key!=='Tab')return
       const elements=focusables()
       if(!elements.length){e.preventDefault();panel?.focus();return}
@@ -26,7 +28,7 @@ export function DialogPortal({children,onDismiss,label='WorkSet confirmation',ro
       if(e.shiftKey&&(document.activeElement===first||document.activeElement===panel)){e.preventDefault();last.focus()}
       else if(!e.shiftKey&&(document.activeElement===last||document.activeElement===panel)){e.preventDefault();first.focus()}
     }
-    const onNativeBack=event=>{event.preventDefault();event.stopImmediatePropagation();dismissRef.current?.()}
+    const onNativeBack=event=>{event.preventDefault();event.stopImmediatePropagation();(backRef.current||dismissRef.current)?.()}
     document.addEventListener('keydown',onKey,true)
     window.addEventListener('workset-native-back',onNativeBack,true)
     return()=>{
