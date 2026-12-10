@@ -40,6 +40,14 @@ function Gear({frame}){
   {gear==='landmine-bar'&&<><path d={line([15,139],w)} strokeWidth="3"/><Plate p={w} r={8}/></>}
   {support==='spider-bench'&&<path d="M 98 60 L 56 87 L 60 93 L 102 66 Z M 64 91 V 139 M 91 73 V 139" fill="#e8e6dc"/>}
   {support==='snatch-blocks'&&<path d="M 8 120 H 33 V 139 H 8 Z M 127 120 H 153 V 139 H 127 Z" fill="#e8e6dc"/>}
+  {gear==='high-row-machine'&&<path d={'M 145 139 V 23 '+line([145,23],w)} stroke="#466342" strokeWidth="3"/>}
+  {gear==='low-row-machine'&&<path d={'M 145 139 V 95 '+line([145,95],w)} stroke="#466342" strokeWidth="3"/>}
+  {gear==='single-lat-machine'&&<path d={'M 15 139 V 6 H '+w[0]+' '+line([w[0],6],w)} stroke="#466342" strokeWidth="3"/>}
+  {gear==='incline-press-machine'&&<path d={'M 145 139 V 23 '+line([145,23],w)} stroke="#466342" strokeWidth="3"/>}
+  {gear==='shoulder-press-machine'&&<path d={'M 20 139 V 65 '+line([20,65],w)+' M 140 139 V 65 '+line([140,65],w2)} stroke="#466342" strokeWidth="3"/>}
+  {support==='smith-rails'&&<path d="M 45 6 V 139 M 99 6 V 139 M 37 139 H 108 M 37 6 H 108" strokeWidth="3" stroke="#829083"/>}
+  {gear==='adductor-pads'&&<><path d={line([p.k[0]+8,p.k[1]-12],[p.k[0]+8,p.k[1]+8])} strokeWidth="7"/><path d={line([p.k2[0]-8,p.k2[1]-12],[p.k2[0]-8,p.k2[1]+8])} strokeWidth="7"/></>}
+  {gear==='curl-machine'&&<><circle cx={p.e[0]} cy={p.e[1]} r="4"/><path d={line(p.e,w)} stroke="#466342" strokeWidth="3"/></>}
   {support==='bench'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139" fill="#e8e6dc"/>}
   {support==='hand-bench'&&<path d="M 115 90 H 151 V 96 H 115 Z M 123 96 V 139 M 145 96 V 139" fill="#e8e6dc"/>}
   {support==='seat'&&<path d="M 35 101 H 75 V 106 H 35 Z M 43 106 V 139 M 65 106 V 139 M 146 84 V 139 M 138 134 H 154" fill="#e8e6dc"/>}
@@ -87,6 +95,7 @@ function Weights({frame}){
  const {pose:p,gear}=frame,w=p.w,w2=p.w2||shift(w,7,-3)
  if(gear==='med-ball'||gear==='med-ball-flight')return <circle cx={gear==='med-ball'?w[0]+6:w[0]+18} cy={w[1]} r="8" fill="#d9ecc8" strokeWidth="2"/>
  if(gear==='side-bar')return <Plate p={w}/>
+ if(gear==='smith-back-bar')return <Plate p={shift(p.s,-6,-1)}/>
  if(gear==='back-bar')return <Plate p={shift(p.s,-6,-1)}/>
  if(gear==='zercher-bar')return <Plate p={shift(p.e,0,-4)}/>
  if(gear==='front-rack-bar')return <Plate p={shift(p.s,9,1)}/>

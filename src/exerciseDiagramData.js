@@ -510,3 +510,36 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'kroc-row':[F('Reach','Stable support',krocLow,'db-single',{support:'hand-bench'}),F('Row','Elbow toward hip',krocHigh,'db-single',{support:'hand-bench',arrow:'up'}),F('Lower','Control',krocLow,'db-single',{support:'hand-bench'})],
  'rkc-plank':[F('Set','Elbows under shoulders',plank),F('Hold','Squeeze glutes; breathe',plank,'none',{hold:true})]
 })
+
+const highRowStart={...machineRowStart,e:[92,35],w:[117,23]}
+const highRowEnd={...machineRowStart,e:[71,77],w:[84,67]}
+const lowRowStart={...machineRowStart,e:[86,79],w:[116,93]}
+const lowRowEnd={...machineRowEnd,e:[36,84],w:[66,91]}
+const singleLatStart={...latBase,e2:[97,95],w2:[96,110]}
+const singleLatEnd={...latPull,e2:[97,95],w2:[96,110]}
+const machineInclineLow={...machinePressStart,e:[66,74],w:[79,55]}
+const machineInclineHigh={...machinePressStart,e:[84,47],w:[105,30]}
+const adductWide=P([80,24],[80,39],[80,100],[42,112],[30,138],[54,73],[48,100],{k2:[118,112],a2:[130,138],e2:[106,73],w2:[112,100]})
+const adductClose={...adductWide,k:[70,114],a:[68,138],k2:[90,114],a2:[92,138]}
+const machineCurlStart={...preacherStart,e:[86,83],w:[113,103]}
+const machineCurlEnd={...machineCurlStart,w:[83,54]}
+const machineTriStart={...preacherStart,e:[86,83],w:[82,54]}
+const machineTriEnd={...machineTriStart,w:[113,103]}
+const oneLegBent={...sledBent,k2:[79,110],a2:[88,138]}
+const oneLegStraight={...sledStraight,k2:[79,110],a2:[88,138]}
+const reverseLatStart={...latBase,e:[65,43],w:[65,17],e2:[95,43],w2:[95,17]}
+const reverseLatEnd={...latPull,e:[61,85],w:[65,62],e2:[99,85],w2:[95,62]}
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'machine-high-row':[F('Reach','Chest supported',highRowStart,'high-row-machine',{support:'machine-row-seat'}),F('Pull','Elbows down and back',highRowEnd,'high-row-machine',{support:'machine-row-seat',arrow:'down'})],
+ 'machine-low-row':[F('Reach','Torso steady',lowRowStart,'low-row-machine',{support:'machine-row-seat'}),F('Pull','Toward waist',lowRowEnd,'low-row-machine',{support:'machine-row-seat',arrow:'left'})],
+ 'single-lat-machine':[F('Reach','One handle',singleLatStart,'single-lat-machine',{support:'lat-seat'}),F('Pull','Elbow down',singleLatEnd,'single-lat-machine',{support:'lat-seat',arrow:'down'})],
+ 'machine-incline':[F('Start','Back supported',machineInclineLow,'incline-press-machine',{support:'pressseat'}),F('Press','Up and forward',machineInclineHigh,'incline-press-machine',{support:'pressseat',arrow:'up'})],
+ 'machine-shoulder':[F('Start','Handles near shoulders',seatedPressLow,'shoulder-press-machine',{support:'pec-seat'}),F('Press','Stable torso',seatedPressHigh,'shoulder-press-machine',{support:'pec-seat',arrow:'up'})],
+ 'smith-squat':[F('Setup','Set stops',EXERCISE_DIAGRAMS.squat[0].pose,'smith-back-bar',{support:'smith-rails'}),F('Lower','Feet planted',EXERCISE_DIAGRAMS.squat[1].pose,'smith-back-bar',{support:'smith-rails',arrow:'down'}),F('Stand','Secure hooks',EXERCISE_DIAGRAMS.squat[0].pose,'smith-back-bar',{support:'smith-rails'})],
+ 'smith-deadlift':[F('Setup','Bar close',deadLow,'side-bar',{support:'smith-rails'}),F('Stand','Hips tall',hingeHigh,'side-bar',{support:'smith-rails',arrow:'up'}),F('Lower','Control',deadLow,'side-bar',{support:'smith-rails'})],
+ 'single-leg-press':[F('Lower','Pelvis supported',oneLegBent,'sled-platform',{support:'sled-seat'}),F('Press','One working leg',oneLegStraight,'sled-platform',{support:'sled-seat',arrow:'up'})],
+ 'adductor-machine':[F('Start','Comfortable width',adductWide,'adductor-pads',{support:'pec-seat'}),F('Close','Bring knees inward',adductClose,'adductor-pads',{support:'pec-seat'})],
+ 'machine-curl':[F('Start','Elbows supported',machineCurlStart,'curl-machine',{support:'preacher-pad'}),F('Curl','Control',machineCurlEnd,'curl-machine',{support:'preacher-pad',arrow:'up'})],
+ 'machine-triceps':[F('Start','Elbows supported',machineTriStart,'curl-machine',{support:'preacher-pad'}),F('Extend','Control',machineTriEnd,'curl-machine',{support:'preacher-pad',arrow:'down'})],
+ 'reverse-lat':[F('Reach','Palms toward you',reverseLatStart,'lat-machine',{support:'lat-seat'}),F('Pull','To upper chest',reverseLatEnd,'lat-machine',{support:'lat-seat',arrow:'down'})]
+})

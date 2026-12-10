@@ -253,7 +253,7 @@ test('all exercise illustrations render at narrow phone widths without overflow 
  const gallery=page.getByRole('main',{name:'Exercise illustration review gallery'})
  await expect(gallery).toBeVisible()
  const figures=gallery.locator('.exercise-art')
- expect(await figures.count()).toBeGreaterThanOrEqual(192)
+ expect(await figures.count()).toBeGreaterThanOrEqual(204)
  for(const width of [320,390]){
   await page.setViewportSize({width,height:700})
   const invalid=await figures.evaluateAll(nodes=>nodes.flatMap(el=>{
