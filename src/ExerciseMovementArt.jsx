@@ -9,6 +9,9 @@ function Gear({frame}){
  const {pose:p,gear,support}=frame
  const w=p.w,w2=p.w2||shift(w,7,-3)
  return <g strokeWidth="2" stroke="#263028" strokeLinecap="round" strokeLinejoin="round" fill="none">
+  {support==='squat-box'&&<rect x="24" y="99" width="40" height="40" rx="2" fill="#e8e6dc"/>}
+  {support==='preacher-pad'&&<path d="M 62 67 L 100 92 L 96 99 L 58 74 Z M 79 88 V 139 M 43 103 H 72 V 109 H 43 Z M 55 109 V 139" fill="#e8e6dc"/>}
+  {gear==='dual-cable'&&<path d={'M 10 139 V 44 '+line([10,44],w)+' M 150 139 V 44 '+line([150,44],w2)} stroke="#466342"/>}
   {support==='bench'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139" fill="#e8e6dc"/>}
   {support==='hand-bench'&&<path d="M 115 90 H 151 V 96 H 115 Z M 123 96 V 139 M 145 96 V 139" fill="#e8e6dc"/>}
   {support==='seat'&&<path d="M 35 101 H 75 V 106 H 35 Z M 43 106 V 139 M 65 106 V 139 M 146 84 V 139 M 138 134 H 154" fill="#e8e6dc"/>}
