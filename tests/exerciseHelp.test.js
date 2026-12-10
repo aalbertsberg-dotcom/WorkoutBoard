@@ -20,7 +20,7 @@ test('all curated guides have distinct identity, complete text and two to four i
   for(const frame of frames){assert.ok(frame.cue&&frame.label);for(const key of ['h','s','p','k','a','e','w'])assert.ok(frame.pose[key]?.length===2&&frame.pose[key].every(Number.isFinite),g.id+' '+key)}
   for(const alias of g.aliases){const key=exerciseHelpKey(alias);assert.ok(!aliases.has(key)||aliases.get(key)===g.id,'duplicate alias '+key);aliases.set(key,g.id);assert.equal(getExerciseHelp(alias)?.id,g.id)}
  }
- assert.ok(ids.size>=104)
+ assert.ok(ids.size>=111)
 })
 test('unknown and compound movements do not silently receive another exercise demonstration',()=>{
  for(const name of ['Snatch + Front Squat','Unknown machine row','DB Bench Press Variation','Kipping Pullup','Leg Press','Throws','Jumps','Source step 2'])assert.equal(getExerciseHelp(name),null,name)
@@ -59,3 +59,13 @@ test('welcome pulse is consumed once for beginner opt-in and cannot be rearmed b
 })
 
 test('custom exercise names cannot resolve inherited choice properties',()=>{for(const name of ['constructor','__proto__','toString','hasOwnProperty'])assert.deepEqual(exerciseHelpChoices(name),[])})
+
+test('archive assistance additions have exact instructions and distinct diagrams',()=>{
+ const names=['Walking Lunge','Box Squat','DB Kickback','Preacher Curl','Upright Row','DB Pullover','Cable Crossover']
+ const diagrams=new Set()
+ for(const name of names){const guide=getExerciseHelp(name);assert.ok(guide,name);assert.ok(EXERCISE_DIAGRAMS[guide.diagram]?.length>=2,name);diagrams.add(guide.diagram)}
+ assert.equal(diagrams.size,names.length)
+ assert.equal(getExerciseHelp('DB Upright Row'),null)
+ assert.equal(getExerciseHelp('OH or Front Squat'),null)
+ assert.deepEqual(exerciseHelpChoices('OH or Front Squat'),['Overhead Squat','Front Squat'])
+})
