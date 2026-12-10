@@ -25,6 +25,11 @@ function Gear({frame}){
   {gear==='shrug-machine'&&<><path d={'M 24 139 V 111 '+line([24,111],w)+' M 136 139 V 111 '+line([136,111],w2)} stroke="#466342" strokeWidth="3"/><path d="M 16 139 H 144" strokeWidth="3"/></>}
   {support==='donkey-support'&&<path d="M 116 106 H 151 V 112 H 116 Z M 124 112 V 139 M 145 112 V 139" fill="#e8e6dc"/>}
   {gear==='rope-curl-cable'&&<path d={'M 147 139 H 120 L 80 110 '+line([80,110],w)+' '+line([80,110],w2)} stroke="#466342"/>}
+  {support==='rack-chin-box'&&<rect x="119" y="111" width="32" height="28" fill="#e8e6dc"/>}
+  {support==='machine-row-seat'&&<path d="M 40 105 H 75 V 110 H 40 Z M 48 110 V 139 M 67 110 V 139 M 80 55 V 87 M 84 87 V 139" strokeWidth="4"/>}
+  {gear==='machine-row-handle'&&<path d={'M 145 139 V 73 '+line([145,73],w)} stroke="#466342" strokeWidth="3"/>}
+  {gear==='close-lat-machine'&&<path d={'M 15 139 V 6 H 80 '+line([80,6],[80,w[1]-8])+' M '+pt(w)+' L 80 '+(w[1]-8)+' L '+pt(w2)} stroke="#466342" strokeWidth="3"/>}
+  {gear==='incline-dual-cable'&&<path d={'M 9 105 '+line([9,105],w)+' M 151 105 '+line([151,105],w2)} stroke="#466342"/>}
   {support==='bench'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139" fill="#e8e6dc"/>}
   {support==='hand-bench'&&<path d="M 115 90 H 151 V 96 H 115 Z M 123 96 V 139 M 145 96 V 139" fill="#e8e6dc"/>}
   {support==='seat'&&<path d="M 35 101 H 75 V 106 H 35 Z M 43 106 V 139 M 65 106 V 139 M 146 84 V 139 M 138 134 H 154" fill="#e8e6dc"/>}
@@ -75,6 +80,7 @@ function Weights({frame}){
  if(gear==='back-bar')return <Plate p={shift(p.s,-6,-1)}/>
  if(gear==='front-rack-bar')return <Plate p={shift(p.s,9,1)}/>
  if(gear==='trap-bar')return <g><path d={'M '+pt(w)+' L '+pt(shift(w,-10,-6))+' L '+pt(shift(w2,10,-6))+' L '+pt(w2)+' L '+pt(shift(w2,7,10))+' L '+pt(shift(w,-7,10))+' Z'} strokeWidth="2.5"/><Plate p={shift(w,-13,0)} r={8}/><Plate p={shift(w2,13,0)} r={8}/></g>
+ if(gear==='ez-bar')return <g><path d={'M '+pt(shift(w,-13,0))+' L '+pt(w)+' L '+pt([w[0]+6,w[1]-5])+' L '+pt([w2[0]-6,w2[1]-5])+' L '+pt(w2)+' L '+pt(shift(w2,13,0))} strokeWidth="3"/><Plate p={shift(w,-13,0)} r={7}/><Plate p={shift(w2,13,0)} r={7}/></g>
  if(gear==='front-bar')return <g><path d={line(shift(w,-10,0),shift(w2,10,0))} strokeWidth="3"/><Plate p={shift(w,-13,0)} r={7}/><Plate p={shift(w2,13,0)} r={7}/></g>
  if(gear==='db-goblet')return <g transform={'translate('+pt(w)+') rotate(90)'}><Dumbbell p={[0,0]}/></g>
  if(gear==='kb-goblet')return <Bell p={w} goblet/>

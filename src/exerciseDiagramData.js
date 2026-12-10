@@ -362,3 +362,36 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'bar-walking-lunge':[F('Stand','Secure bar',walkingBarStart,'back-bar'),F('Step forward','Control depth',walkingBarDown,'back-bar',{arrow:'down'}),F('Step through','Front foot drive',walkingBarStart,'back-bar',{arrow:'up'})],
  'single-db-press':[F('Rack','Brace',singlePressLow,'db-single'),F('Press','No side bend',singlePressHigh,'db-single',{arrow:'up'}),F('Lower','Control',singlePressLow,'db-single')]
 })
+
+const rackChinLow=P([54,61],[62,75],[80,110],[108,111],[134,111],[49,47],[46,20],{e2:[75,47],w2:[78,20]})
+const rackChinHigh=P([54,8],[62,23],[80,74],[108,105],[134,111],[39,43],[46,20],{e2:[87,43],w2:[78,20]})
+const machineRowStart=P([56,34],[57,49],[57,101],[91,110],[104,138],[85,67],[116,74])
+const machineRowEnd={...machineRowStart,e:[38,76],w:[66,74]}
+const closeLatStart={...latBase,e:[69,44],w:[75,19],e2:[91,44],w2:[85,19]}
+const closeLatEnd={...latBase,e:[62,89],w:[75,66],e2:[98,89],w2:[85,66]}
+const inclineCableOpen={...inclineFlyOpen,e:[43,52],w:[17,65],e2:[117,52],w2:[143,65]}
+const inclineCableClosed={...inclineFlyClosed,w:[75,16],w2:[85,16]}
+const seatedCurlBase=P([80,24],[80,39],[80,103],[60,112],[58,138],[58,66],[58,91],{e2:[102,66],w2:[102,91],k2:[100,112],a2:[102,138]})
+const seatedCurlTop={...seatedCurlBase,w:[61,43],w2:[99,43]}
+const seatedTriTop=P([65,30],[65,45],[65,103],[94,111],[105,138],[67,22],[67,2])
+const seatedTriLow={...seatedTriTop,w:[44,45]}
+const tapBase={...pushTop,e2:[109,115],w2:[105,138],k2:[42,118],a2:[12,138]}
+const tapReach={...tapBase,e2:[89,104],w2:[109,92]}
+const supportedRdlStart=P([76,24],[76,39],[76,82],[76,110],[76,138],[77,64],[77,88],{e2:[99,63],w2:[124,91]})
+const supportedRdlEnd=P([115,68],[101,78],[57,84],[65,112],[65,138],[102,103],[100,124],{e2:[117,88],w2:[130,91],k2:[30,84],a2:[8,84]})
+const ezStart={...curlLow,w:[63,88],w2:[93,88]}
+const ezEnd={...curlHigh,w:[63,40],w2:[93,40]}
+const dbStepStart={...stepRaised,e:[61,65],w:[61,89],e2:[72,65],w2:[72,89]}
+const dbStepTop=P([108,9],[108,24],[108,64],[108,84],[108,108],[96,47],[96,70],{e2:[120,47],w2:[120,70],k2:[101,84],a2:[101,108]})
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'rack-chin':[F('Start','Feet supported',rackChinLow,'pull-bar',{support:'rack-chin-box'}),F('Pull','Chest toward bar',rackChinHigh,'pull-bar',{support:'rack-chin-box',arrow:'up'})],
+ 'machine-row':[F('Reach','Chest supported',machineRowStart,'machine-row-handle',{support:'machine-row-seat'}),F('Pull','Elbows back',machineRowEnd,'machine-row-handle',{support:'machine-row-seat',arrow:'left'})],
+ 'close-lat':[F('Reach','Neutral grip',closeLatStart,'close-lat-machine',{support:'lat-seat'}),F('Pull','Elbows down',closeLatEnd,'close-lat-machine',{support:'lat-seat',arrow:'down'})],
+ 'incline-cable-fly':[F('Open','Soft elbows',inclineCableOpen,'incline-dual-cable',{support:'incline-fly-bench',topView:true}),F('Close','Above upper chest',inclineCableClosed,'incline-dual-cable',{support:'incline-fly-bench',topView:true})],
+ 'seated-db-curl':[F('Start','Sit tall',seatedCurlBase,'db-pair',{support:'pec-seat'}),F('Curl','Elbows still',seatedCurlTop,'db-pair',{support:'pec-seat',arrow:'up'})],
+ 'seated-db-triceps':[F('Start','Arms overhead',seatedTriTop,'db-single',{support:'pressseat'}),F('Lower','Bend elbows',seatedTriLow,'db-single',{support:'pressseat',arrow:'down'}),F('Extend','Control',seatedTriTop,'db-single',{support:'pressseat'})],
+ 'shoulder-tap':[F('Plank','Feet wide enough',tapBase),F('Tap','Keep hips steady',tapReach),F('Return','Alternate hands',tapBase)],
+ 'supported-sl-rdl':[F('Stand','One hand supported',supportedRdlStart,'db-single',{support:'hand-bench'}),F('Hinge','Reach back with free leg',supportedRdlEnd,'db-single',{support:'hand-bench',arrow:'down'}),F('Stand','Control',supportedRdlStart,'db-single',{support:'hand-bench'})],
+ 'ez-curl':[F('Start','Angled grip',ezStart,'ez-bar'),F('Curl','Elbows close',ezEnd,'ez-bar',{arrow:'up'})],
+ 'db-step-up':[F('Step','Whole foot on box',dbStepStart,'db-pair',{support:'stepbox'}),F('Stand','Drive through lead foot',dbStepTop,'db-pair',{support:'stepbox',arrow:'up'})]
+})
