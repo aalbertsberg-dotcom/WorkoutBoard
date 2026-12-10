@@ -334,3 +334,31 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'db-stiff-leg-dl':[F('Stand','Soft knees',hingeHigh,'db-side'),F('Hinge','Small knee bend',stiffLow,'db-side',{arrow:'down'}),F('Stand','Hips forward',hingeHigh,'db-side',{arrow:'up'})],
  'machine-shrug':[F('Setup','Arms straight',shrugDown,'shrug-machine'),F('Lift','Shoulders straight up',shrugUp,'shrug-machine',{arrow:'up'})]
 })
+
+const seatedArnoldBase=P([80,29],[80,44],[80,103],[54,109],[50,138],[65,67],[70,45],{e2:[95,67],w2:[90,45],k2:[106,109],a2:[110,138]})
+const seatedArnoldMid={...seatedArnoldBase,e:[48,67],w:[48,44],e2:[112,67],w2:[112,44]}
+const seatedArnoldTop={...seatedArnoldBase,e:[55,27],w:[55,8],e2:[105,27],w2:[105,8]}
+const dbUprightStart={...curlLow,w:[65,88],w2:[95,88]}
+const dbUprightEnd={...curlLow,e:[42,49],w:[62,57],e2:[118,49],w2:[98,57]}
+const ropeCurlStart={...curlLow,w:[70,88],w2:[90,88]}
+const ropeCurlEnd={...curlLow,w:[65,41],w2:[95,41]}
+const straightArmStart=P([64,30],[64,45],[59,85],[62,110],[60,138],[91,49],[116,55])
+const straightArmEnd={...straightArmStart,e:[67,64],w:[70,88]}
+const donkeyBase=P([115,70],[103,81],[53,83],[53,109],[53,138],[128,94],[137,106])
+const donkeyTop={...donkeyBase,h:[115,63],s:[103,74],p:[53,76],k:[53,102],a:[53,131],e:[128,90]}
+const spiderBase=P([110,43],[96,55],[53,93],[58,113],[53,138],[95,82],[95,109])
+const spiderEnd={...spiderBase,w:[115,64]}
+const walkingBarStart={...walkStart,e:[59,60],w:[69,40]}
+const walkingBarDown={...walkFinish,e:[70,80],w:[80,60]}
+const singlePressLow={...pressLow,e2:[99,66],w2:[101,88]}
+const singlePressHigh={...pressHigh,e2:[99,69],w2:[101,88]}
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'seated-arnold':[F('Start','Palms face you',seatedArnoldBase,'db-pair',{support:'pec-seat'}),F('Rotate','Open elbows',seatedArnoldMid,'db-pair',{support:'pec-seat'}),F('Press','Reach overhead',seatedArnoldTop,'db-pair',{support:'pec-seat',arrow:'up'})],
+ 'db-upright':[F('Start','Weights at thighs',dbUprightStart,'db-pair'),F('Lift','Comfortable range',dbUprightEnd,'db-pair',{arrow:'up'}),F('Lower','Control',dbUprightStart,'db-pair')],
+ 'rope-curl':[F('Start','Neutral grip',ropeCurlStart,'rope-curl-cable'),F('Curl','Elbows still',ropeCurlEnd,'rope-curl-cable',{arrow:'up'})],
+ 'straight-arm-pulldown':[F('Start','Arms nearly straight',straightArmStart,'high-cable'),F('Pull','Hands to thighs',straightArmEnd,'high-cable',{arrow:'down'})],
+ 'donkey-calf':[F('Start','Hinge and support',donkeyBase,'none',{support:'donkey-support'}),F('Raise','Heels up',donkeyTop,'none',{support:'donkey-support',toe:true,arrow:'up'})],
+ 'db-spider-curl':[F('Start','Chest supported',spiderBase,'db-side',{support:'chest-bench'}),F('Curl','Upper arms still',spiderEnd,'db-side',{support:'chest-bench',arrow:'up'})],
+ 'bar-walking-lunge':[F('Stand','Secure bar',walkingBarStart,'back-bar'),F('Step forward','Control depth',walkingBarDown,'back-bar',{arrow:'down'}),F('Step through','Front foot drive',walkingBarStart,'back-bar',{arrow:'up'})],
+ 'single-db-press':[F('Rack','Brace',singlePressLow,'db-single'),F('Press','No side bend',singlePressHigh,'db-single',{arrow:'up'}),F('Lower','Control',singlePressLow,'db-single')]
+})
