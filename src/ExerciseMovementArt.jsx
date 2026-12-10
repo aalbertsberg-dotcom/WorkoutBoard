@@ -9,6 +9,7 @@ function Gear({frame}){
  const {pose:p,gear,support}=frame
  const w=p.w,w2=p.w2||shift(w,7,-3)
  return <g strokeWidth="2" stroke="#263028" strokeLinecap="round" strokeLinejoin="round" fill="none">
+  {gear==='rear-rack-front-view'&&<g><path d={line(shift(w,-10,0),shift(w2,10,0))} strokeWidth="3"/><Plate p={shift(w,-13,0)} r={7}/><Plate p={shift(w2,13,0)} r={7}/></g>}
   {support==='squat-box'&&<rect x="24" y="99" width="40" height="40" rx="2" fill="#e8e6dc"/>}
   {support==='preacher-pad'&&<path d="M 62 67 L 100 92 L 96 99 L 58 74 Z M 79 88 V 139 M 43 103 H 72 V 109 H 43 Z M 55 109 V 139" fill="#e8e6dc"/>}
   {gear==='dual-cable'&&<path d={'M 10 139 V 44 '+line([10,44],w)+' M 150 139 V 44 '+line([150,44],w2)} stroke="#466342"/>}
@@ -16,8 +17,8 @@ function Gear({frame}){
   {support==='concentration-seat'&&<path d="M 34 103 H 74 V 108 H 34 Z M 42 108 V 139 M 65 108 V 139" fill="#e8e6dc"/>}
   {gear==='machine-press'&&<path d={'M 28 139 V 46 H 42 '+line([42,46],w)+' M '+pt(shift(w,0,-6))+' v 12'} stroke="#466342" strokeWidth="3"/>}
   {gear==='low-curl-cable'&&<path d={'M 147 139 H 120 '+line([120,139],w)} stroke="#466342"/>}
-  {support==='hack-rails'&&<path d="M 27 30 L 95 138 M 37 30 L 105 138 M 78 140 H 140 M 30 30 H 48" strokeWidth="3"/>}
-  {gear==='hack-sled'&&<><path d={line(shift(p.s,-10,-9),shift(p.p,-10,2))} strokeWidth="8" stroke="#b6c0b0"/><path d={line(shift(p.s,-14,-8),shift(p.s,8,-8))} strokeWidth="5"/><path d="M 82 139 H 128" strokeWidth="5"/></>}
+  {support==='hack-rails'&&<path d="M 12 4 L 79 138 M 22 4 L 89 138 M 78 140 H 140 M 12 4 H 22" strokeWidth="3"/>}
+  {gear==='hack-sled'&&<><path d={line(shift(p.s,-10,0),shift(p.p,-10,0))} strokeWidth="8" stroke="#b6c0b0"/><path d={line(shift(p.s,-14,-8),shift(p.s,8,-8))} strokeWidth="5"/><path d="M 82 139 H 128" strokeWidth="5"/></>}
   {support==='pec-seat'&&<path d="M 62 31 H 98 V 104 H 62 Z M 58 106 H 102 M 80 106 V 139" fill="#e8e6dc"/>}
   {gear==='pec-machine'&&<path d={'M 20 139 V 34 H 33 '+line([33,34],w)+' M 140 139 V 34 H 127 '+line([127,34],w2)} stroke="#466342" strokeWidth="3"/>}
   {support==='incline-fly-bench'&&<path d="M 57 17 H 103 V 94 H 96 V 110 H 64 V 94 H 57 Z" fill="#e8e6dc"/>}

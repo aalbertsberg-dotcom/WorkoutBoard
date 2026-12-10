@@ -304,3 +304,17 @@ test('native Back and panel controls return through help subviews without exitin
  await expect(panel).toHaveCount(0)
  await expect(page.getByText('Workout exit requests: 0')).toBeVisible()
 })
+
+test('Capture complete exercise illustration review sheets',async({page},testInfo)=>{
+ test.skip(testInfo.project.name!=='android-sized','One review bundle is sufficient')
+ test.setTimeout(120000)
+ await page.setViewportSize({width:390,height:844})
+ await page.goto('/tests/fixtures/smoke.html?exerciseGallery=1')
+ const gallery=page.getByRole('main',{name:'Exercise illustration review gallery'})
+ await expect(gallery).toBeVisible()
+ const count=await gallery.locator('.exercise-art').count()
+ for(let start=0;start<count;start+=12){
+  await gallery.locator('.exercise-art').evaluateAll((els,start)=>els.forEach((el,i)=>el.style.display=i>=start&&i<start+12?'':'none'),start)
+  await gallery.screenshot({path:testInfo.outputPath('exercise-review-'+String(start+1).padStart(3,'0')+'.png'),animations:'disabled',scale:'css'})
+ }
+})

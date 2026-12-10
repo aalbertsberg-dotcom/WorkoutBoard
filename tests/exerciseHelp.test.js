@@ -167,3 +167,27 @@ test('Smith bar stays vertically aligned in all frames',()=>{
  for(const f of EXERCISE_DIAGRAMS['smith-squat'])assert.equal(f.pose.s[0]-6,69)
  for(const f of EXERCISE_DIAGRAMS['smith-deadlift'])assert.equal(f.pose.w[0],77)
 })
+
+test('all diagram points and dumbbell grips stay inside the drawing bounds',()=>{
+ for(const [id,frames] of Object.entries(EXERCISE_DIAGRAMS))for(const frame of frames){
+  for(const [key,point] of Object.entries(frame.pose)){
+   if(!Array.isArray(point))continue
+   assert.ok(point[0]>=0&&point[0]<=160&&point[1]>=-10&&point[1]<=160,id+' '+key)
+   if(key==='h')assert.ok(point[0]>=9&&point[0]<=151&&point[1]>=-1&&point[1]<=151,id+' head clipping')
+   if(['w','w2'].includes(key)&&['db-pair','db-single','db-side','db-neutral'].includes(frame.gear))
+    assert.ok(point[0]>=12&&point[0]<=148&&point[1]>=-3&&point[1]<=154,id+' dumbbell clipping')
+  }
+ }
+})
+test('reviewed machine and cardio art preserves fixed supports and intended motion',()=>{
+ const [top,low]=EXERCISE_DIAGRAMS['hack-squat'].map(f=>f.pose)
+ assert.deepEqual(top.a,low.a)
+ assert.equal((low.s[1]-top.s[1])/(low.s[0]-top.s[0]),2)
+ const row=EXERCISE_DIAGRAMS['indoor-row'].map(f=>f.pose)
+ for(const pose of row)assert.deepEqual(pose.a,row[0].a)
+ assert.ok(row[1].p[0]<row[0].p[0]&&row[2].p[0]<=row[1].p[0])
+ assert.ok(row[1].w[0]>row[2].w[0]&&row[3].w[0]>row[2].w[0])
+ for(const id of ['snatch-balance','behind-neck-push-press','behind-neck-push-jerk'])
+  assert.equal(EXERCISE_DIAGRAMS[id][0].gear,'rear-rack-front-view')
+ for(const f of EXERCISE_DIAGRAMS['seated-db-triceps'])assert.deepEqual(f.pose.w,f.pose.w2)
+})
