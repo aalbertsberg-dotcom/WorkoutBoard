@@ -20,7 +20,7 @@ test('all curated guides have distinct identity, complete text and two to four i
   for(const frame of frames){assert.ok(frame.cue&&frame.label);for(const key of ['h','s','p','k','a','e','w'])assert.ok(frame.pose[key]?.length===2&&frame.pose[key].every(Number.isFinite),g.id+' '+key)}
   for(const alias of g.aliases){const key=exerciseHelpKey(alias);assert.ok(!aliases.has(key)||aliases.get(key)===g.id,'duplicate alias '+key);aliases.set(key,g.id);assert.equal(getExerciseHelp(alias)?.id,g.id)}
  }
- assert.ok(ids.size>=145)
+ assert.ok(ids.size>=160)
 })
 test('unknown and compound movements do not silently receive another exercise demonstration',()=>{
  for(const name of ['Snatch + Front Squat','Unknown machine row','DB Bench Press Variation','Kipping Pullup','Leg Press','Throws','Jumps','Source step 2'])assert.equal(getExerciseHelp(name),null,name)
@@ -105,4 +105,13 @@ test('new equipment-specific archive guides resolve to distinct illustrated reco
  assert.equal(ids.size,names.length)
  assert.deepEqual(exerciseHelpChoices('Machine Row'),['Chest-Supported Machine Row','Cable Row'])
  assert.equal(getExerciseHelp('Source step 1'),null)
+})
+
+test('expanded archive movements have separate illustrated records',()=>{
+ const names=["Cable Shrug","Standing Single-Arm Cable Row","Dumbbell Lying Triceps Extension","Barbell Front-Rack Step-Up","Barbell Reverse Lunge","Machine-Assisted Pull-up","Scapular Push-up","Mountain Climber","Frog Pump","Dead Hang","Cossack Squat","Seated Russian Twist","Dumbbell Curl to Press","Single-Leg Dumbbell Romanian Deadlift","Dumbbell Walking Lunge"]
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.deepEqual(exerciseHelpChoices('DB Lunge'),['Dumbbell Reverse Lunge','Dumbbell Walking Lunge'])
+ assert.equal(getExerciseHelp('Russian Bear Situp'),null)
 })

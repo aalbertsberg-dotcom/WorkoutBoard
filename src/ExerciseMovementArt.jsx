@@ -30,6 +30,8 @@ function Gear({frame}){
   {gear==='machine-row-handle'&&<path d={'M 145 139 V 73 '+line([145,73],w)} stroke="#466342" strokeWidth="3"/>}
   {gear==='close-lat-machine'&&<path d={'M 15 139 V 6 H 80 '+line([80,6],[80,w[1]-8])+' M '+pt(w)+' L 80 '+(w[1]-8)+' L '+pt(w2)} stroke="#466342" strokeWidth="3"/>}
   {gear==='incline-dual-cable'&&<path d={'M 9 105 '+line([9,105],w)+' M 151 105 '+line([151,105],w2)} stroke="#466342"/>}
+  {gear==='single-mid-cable'&&<path d={'M 145 139 V 70 '+line([145,70],w)} stroke="#466342"/>}
+  {support==='assist-knee-pad'&&<><path d={line([30,p.k[1]+4],[108,p.k[1]+4])} strokeWidth="6" stroke="#b6c0b0"/><path d={'M 30 139 V '+(p.k[1]+4)+' H 18 V 17'} strokeWidth="3"/></>}
   {support==='bench'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139" fill="#e8e6dc"/>}
   {support==='hand-bench'&&<path d="M 115 90 H 151 V 96 H 115 Z M 123 96 V 139 M 145 96 V 139" fill="#e8e6dc"/>}
   {support==='seat'&&<path d="M 35 101 H 75 V 106 H 35 Z M 43 106 V 139 M 65 106 V 139 M 146 84 V 139 M 138 134 H 154" fill="#e8e6dc"/>}
@@ -95,7 +97,7 @@ function Person({frame}){
  const farLeg=p.k2&&p.a2,farArm=p.e2&&p.w2
  const path=(points)=>'M '+points.map(pt).join(' L ')
  return <g stroke="#212821" strokeLinecap="round" strokeLinejoin="round" fill="none">
-  <g strokeWidth="4" opacity=".57"><path d={path([p.p,f('k'),f('a')])}/><path d={path([p.s,f('e'),f('w')])}/></g>
+  <g strokeWidth="4" opacity=".57">{!farLeg&&<path d={path([p.p,f('k'),f('a')])}/>} {!farArm&&<path d={path([p.s,f('e'),f('w')])}/>}</g>
   <path d={path([p.s,p.p,p.k,p.a])} strokeWidth="5"/>
   <path d={path([p.s,p.e,p.w])} strokeWidth="4"/>
   {farLeg&&<path d={path([p.p,p.k2,p.a2])} strokeWidth="4"/>}

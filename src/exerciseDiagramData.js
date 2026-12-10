@@ -395,3 +395,41 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'ez-curl':[F('Start','Angled grip',ezStart,'ez-bar'),F('Curl','Elbows close',ezEnd,'ez-bar',{arrow:'up'})],
  'db-step-up':[F('Step','Whole foot on box',dbStepStart,'db-pair',{support:'stepbox'}),F('Stand','Drive through lead foot',dbStepTop,'db-pair',{support:'stepbox',arrow:'up'})]
 })
+
+const scapSink={...pushTop,h:[123,89],s:[110,100],e:[113,119],w:[115,138]}
+const climberIn={...pushTop,k:[85,132],a:[78,138],k2:[43,119],a2:[20,138]}
+const frogLow=P([25,129],[42,136],[83,136],[105,109],[122,138],[64,137],[86,138],{k2:[99,115],a2:[122,138]})
+const frogHigh={...frogLow,p:[83,111],k:[105,106],k2:[99,112]}
+const cossackStart={...wideHigh,e:[63,65],w:[76,57],e2:[97,65],w2:[84,57]}
+const cossackEnd=P([44,61],[47,76],[49,110],[31,111],[26,138],[35,92],[48,88],{k2:[91,121],a2:[130,138],e2:[61,92],w2:[48,88]})
+const twistCenter=P([77,53],[77,68],[77,125],[58,103],[55,138],[57,90],[77,90],{k2:[96,103],a2:[100,138],e2:[97,90],w2:[81,90]})
+const twistSide={...twistCenter,h:[65,53],s:[66,68],e:[47,82],w:[37,94],e2:[83,90],w2:[40,94]}
+const cableShrugLow={...shrugDown,w:[76,89],w2:[84,89]}
+const cableShrugHigh={...shrugUp,w:[76,80],w2:[84,80]}
+const singleCableStart={...bandLow,e2:[55,64],w2:[56,88]}
+const singleCableEnd={...bandHigh,e2:[55,64],w2:[56,88]}
+const frontStepStart={...dbStepStart,e:[84,43],w:[73,40],e2:[79,43],w2:[69,40]}
+const frontStepEnd={...dbStepTop,e:[132,27],w:[115,24],e2:[125,27],w2:[111,24]}
+const reverseBarStart={...lungeUp,e:[61,60],w:[69,40]}
+const reverseBarEnd={...lungeDown,e:[68,80],w:[78,60]}
+const assistHang={...hang,k:[66,112],a:[59,128],k2:[93,112],a2:[86,128]}
+const assistPull={...pull,k:[66,85],a:[59,101],k2:[93,85],a2:[86,101]}
+const freeRdlStart={...supportedRdlStart,e2:[86,63],w2:[87,88]}
+const freeRdlEnd={...supportedRdlEnd,e2:[99,102],w2:[98,119]}
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'cable-shrug':[F('Start','Arms straight',cableShrugLow,'low-curl-cable'),F('Raise','Shoulders up',cableShrugHigh,'low-curl-cable',{arrow:'up'})],
+ 'single-cable-row':[F('Reach','Stable stance',singleCableStart,'single-mid-cable'),F('Pull','Elbow toward ribs',singleCableEnd,'single-mid-cable',{arrow:'left'})],
+ 'db-skullcrusher':[F('Start','Weights above shoulders',skullTop,'db-side',{support:'bench'}),F('Lower','Bend elbows',skullLow,'db-side',{support:'bench',arrow:'down'}),F('Extend','Control',skullTop,'db-side',{support:'bench'})],
+ 'front-rack-step':[F('Step','Whole foot planted',frontStepStart,'front-rack-bar',{support:'stepbox'}),F('Stand','Stable front rack',frontStepEnd,'front-rack-bar',{support:'stepbox',arrow:'up'})],
+ 'bar-reverse-lunge':[F('Stand','Brace',reverseBarStart,'back-bar'),F('Step back','Front foot planted',reverseBarEnd,'back-bar',{arrow:'down'}),F('Return','Drive up',reverseBarStart,'back-bar',{arrow:'up'})],
+ 'assisted-pullup':[F('Start','Knees supported',assistHang,'pull-bar',{support:'assist-knee-pad'}),F('Pull','Elbows down',assistPull,'pull-bar',{support:'assist-knee-pad',arrow:'up'})],
+ 'scap-pushup':[F('Retract','Elbows straight',scapSink),F('Protract','Push floor away',pushTop,'none',{arrow:'up'})],
+ 'mountain-climber':[F('Plank','Brace',pushTop),F('Knee forward','Control hips',climberIn),F('Return','Switch legs',pushTop)],
+ 'frog-pump':[F('Start','Soles together',frogLow),F('Raise hips','Squeeze glutes',frogHigh,'none',{arrow:'up'}),F('Lower','Control',frogLow)],
+ 'dead-hang':[F('Grip','Secure bar',hang,'pull-bar'),F('Hold','Breathe',hang,'pull-bar',{hold:true})],
+ cossack:[F('Wide stance','Balance',cossackStart),F('Shift sideways','Controlled depth',cossackEnd,'none',{arrow:'left'}),F('Center','Switch sides',cossackStart)],
+ 'russian-twist':[F('Center','Feet supported',twistCenter),F('Rotate','Small controlled range',twistSide),F('Center','Alternate sides',twistCenter)],
+ 'db-curl-press':[F('Start','Weights at sides',curlLow,'db-pair'),F('Curl','To shoulders',curlHigh,'db-pair'),F('Press','Brace overhead',pressHigh,'db-pair',{arrow:'up'})],
+ 'single-leg-rdl':[F('Stand','Soft knee',freeRdlStart,'db-single'),F('Hinge','Hips level',freeRdlEnd,'db-single',{arrow:'down'}),F('Return','Balance',freeRdlStart,'db-single')],
+ 'db-walking-lunge':[F('Stand','Weights at sides',lungeUp,'db-pair'),F('Step forward','Control depth',walkFinish,'db-pair',{arrow:'down'}),F('Step through','Front foot drive',lungeUp,'db-pair',{arrow:'up'})]
+})
