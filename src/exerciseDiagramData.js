@@ -102,3 +102,57 @@ export const EXERCISE_DIAGRAMS={
  farmer:[F('Start','Tall posture',carryA,'db-pair'),F('Walk','Steady steps',carryB,'db-pair',{arrow:'right'})],
  suitcase:[F('Start','No side lean',carryA,'db-single'),F('Walk','Stay upright',carryB,'db-single',{arrow:'right'})]
 }
+
+const inclineLow=P([32,47],[46,62],[83,105],[111,111],[119,138],[66,83],[71,58])
+const inclineHigh={...inclineLow,e:[55,39],w:[68,17]}
+const latBase=P([80,54],[80,69],[80,109],[64,115],[64,138],[55,43],[51,17],{e2:[105,43],w2:[109,17],k2:[96,115],a2:[96,138]})
+const latPull={...latBase,e:[49,85],w:[51,62],e2:[111,85],w2:[109,62]}
+const seatedLeg=P([42,39],[42,54],[51,99],[91,99],[91,138],[52,78],[61,99])
+const seatedLegUp={...seatedLeg,a:[134,99]}
+const curlSeat=P([42,39],[42,54],[51,99],[91,99],[134,99],[52,78],[61,99])
+const curlSeatDown={...curlSeat,a:[93,138]}
+const curlLie=P([27,89],[43,98],[93,98],[117,98],[149,99],[47,118],[27,116])
+const curlLieUp={...curlLie,a:[112,68]}
+const sledBent=P([35,83],[48,94],[75,119],[102,78],[130,99],[62,113],[82,120])
+const sledStraight={...sledBent,k:[107,101],a:[143,75]}
+const pushDownLow=P([61,25],[61,40],[61,82],[61,110],[61,138],[70,67],[94,66])
+const pushDownHigh={...pushDownLow,w:[72,94]}
+const faceLow=P([54,24],[54,39],[54,82],[54,110],[54,138],[84,42],[111,42])
+const faceHigh={...faceLow,e:[33,55],w:[68,37]}
+const stepStand=P([60,24],[60,39],[60,82],[60,110],[60,138],[76,64],[75,87])
+const stepRaised={...stepStand,k:[94,99],a:[112,108],k2:[55,110],a2:[55,138]}
+const stepTop=P([109,-6],[109,9],[109,52],[109,79],[109,108],[119,34],[119,57])
+const splitTop={...lungeUp,k:[90,108],a:[90,138],k2:[54,101],a2:[30,112]}
+const splitDown={...lungeDown,k:[104,108],a:[104,138],k2:[49,119],a2:[30,112]}
+const jumped=P([80,9],[80,24],[80,67],[75,92],[75,119],[97,44],[108,25])
+const armsIn=P([80,24],[80,39],[80,82],[69,110],[65,138],[64,65],[64,87],{e2:[96,65],w2:[96,87],k2:[91,110],a2:[95,138]})
+const armsOut={...armsIn,e:[54,17],w:[45,5],e2:[106,17],w2:[115,5],k:[53,110],a:[40,138],k2:[107,110],a2:[120,138]}
+const seatedPressLow={...pressLow,h:[80,31],s:[80,46],p:[80,101],k:[60,108],a:[60,138],k2:[100,108],a2:[100,138]}
+const seatedPressHigh={...seatedPressLow,e:[55,29],w:[55,10],e2:[105,29],w2:[105,10]}
+const backLow=P([111,125],[97,113],[69,86],[49,112],[31,138],[86,123],[104,128])
+const backHigh={...backLow,h:[125,32],s:[112,45],e:[109,65],w:[119,49]}
+const thrustLow=P([25,82],[39,90],[80,124],[113,106],[118,138],[56,100],[81,123])
+const thrustHigh={...thrustLow,p:[80,91],k:[113,100],e:[57,90],w:[79,91]}
+const frontBandIn={...armsIn,e:[67,48],w:[72,35],e2:[93,48],w2:[88,35]}
+const frontBandOut={...armsIn,e:[49,43],w:[19,43],e2:[111,43],w2:[141,43]}
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'back-extension':[F('Hinge','Pad supports thighs',backLow,'none',{support:'backbench'}),F('Raise','Straight body line',backHigh,'none',{support:'backbench',arrow:'up'})],
+ 'incline-push':[F('Setup','Body aligned',P([127,52],[112,66],[72,96],[45,116],[20,138],[122,81],[125,98]),'none',{support:'incline-platform'}),F('Lower','Chest toward bench',P([124,85],[110,93],[72,110],[45,124],[20,138],[95,111],[125,98]),'none',{support:'incline-platform',arrow:'down'})],
+ 'incline-db':bench('db-side',inclineLow,inclineHigh,'incline-bench'),
+ 'incline-bench':bench('side-bar',inclineLow,inclineHigh,'incline-bench'),
+ 'supported-row':row('db-side',P([121,47],[108,60],[72,99],[55,119],[42,138],[106,84],[106,108]),P([121,47],[108,60],[72,99],[55,119],[42,138],[80,67],[96,79]),'chest-bench'),
+ pulldown:[F('Reach','Thighs supported',latBase,'lat-machine',{support:'lat-seat'}),F('Pull','To upper chest',latPull,'lat-machine',{support:'lat-seat',arrow:'down'})],
+ extension:[F('Start','Align knee pivot',seatedLeg,'leg-machine',{support:'legseat'}),F('Extend','Control knee',seatedLegUp,'leg-machine',{support:'legseat',arrow:'up'})],
+ legcurl:[F('Start','Align knee pivot',curlSeat,'leg-machine',{support:'legseat'}),F('Curl','Bend knee',curlSeatDown,'leg-machine',{support:'legseat',arrow:'down'})],
+ lyingcurl:[F('Start','Hips on pad',curlLie,'leg-machine',{support:'lying-machine'}),F('Curl','Hips stay down',curlLieUp,'leg-machine',{support:'lying-machine',arrow:'up'})],
+ legpress:[F('Lower','Back supported',sledBent,'sled-platform',{support:'sled-seat'}),F('Press','Push platform',sledStraight,'sled-platform',{support:'sled-seat',arrow:'up'})],
+ pushdown:[F('Start','Elbows close',pushDownLow,'high-cable'),F('Press down','Straighten elbows',pushDownHigh,'high-cable',{arrow:'down'})],
+ facepull:[F('Reach','Secure rope',faceLow,'face-cable'),F('Pull','Toward face',faceHigh,'face-cable',{arrow:'left'})],
+ 'band-pull':[F('Start','Light tension',frontBandIn,'hand-band'),F('Spread','Hands apart',frontBandOut,'hand-band')],
+ stepup:[F('Step','Whole foot',stepRaised,'none',{support:'stepbox'}),F('Stand','Control balance',{...stepTop,h:[109,9],s:[109,24],p:[109,64],k:[109,84],a:[109,108]},'none',{support:'stepbox',arrow:'up'})],
+ split:[F('Setup','Rear foot supported',splitTop,'none',{support:'rear-bench'}),F('Lower','Front foot flat',splitDown,'none',{support:'rear-bench',arrow:'down'})],
+ jump:[F('Load','Soft knees',squatDown),F('Jump','Extend',jumped,'none',{arrow:'up'}),F('Land','Bend knees',squatDown)],
+ jumpjack:[F('Start','Feet together',armsIn),F('Open','Soft landing',armsOut),F('Return','Feet together',armsIn)],
+ 'seated-press':overhead('db-pair',seatedPressLow,seatedPressHigh).map(x=>({...x,support:'pressseat'})),
+ hipthrust:[F('Start','Bench secured',thrustLow,'none',{support:'thrustbench'}),F('Lift','Glutes',thrustHigh,'none',{support:'thrustbench',arrow:'up'})]
+})

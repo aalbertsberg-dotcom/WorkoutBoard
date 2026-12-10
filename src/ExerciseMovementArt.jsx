@@ -12,6 +12,24 @@ function Gear({frame}){
   {support==='bench'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139" fill="#e8e6dc"/>}
   {support==='hand-bench'&&<path d="M 115 90 H 151 V 96 H 115 Z M 123 96 V 139 M 145 96 V 139" fill="#e8e6dc"/>}
   {support==='seat'&&<path d="M 35 101 H 75 V 106 H 35 Z M 43 106 V 139 M 65 106 V 139 M 146 84 V 139 M 138 134 H 154" fill="#e8e6dc"/>}
+  {support==='incline-bench'&&<path d="M 22 53 L 83 106 H 109 V 111 H 80 L 18 58 Z M 48 82 V 139 M 94 111 V 139" fill="#e8e6dc"/>}
+  {support==='chest-bench'&&<path d="M 118 66 L 70 105 L 66 101 L 114 61 Z M 86 90 V 139 M 110 70 V 139" fill="#e8e6dc"/>}
+  {support==='backbench'&&<path d="M 60 89 L 78 77 L 83 84 L 64 99 Z M 68 94 V 139 M 25 138 L 43 126" fill="#e8e6dc"/>}
+  {support==='incline-platform'&&<path d="M 115 98 H 151 V 104 H 115 Z M 121 104 V 139 M 145 104 V 139" fill="#e8e6dc"/>}
+  {support==='lat-seat'&&<path d="M 54 111 H 106 V 116 H 54 Z M 67 116 V 139 M 95 116 V 139 M 59 100 H 101" strokeWidth="4"/>}
+  {support==='legseat'&&<path d="M 34 50 L 45 103 H 94 V 108 H 41 L 29 51 Z M 48 108 V 139 M 81 108 V 139" fill="#e8e6dc"/>}
+  {support==='lying-machine'&&<path d="M 18 104 H 118 V 109 H 18 Z M 30 109 V 139 M 105 109 V 139" fill="#e8e6dc"/>}
+  {support==='sled-seat'&&<path d="M 23 84 L 75 126 H 99 L 102 132 H 72 L 19 90 Z M 77 132 V 140 M 89 134 L 148 40" fill="#e8e6dc"/>}
+  {support==='stepbox'&&<rect x="96" y="109" width="50" height="30" rx="2" fill="#e8e6dc"/>}
+  {support==='rear-bench'&&<path d="M 14 113 H 42 V 118 H 14 Z M 20 118 V 139 M 36 118 V 139" fill="#e8e6dc"/>}
+  {support==='pressseat'&&<path d="M 65 46 V 102 H 97 V 107 H 60 V 46 Z M 72 107 V 139 M 93 107 V 139" fill="#e8e6dc"/>}
+  {support==='thrustbench'&&<path d="M 10 91 H 48 V 97 H 10 Z M 17 97 V 139 M 42 97 V 139" fill="#e8e6dc"/>}
+  {gear==='lat-machine'&&<path d={'M 15 139 V 6 H 80 '+line([80,6],[80,w[1]])+' M '+pt(w)+' L '+pt(w2)} stroke="#466342" strokeWidth="3"/>}
+  {gear==='leg-machine'&&<><circle cx={p.k[0]} cy={p.k[1]} r="3" fill="#d9ecc8"/><path d={line(p.k,p.a)} stroke="#466342"/><circle cx={p.a[0]} cy={p.a[1]} r="5" fill="#e8e6dc"/></>}
+  {gear==='sled-platform'&&<path d={line(shift(p.a,-8,-13),shift(p.a,11,11))} stroke="#466342" strokeWidth="5"/>}
+  {gear==='high-cable'&&<path d={'M 145 139 V 12 H 135 '+line([135,12],w)} stroke="#466342"/>}
+  {gear==='face-cable'&&<path d={'M 145 139 V 42 H 135 '+line([135,42],w)} stroke="#466342"/>}
+  {gear==='hand-band'&&<path d={line(w,w2)} stroke="#4b9128" strokeDasharray="3 2" strokeWidth="3"/>}
   {gear==='pull-bar'&&<path d="M 17 141 V 17 H 143 V 141 M 11 141 H 24 M 136 141 H 150" strokeWidth="3"/>}
   {gear==='dip-bars'&&<path d="M 46 87 H 64 M 55 87 V 141 M 96 87 H 114 M 105 87 V 141" strokeWidth="3"/>}
   {gear==='cable-back'&&<path d={'M 12 139 V 57 H 19 '+line([19,57],w)} stroke="#466342"/>}
@@ -51,7 +69,7 @@ function Person({frame}){
  </g>
 }
 function Arrow({direction}){
- const d=direction==='up'?'M 146 112 V 75 M 140 82 L 146 75 L 152 82':direction==='down'?'M 146 75 V 112 M 140 105 L 146 112 L 152 105':'M 120 149 H 149 M 142 143 L 149 149 L 142 155'
+ const d=direction==='up'?'M 146 112 V 75 M 140 82 L 146 75 L 152 82':direction==='down'?'M 146 75 V 112 M 140 105 L 146 112 L 152 105':direction==='left'?'M 149 149 H 120 M 127 143 L 120 149 L 127 155':'M 120 149 H 149 M 142 143 L 149 149 L 142 155'
  return <path d={d} fill="none" stroke="#368520" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"/>
 }
 export default function ExerciseMovementArt({diagram,title}){
