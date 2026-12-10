@@ -284,3 +284,29 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'db-pullover':[F('Start','Over chest',pulloverStart,'db-single',{support:'bench'}),F('Lower','Comfortable shoulder range',pulloverEnd,'db-single',{support:'bench'}),F('Return','Control',pulloverStart,'db-single',{support:'bench'})],
  'cable-crossover':[F('Open','Soft elbows',flyOpen,'dual-cable'),F('Close','Bring hands together',flyClose,'dual-cable'),F('Return','Control',flyOpen,'dual-cable')]
 })
+
+const pendlayLow=P([115,65],[100,76],[48,80],[70,109],[68,138],[100,103],[100,126])
+const pendlayTop={...pendlayLow,e:[73,58],w:[84,83]}
+const reverseFlyLow=P([80,63],[80,76],[80,92],[69,112],[66,138],[66,98],[65,120],{e2:[94,98],w2:[95,120],k2:[91,112],a2:[94,138]})
+const reverseFlyHigh={...reverseFlyLow,e:[48,78],w:[20,81],e2:[112,78],w2:[140,81]}
+const flyBenchOpen=P([80,34],[80,50],[80,102],[69,121],[64,138],[47,55],[22,67],{e2:[113,55],w2:[138,67],k2:[91,121],a2:[96,138]})
+const flyBenchClosed={...flyBenchOpen,e:[64,48],w:[75,23],e2:[96,48],w2:[85,23]}
+const machinePressStart=P([53,32],[55,47],[55,99],[94,108],[115,138],[43,72],[71,61])
+const machinePressEnd={...machinePressStart,e:[86,59],w:[115,61]}
+const cableCurlStart={...curlLow,w:[65,89],w2:[91,89]}
+const cableCurlEnd={...curlLow,w:[65,40],w2:[91,40]}
+const concStart=P([58,45],[65,58],[53,99],[96,108],[110,138],[83,100],[90,129],{k2:[28,107],a2:[20,138]})
+const concEnd={...concStart,w:[78,76]}
+const reverseCurlTop={...curlHigh,w:[57,42],w2:[99,42]}
+const burpeeStand={...stand,e:[77,62],w:[77,84]}
+const burpeeCrouch=P([100,69],[87,82],[61,96],[90,112],[70,138],[104,108],[120,138])
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'pendlay-row':[F('Setup','Bar on floor',pendlayLow,'side-bar'),F('Pull','Torso stays steady',pendlayTop,'side-bar',{arrow:'up'}),F('Reset','Bar on floor',pendlayLow,'side-bar')],
+ 'rear-delt-fly':[F('Hinge','Weights hang',reverseFlyLow,'db-pair'),F('Raise','Arms out',reverseFlyHigh,'db-pair'),F('Lower','Control',reverseFlyLow,'db-pair')],
+ 'db-chest-fly':[F('Open','Soft elbows',flyBenchOpen,'db-pair',{support:'fly-bench',topView:true}),F('Close','Over chest',flyBenchClosed,'db-pair',{support:'fly-bench',topView:true})],
+ 'machine-chest-press':[F('Start','Back supported',machinePressStart,'machine-press',{support:'pressseat'}),F('Press','Controlled reach',machinePressEnd,'machine-press',{support:'pressseat',arrow:'right'})],
+ 'cable-curl':[F('Start','Elbows close',cableCurlStart,'low-curl-cable'),F('Curl','Wrists steady',cableCurlEnd,'low-curl-cable',{arrow:'up'})],
+ 'concentration-curl':[F('Start','Arm on inner thigh',concStart,'db-single',{support:'concentration-seat'}),F('Curl','Upper arm steady',concEnd,'db-single',{support:'concentration-seat',arrow:'up'})],
+ 'reverse-curl':[F('Start','Overhand grip',curlLow,'front-bar'),F('Curl','Wrists straight',reverseCurlTop,'front-bar',{arrow:'up'})],
+ 'burpee':[F('Stand','Clear space',burpeeStand),F('Hands down','Bend hips and knees',burpeeCrouch),F('Plank','Step or jump back',pushTop),F('Stand','Return through crouch',burpeeStand,'none',{arrow:'up'})]
+})
