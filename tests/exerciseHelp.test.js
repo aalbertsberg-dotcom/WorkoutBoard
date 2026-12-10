@@ -20,7 +20,7 @@ test('all curated guides have distinct identity, complete text and two to four i
   for(const frame of frames){assert.ok(frame.cue&&frame.label);for(const key of ['h','s','p','k','a','e','w'])assert.ok(frame.pose[key]?.length===2&&frame.pose[key].every(Number.isFinite),g.id+' '+key)}
   for(const alias of g.aliases){const key=exerciseHelpKey(alias);assert.ok(!aliases.has(key)||aliases.get(key)===g.id,'duplicate alias '+key);aliases.set(key,g.id);assert.equal(getExerciseHelp(alias)?.id,g.id)}
  }
- assert.ok(ids.size>=119)
+ assert.ok(ids.size>=127)
 })
 test('unknown and compound movements do not silently receive another exercise demonstration',()=>{
  for(const name of ['Snatch + Front Squat','Unknown machine row','DB Bench Press Variation','Kipping Pullup','Leg Press','Throws','Jumps','Source step 2'])assert.equal(getExerciseHelp(name),null,name)
@@ -75,6 +75,15 @@ test('second archive expansion provides exact guides and distinct art',()=>{
  const ids=new Set()
  for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
  assert.equal(ids.size,names.length)
- assert.equal(getExerciseHelp('Incline DB Fly'),null)
+ assert.notEqual(getExerciseHelp('Incline DB Fly').diagram,getExerciseHelp('DB Chest Fly').diagram)
  assert.deepEqual(exerciseHelpChoices('Bent-Over or Pendlay Row'),['Bent-over barbell row','Pendlay Row'])
+})
+
+test('equipment-specific archive guides distinguish machines and free weights',()=>{
+ const names=['Hack Squat','Pec Deck','Incline DB Fly','Standing Arnold Press','Cable Kickback','Stiff-Leg Deadlift','DB Stiff-Leg Deadlift','Machine Shrug']
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.equal(getExerciseHelp('Seated Arnold Press'),null)
+ assert.deepEqual(exerciseHelpChoices('Pec Deck / Cable Crossover'),['Pec Deck','Cable Crossover'])
 })
