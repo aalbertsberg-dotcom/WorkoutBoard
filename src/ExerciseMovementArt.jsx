@@ -10,6 +10,7 @@ function Gear({frame}){
  const w=p.w,w2=p.w2||shift(w,7,-3)
  return <g strokeWidth="2" stroke="#263028" strokeLinecap="round" strokeLinejoin="round" fill="none">
   {gear==='rear-rack-front-view'&&<g><path d={line(shift(w,-10,0),shift(w2,10,0))} strokeWidth="3"/><Plate p={shift(w,-13,0)} r={7}/><Plate p={shift(w2,13,0)} r={7}/></g>}
+  {support==='prone-mat'&&<rect x="14" y="0" width="132" height="151" rx="8" fill="#e8e6dc" stroke="#b6bdb0" strokeDasharray="3 3"/>}
   {support==='squat-box'&&<rect x="24" y="99" width="40" height="40" rx="2" fill="#e8e6dc"/>}
   {support==='preacher-pad'&&<path d="M 62 67 L 100 92 L 96 99 L 58 74 Z M 79 88 V 139 M 43 103 H 72 V 109 H 43 Z M 55 109 V 139" fill="#e8e6dc"/>}
   {gear==='dual-cable'&&<path d={'M 10 139 V 44 '+line([10,44],w)+' M 150 139 V 44 '+line([150,44],w2)} stroke="#466342"/>}
@@ -49,8 +50,8 @@ function Gear({frame}){
   {support==='smith-rails'&&<path d="M 45 6 V 139 M 99 6 V 139 M 37 139 H 108 M 37 6 H 108" strokeWidth="3" stroke="#829083"/>}
   {gear==='adductor-pads'&&<><path d={line([p.k[0]+8,p.k[1]-12],[p.k[0]+8,p.k[1]+8])} strokeWidth="7"/><path d={line([p.k2[0]-8,p.k2[1]-12],[p.k2[0]-8,p.k2[1]+8])} strokeWidth="7"/></>}
   {gear==='curl-machine'&&<><circle cx={p.e[0]} cy={p.e[1]} r="4"/><path d={line(p.e,w)} stroke="#466342" strokeWidth="3"/></>}
-  {support==='squat-pins'&&<path d="M 38 139 V 22 M 101 139 V 22 M 38 72 H 101" stroke="#829083" strokeWidth="3"/>}
-  {support==='bench-pins'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139 M 24 139 V 40 M 81 139 V 40 M 24 99 H 81" strokeWidth="2" fill="#e8e6dc"/>}
+  {support==='squat-pins'&&<path d="M 38 139 V 22 M 101 139 V 22 M 38 62 H 101" stroke="#829083" strokeWidth="3"/>}
+  {support==='bench-pins'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139 M 24 139 V 40 M 81 139 V 40 M 24 92 H 81" strokeWidth="2" fill="#e8e6dc"/>}
   {support==='doorway'&&<path d="M 120 139 V 12 H 151 V 139" strokeWidth="5"/>}
   {support==='right-wall'&&<path d="M 141 10 V 139" strokeWidth="4"/>}
   {support==='smith-squat-rail'&&<path d="M 69 6 V 139 M 57 139 H 81 M 57 6 H 81" stroke="#829083" strokeWidth="3"/>}
@@ -149,7 +150,7 @@ export default function ExerciseMovementArt({diagram,title}){
     <Gear frame={frame}/><Person frame={frame}/><g stroke="#212821" strokeLinecap="round" strokeLinejoin="round" fill="none"><Weights frame={frame}/></g>
     {frame.arrow&&<Arrow direction={frame.arrow}/>}
     {frame.hold&&<path d="M 13 15 h 13 m -10 5 h 7 m -4 5 h 1" stroke="#368520" strokeWidth="2.5" strokeLinecap="round"/>}
-   </svg><b>{i+1}. {frame.label}</b><small>{frame.cue}</small>
+   </svg><b>{i+1}. {frame.label}</b>{frame.topView&&<small>Overhead view</small>}<small>{frame.cue}</small>
   </div>)}</div>
  </figure>
 }

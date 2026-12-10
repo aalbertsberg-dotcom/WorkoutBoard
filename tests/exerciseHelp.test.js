@@ -205,3 +205,12 @@ test('source instruction classification and safe archive aliases',()=>{
  assert.deepEqual(exerciseHelpChoices('Snatch – heavy single'),['Barbell Squat Snatch','Power Snatch'])
  assert.equal(getExerciseHelp('Front Squat – then run'),null)
 })
+
+test('prone Y-T-W and side stretch have explicit overhead perspective and squat depth maintains bent knees',()=>{
+ for(const f of EXERCISE_DIAGRAMS.ytw){assert.equal(f.topView,true);assert.equal(f.support,'prone-mat')}
+ assert.equal(EXERCISE_DIAGRAMS['child-side-stretch'][1].topView,true)
+ for(const id of ['snatch','overhead-squat','snatch-balance']){
+  const f=EXERCISE_DIAGRAMS[id].find(x=>x.pose.p[1]===115)
+  assert.ok(f,id);assert.ok(f.pose.k[1]<f.pose.a[1]&&f.pose.k2[1]<f.pose.a2[1],id)
+ }
+})

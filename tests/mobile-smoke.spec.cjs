@@ -313,6 +313,7 @@ test('Capture complete exercise illustration review sheets',async({page},testInf
  const gallery=page.getByRole('main',{name:'Exercise illustration review gallery'})
  await expect(gallery).toBeVisible()
  const count=await gallery.locator('.exercise-art').count()
+ await expect(gallery.getByRole('figure',{name:'Illustrated movement sequence: Prone Y-T-W'}).getByText('Overhead view',{exact:true})).toHaveCount(3)
  for(let start=0;start<count;start+=12){
   await gallery.locator('.exercise-art').evaluateAll((els,start)=>els.forEach((el,i)=>el.style.display=i>=start&&i<start+12?'':'none'),start)
   await gallery.screenshot({path:testInfo.outputPath('exercise-review-'+String(start+1).padStart(3,'0')+'.png'),animations:'disabled',scale:'css'})

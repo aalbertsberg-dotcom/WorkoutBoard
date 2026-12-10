@@ -69,9 +69,9 @@ export const EXERCISE_DIAGRAMS={
  'band-row':row('band-front',bandLow,bandHigh),
  pullup:[F('Hang','Secure grip',hang,'pull-bar'),F('Pull','Elbows down',pull,'pull-bar',{arrow:'up'}),F('Lower','Control',hang,'pull-bar',{arrow:'down'})],
  ytw:[
-  F('Y','Reach diagonally',P([80,37],[80,53],[80,101],[70,123],[70,138],[59,32],[41,14],{e2:[101,32],w2:[119,14],k2:[90,123],a2:[90,138]}),'none',{topView:true}),
-  F('T','Arms wide',P([80,37],[80,53],[80,101],[70,123],[70,138],[49,53],[23,53],{e2:[111,53],w2:[137,53],k2:[90,123],a2:[90,138]}),'none',{topView:true}),
-  F('W','Bend elbows',P([80,37],[80,53],[80,101],[70,123],[70,138],[45,65],[37,39],{e2:[115,65],w2:[123,39],k2:[90,123],a2:[90,138]}),'none',{topView:true})],
+  F('Y','Reach diagonally',P([80,37],[80,53],[80,101],[70,123],[70,138],[59,32],[41,14],{e2:[101,32],w2:[119,14],k2:[90,123],a2:[90,138]}),'none',{topView:true,support:'prone-mat'}),
+  F('T','Arms wide',P([80,37],[80,53],[80,101],[70,123],[70,138],[49,53],[23,53],{e2:[111,53],w2:[137,53],k2:[90,123],a2:[90,138]}),'none',{topView:true,support:'prone-mat'}),
+  F('W','Bend elbows',P([80,37],[80,53],[80,101],[70,123],[70,138],[45,65],[37,39],{e2:[115,65],w2:[123,39],k2:[90,123],a2:[90,138]}),'none',{topView:true,support:'prone-mat'})],
  press:[F('Rack','Brace',pressLow,'front-bar'),F('Press','Bar up',pressMid,'front-bar',{arrow:'up'}),F('Lockout','Balanced',pressHigh,'front-bar')],
  'db-press':overhead('db-pair'),
  'kb-press':overhead('kb-single',{...pressLow,e2:[99,64],w2:[102,88]},{...pressHigh,e2:[99,69],w2:[102,93]}),
@@ -230,7 +230,7 @@ const cleanExtend=P([78,17],[76,32],[75,73],[75,103],[73,131],[75,56],[76,78])
 const wideRack=P([80,44],[80,59],[80,96],[54,111],[42,138],[42,36],[26,17],{e2:[118,36],w2:[134,17],k2:[106,111],a2:[118,138]})
 const snatchLow={...trapLow,k:[58,109],a:[56,138],k2:[102,109],a2:[104,138],e:[49,96],w:[31,125],e2:[111,96],w2:[129,125]}
 const snatchHigh={...trapHigh,k:[58,110],a:[56,138],k2:[102,110],a2:[104,138],e:[49,64],w:[31,88],e2:[111,64],w2:[129,88]}
-const wideDeep={...wideRack,h:[80,69],s:[80,84],p:[80,123],k:[47,116],k2:[113,116],e:[42,57],w:[26,36],e2:[118,57],w2:[134,36]}
+const wideDeep={...wideRack,h:[80,62],s:[80,77],p:[80,115],k:[42,112],k2:[118,112],e:[42,50],w:[26,29],e2:[118,50],w2:[134,29]}
 const wideStand={...pressHigh,e:[41,28],w:[26,9],e2:[119,28],w2:[134,9],k:[55,113],a:[42,138],k2:[105,113],a2:[118,138]}
 const jerkSplit=P([79,37],[79,52],[79,91],[113,108],[119,138],[80,30],[81,9],{k2:[44,111],a2:[26,138]})
 const jerkStand={...pressHigh,h:[79,37],s:[79,52],p:[79,91],e:[55,29],w:[55,9]}
@@ -548,7 +548,7 @@ const pinSquatBottom=EXERCISE_DIAGRAMS.squat[1].pose
 const doorLow=P([68,44],[63,59],[46,100],[66,119],[84,138],[88,65],[120,65])
 const doorHigh={...doorLow,h:[93,42],s:[88,57],p:[68,98],e:[81,82],w:[120,65]}
 const childCenter=P([111,111],[98,115],[52,118],[75,138],[25,138],[123,123],[149,126])
-const childSide={...childCenter,e:[112,119],w:[140,111],e2:[113,127],w2:[144,119]}
+const childSide=P([80,57],[80,73],[80,114],[64,127],[71,139],[104,49],[121,25],{e2:[94,54],w2:[112,29],k2:[96,127],a2:[89,139]})
 const wallStretch=P([112,66],[99,73],[49,78],[48,109],[40,138],[120,67],[140,65])
 const wallReach={...wallStretch,h:[112,75],s:[99,82],p:[41,80],e:[120,72],w:[140,65]}
 const kneeRaise={...hang,k:[109,89],a:[104,117],k2:[101,89],a2:[96,117]}
@@ -562,7 +562,7 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'pin-bench':[F('Set','Bar resting on pins',benchLow,'side-bar',{support:'bench-pins'}),F('Press','Maintain position',benchHigh,'side-bar',{support:'bench-pins',arrow:'up'}),F('Reset','Lower evenly',benchLow,'side-bar',{support:'bench-pins'})],
  'doorway-row':[F('Reach','Secure support',doorLow,'none',{support:'doorway'}),F('Pull','Chest toward support',doorHigh,'none',{support:'doorway',arrow:'right'})],
  'squat-hold':[F('Lower','Comfortable depth',squatDown),F('Hold','Feet planted; breathe',squatDown,'none',{hold:true}),F('Stand','Control',squatTop,'none',{arrow:'up'})],
- 'child-side-stretch':[F('Reach','Hips toward heels',childCenter),F('Reach to side','Follow prescribed side',childSide,'none',{hold:true})],
+ 'child-side-stretch':[F('Reach','Hips toward heels',childCenter),F('Reach to side','Follow prescribed side',childSide,'none',{hold:true,topView:true,support:'prone-mat'})],
  'wall-down-dog':[F('Set','Hands on wall',wallStretch,'none',{support:'right-wall'}),F('Hold','Gentle hip hinge',wallReach,'none',{support:'right-wall',hold:true})],
  'hanging-knee':[F('Hang','Secure grip',hang,'pull-bar'),F('Raise','Knees upward',kneeRaise,'pull-bar',{arrow:'up'}),F('Lower','Avoid swinging',hang,'pull-bar')],
  'knees-elbows':[F('Hang','Brace',hang,'pull-bar'),F('Raise','Knees toward elbows',kneesElbows,'pull-bar',{arrow:'up'}),F('Lower','Control',hang,'pull-bar')],
