@@ -73,11 +73,26 @@ add('inverted-row','Inverted Row','Bodyweight Row','Upper back, lats, biceps, tr
 add('med-ball-pass','Medicine Ball Chest Pass','Med Ball Chest Pass','Chest, shoulders, triceps, trunk','A two-handed throw from chest height into a suitable wall or to a prepared partner.','Use a light ball designed for throwing and a clear area; check the surface or partner.|Hold at chest height and push forward with both hands.|Recover safely; do not attempt to catch an uncontrolled rebound.','Unsafe target|Excessive load|Unexpected rebound','Push-up|Cable Chest Press')
 add('box-jump','Box Jump','','Quadriceps, glutes, calves','Jump onto a stable low box and step down.','Choose a stable, low box and clear space; start with a comfortable stance.|Use a shallow dip and jump onto the box, landing softly with both feet fully supported.|Stand and step down carefully; reset before each jump.','Unstable box|Landing at the edge|Jumping down when fatigued','Step-Up|Squat Jump')
 add('band-pushdown','Band Triceps Pushdown','Banded Triceps Pulldown','Triceps','Extend elbows against a securely anchored resistance band.','Inspect the band and secure it high; stand facing it with elbows close to ribs.|Extend elbows down against the band.|Return slowly without allowing the band to snap back.','Unsecure anchor|Moving upper arms|Damaged band','Cable Triceps Pushdown|Push-up')
+add('split-ground','Split Squat','Stationary Lunge','Quadriceps, glutes, balance','A stationary lunge using a split stance.','Stand in a stable staggered stance.|Bend both knees while keeping the front foot flat.|Drive up through the front foot; switch sides.','Feet on one narrow line|Front heel rising','Reverse Lunge|Bulgarian Split Squat')
+add('db-split','Dumbbell Split Squat','DB Split Squat','Quadriceps, glutes, balance','A stationary split squat holding dumbbells at your sides.','Stand in a stable split stance with weights at sides.|Lower with controlled knees and a planted front foot.|Stand up and repeat on the other side.','Weights swinging|Front knee collapsing','Split Squat|Dumbbell Reverse Lunge')
+add('legraise','Lying Leg Raise','','Abdominals, hip flexors','Raise and lower legs while lying on your back.','Lie on your back; brace gently with legs together.|Raise legs under control, bending knees if needed.|Lower only as far as your lower back stays controlled.','Arching lower back|Using momentum','Dead Bug|Plank')
+add('seated-calf','Seated Calf Raise','','Calves, especially soleus','Raise the heels with knees bent.','Sit with knees bent and forefeet supported on a stable block; use a suitable calf machine or light load if needed.|Lift heels as high as comfortably controlled.|Lower slowly.','Bouncing|Foot slipping off block','Standing calf raise')
+add('db-bent-row','Dumbbell Bent-Over Row','DB Bent-Over Row','Lats, upper back, biceps','A two-arm row with dumbbells in a standing hip hinge.','Hold two dumbbells and hinge with soft knees.|Pull both elbows toward ribs while keeping torso stable.|Lower under control.','Rounding or swinging torso|Jerking weights','Bent-over barbell row|One-Arm Dumbbell Row')
+add('db-front-squat','Dumbbell Front Squat','DB Front Squat','Quadriceps, glutes, trunk','Squat with dumbbells supported at shoulder height.','Hold dumbbells securely at shoulders and brace.|Bend hips and knees together with feet planted.|Stand without letting the weights drift.','Losing rack position|Heels lifting','Goblet Squat|Bodyweight Squat')
+add('db-overhead-triceps','Dumbbell Overhead Triceps Extension','DB Overhead Extension','Triceps','Extend elbows with a dumbbell supported overhead.','Hold a manageable dumbbell securely with both hands above head.|Bend elbows to lower behind head within comfortable range.|Extend elbows without arching your back.','Flaring ribs|Forcing shoulder or elbow range','Cable Triceps Pushdown|Band Triceps Pushdown')
+add('skullcrusher','Lying Triceps Extension','Skull Crusher|Skull Crushers','Triceps','Elbow extension lying on a bench using a suitable bar.','Lie on bench and bring a light bar above shoulders; use a spotter if needed.|Bend elbows to lower the bar behind or toward the head without contact.|Extend elbows under control.','Dropping bar toward face|Moving shoulders excessively','Cable Triceps Pushdown|Dumbbell Overhead Triceps Extension')
+add('shrug','Dumbbell Shrug','DB Shrug','Upper trapezius, grip','Elevate shoulders while holding dumbbells at sides.','Stand tall holding manageable weights.|Lift shoulders straight toward ears without rolling them.|Lower under control.','Rolling shoulders|Bending elbows','Farmer Carry')
+add('bb-shrug','Barbell Shrug','','Upper trapezius, grip','Elevate shoulders while holding a barbell.','Stand upright with bar in front of thighs.|Raise shoulders straight up, keeping arms long.|Lower slowly.','Rolling shoulders|Using leg drive','Dumbbell Shrug|Farmer Carry')
+add('push-press','Barbell Push Press','Push Press','Shoulders, triceps, legs, trunk','An overhead press assisted by a shallow leg drive.','Set the bar in a stable front rack; brace.|Dip slightly with torso upright, then drive through legs and press overhead.|Finish standing balanced; lower to rack under control.','Leaning forward during dip|Pressing around head','Standing overhead press|Dumbbell Shoulder Press')
+add('wall-sit','Wall Sit','','Quadriceps, glutes','Hold a squat-like position with back supported against a wall.','Stand with back against a stable wall and feet forward.|Slide to a comfortable supported position with knees bent.|Breathe normally; stand before losing control.','Knees collapsing|Holding breath','Bodyweight Squat|Split Squat')
+add('crunch','Crunch','','Abdominals','Curl the upper trunk slightly off the floor.','Lie with knees bent and feet planted.|Exhale and gently curl shoulder blades off floor.|Lower slowly without pulling on neck.','Pulling head|Using momentum','Dead Bug|Sit-up')
 export const EXERCISE_HELP=Object.freeze(entries)
 export const exerciseHelpKey=name=>String(name||'').normalize('NFKC').trim().toLowerCase().replace(/[‐‑‒–—-]/g,' ').replace(/\s+/g,' ')
 const lookup=new Map()
 for(const item of entries)for(const name of item.aliases)lookup.set(exerciseHelpKey(name),item)
-export const getExerciseHelp=name=>lookup.get(exerciseHelpKey(name))||null
+// Only remove a terminal recognizable set/rep prescription, not a variant or circuit.
+const sourceMovementKey=name=>exerciseHelpKey(name).replace(/\s+\d+\s*[x×]\s*\d+(?:\s*(?:\/leg|\/side|yd|m|sec|min))?$/,'').replace(/\s+\d+\s+sets?$/,'').replace(/\s+\d+\s+reps?$/,'').trim()
+export const getExerciseHelp=name=>lookup.get(exerciseHelpKey(name))||lookup.get(sourceMovementKey(name))||null
 // Explicit source-program choice labels, not a single guessed demonstration.
 const choices={
  'pushups or dips':['Push-up','Parallel-bar dip'],
@@ -90,6 +105,41 @@ const choices={
  'biceps curl':['Dumbbell curl','Barbell Curl','Hammer Curl'],
  'shoulder press':['Standing overhead press','Dumbbell Shoulder Press','Seated Dumbbell Shoulder Press'],
  'pullup / inverted row':['Pull-up','Inverted Row'],
- 'lat pulldown / pullup':['Lat Pulldown','Pull-up']
+ 'lat pulldown / pullup':['Lat Pulldown','Pull-up'],
+ 'row':['Bent-over barbell row','Cable Row','One-Arm Dumbbell Row'],
+ 'rows':['Bent-over barbell row','Cable Row','One-Arm Dumbbell Row'],
+ 'db row':['One-Arm Dumbbell Row','Dumbbell Bent-Over Row'],
+ 'dumbbell row':['One-Arm Dumbbell Row','Dumbbell Bent-Over Row'],
+ 'dumbbell rows':['One-Arm Dumbbell Row','Dumbbell Bent-Over Row'],
+ 'chest supported row':['Chest-Supported Dumbbell Row'],
+ 'incline db':['Incline Dumbbell Press'],
+ 'incline db / dips':['Incline Dumbbell Press','Parallel-bar dip'],
+ 'db press':['Dumbbell Shoulder Press','Dumbbell Bench Press'],
+ 'rdl / back raise':['Barbell Romanian Deadlift','Back Extension'],
+ 'ham curl':['Seated Leg Curl','Lying Leg Curl'],
+ 'pulldown':['Lat Pulldown'],
+ 'calf':['Standing calf raise','Seated Calf Raise'],
+ 'curls':['Dumbbell curl','Barbell Curl','Hammer Curl'],
+ 'curls / face pulls':['Dumbbell curl','Face Pull'],
+ 'triceps':['Cable Triceps Pushdown','Dumbbell Overhead Triceps Extension'],
+ 'abs':['Dead Bug','Crunch','Plank'],
+ 'core':['Dead Bug','Bird Dog','Plank'],
+ 'carry':['Farmer Carry','Suitcase Carry'],
+ 'leg raise':['Lying Leg Raise'],
+ 'leg raises':['Lying Leg Raise'],
+ 'curl + pushdown':['Dumbbell curl','Cable Triceps Pushdown'],
+ 'leg / core assistance':['Split Squat','Dead Bug'],
+ 'pull / triceps assistance':['Lat Pulldown','Cable Triceps Pushdown'],
+ 'back / core assistance':['Cable Row','Bird Dog'],
+ 'pull / arms assistance':['Pull-up','Dumbbell curl'],
+ 'triceps / push assistance':['Cable Triceps Pushdown','Push-up'],
+ 'rows / posterior chain':['Cable Row','Romanian Deadlift'],
+ 'rows / pullups':['Cable Row','Pull-up'],
+ 'arms':['Dumbbell curl','Cable Triceps Pushdown'],
+ 'db squat':['Dumbbell Front Squat','Goblet Squat'],
+ 'shrug':['Barbell Shrug','Dumbbell Shrug'],
+ 'bench speed 6x2 @ 55 60% + box jump 3x3':['Bench','Box Jump'],
+ 'push press 5x3 @ rpe 6 7':['Push Press'],
+ 'squat speed 6x2 @ 55 60%':['Squat']
 }
-export const exerciseHelpChoices=name=>choices[exerciseHelpKey(name)]||[]
+export const exerciseHelpChoices=name=>choices[exerciseHelpKey(name)]||choices[sourceMovementKey(name)]||[]

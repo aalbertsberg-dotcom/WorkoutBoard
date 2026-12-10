@@ -34,6 +34,8 @@ function Gear({frame}){
   {gear==='horizontal-platform'&&<path d={line(shift(p.a,0,-18),shift(p.a,0,15))} stroke="#466342" strokeWidth="5"/>}
   {gear==='low-bar'&&<path d="M 14 140 V 28 H 146 V 140" strokeWidth="3"/>}
   {gear==='high-band'&&<><path d="M 145 139 V 12 H 135" stroke="#466342"/><path d={line([135,12],w)} stroke="#4b9128" strokeDasharray="3 2" strokeWidth="3"/></>}
+  {support==='calf-seat'&&<path d="M 38 103 H 79 V 108 H 38 Z M 48 108 V 139 M 69 108 V 139 M 97 139 V 133 H 126 V 139" fill="#e8e6dc"/>}
+  {support==='wall'&&<path d="M 38 6 V 141" strokeWidth="4"/>}
   {gear==='pull-bar'&&<path d="M 17 141 V 17 H 143 V 141 M 11 141 H 24 M 136 141 H 150" strokeWidth="3"/>}
   {gear==='dip-bars'&&<path d="M 46 87 H 64 M 55 87 V 141 M 96 87 H 114 M 105 87 V 141" strokeWidth="3"/>}
   {gear==='cable-back'&&<path d={'M 12 139 V 57 H 19 '+line([19,57],w)} stroke="#466342"/>}

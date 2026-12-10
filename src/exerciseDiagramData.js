@@ -170,3 +170,34 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'box-jump':[F('Load','Stable low box',P([60,48],[56,61],[30,92],[60,107],[49,138],[72,85],[92,77]),'none',{support:'stepbox'}),F('Land','Soft knees',P([117,26],[111,41],[93,70],[120,84],[112,108],[128,57],[140,58]),'none',{support:'stepbox',arrow:'up'}),F('Stand','Step down safely',P([113,0],[113,15],[113,53],[113,80],[113,108],[122,42],[122,62]),'none',{support:'stepbox'})],
  'band-pushdown':[F('Start','Secure anchor',pushDownLow,'high-band'),F('Press down','Control return',pushDownHigh,'high-band',{arrow:'down'})]
 })
+
+const groundSplitUp={...lungeUp,k:[102,108],a:[105,138],k2:[49,108],a2:[28,138]}
+const groundSplitDown={...lungeDown,k:[105,110],a:[105,138],k2:[48,129],a2:[28,138]}
+const legRaiseLow=P([24,129],[41,137],[80,137],[113,137],[147,137],[62,137],[86,137])
+const legRaiseHigh={...legRaiseLow,k:[83,105],a:[85,76]}
+const calfSeatLow=P([56,32],[56,47],[56,101],[104,101],[104,132],[70,73],[89,97])
+const calfSeatHigh={...calfSeatLow,a:[102,123]}
+const overheadTricepTop={...pressHigh,e:[73,28],w:[79,6],e2:[88,28],w2:[81,6]}
+const overheadTricepLow={...pressHigh,e:[73,25],w:[84,43],e2:[88,25],w2:[84,43]}
+const skullTop={...benchHigh,e:[46,73],w:[50,48]}
+const skullLow={...benchHigh,e:[46,73],w:[20,83]}
+const shrugTop={...curlLow,s:[78,34],e:[57,59],w:[56,83],e2:[99,59],w2:[100,83]}
+const pushDip={...pressLow,h:[80,42],s:[80,57],p:[80,97],k:[58,113],a:[66,138],k2:[102,113],a2:[94,138],e:[55,75],w:[55,54],e2:[105,75],w2:[105,54]}
+const wallTop=P([49,24],[49,39],[49,82],[75,109],[86,138],[65,63],[65,87])
+const wallLow=P([49,47],[49,62],[49,105],[93,105],[93,138],[69,85],[79,105])
+const crunchTop=P([46,105],[56,115],[86,135],[109,103],[124,138],[75,110],[87,112])
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'split-ground':[F('Setup','Stable stance',groundSplitUp),F('Lower','Front foot flat',groundSplitDown,'none',{arrow:'down'}),F('Stand','Drive up',groundSplitUp,'none',{arrow:'up'})],
+ 'db-split':[F('Setup','Weights at sides',groundSplitUp,'db-pair'),F('Lower','Control',groundSplitDown,'db-pair',{arrow:'down'}),F('Stand','Drive up',groundSplitUp,'db-pair',{arrow:'up'})],
+ legraise:[F('Start','Brace',legRaiseLow),F('Lift','Control legs',legRaiseHigh,'none',{arrow:'up'}),F('Lower','Keep back stable',legRaiseLow)],
+ 'seated-calf':[F('Start','Feet supported',calfSeatLow,'none',{support:'calf-seat'}),F('Raise','Lift heels',calfSeatHigh,'none',{support:'calf-seat',toe:true,arrow:'up'})],
+ 'db-bent-row':row('db-side'),
+ 'db-front-squat':baseSquat('db-side',frontSquatTop,frontSquatBottom),
+ 'db-overhead-triceps':[F('Start','Brace',overheadTricepTop,'db-single'),F('Lower','Bend elbows',overheadTricepLow,'db-single',{arrow:'down'}),F('Extend','Control',overheadTricepTop,'db-single',{arrow:'up'})],
+ skullcrusher:[F('Start','Upper arms steady',skullTop,'side-bar',{support:'bench'}),F('Lower','Control',skullLow,'side-bar',{support:'bench',arrow:'down'}),F('Extend','Straighten elbows',skullTop,'side-bar',{support:'bench'})],
+ shrug:[F('Start','Arms long',curlLow,'db-pair'),F('Raise','Shoulders up',shrugTop,'db-pair',{arrow:'up'}),F('Lower','No rolling',curlLow,'db-pair')],
+ 'bb-shrug':[F('Start','Arms long',curlLow,'front-bar'),F('Raise','Shoulders up',shrugTop,'front-bar',{arrow:'up'}),F('Lower','No rolling',curlLow,'front-bar')],
+ 'push-press':[F('Rack','Brace',pressLow,'front-bar'),F('Dip','Torso upright',pushDip,'front-bar',{arrow:'down'}),F('Drive + press','Stand tall',pressHigh,'front-bar',{arrow:'up'})],
+ 'wall-sit':[F('Setup','Back supported',wallTop,'none',{support:'wall'}),F('Hold','Breathe',wallLow,'none',{support:'wall',hold:true})],
+ crunch:[F('Start','Feet planted',P([23,126],[39,135],[86,135],[109,103],[124,138],[48,119],[65,108])),F('Curl','Shoulders lift',crunchTop,'none',{arrow:'up'})]
+})

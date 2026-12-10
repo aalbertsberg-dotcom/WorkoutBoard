@@ -4229,7 +4229,7 @@ function App() {
             {secondary && (
               <section className={'simple-card '+exerciseAccent(plan.jokers?.length?2:1)}>
                 <div className="section-heading">
-                  <div><span className="card-label">{secondary.label}</span><h3>{secondary.title}</h3><div className="supplemental-movement-line"><strong>Movement: {lift}</strong><ExerciseHelp userId={session.user.id} name={lift} alternatives={movementAlternativesFor(lift)}/></div><small className="program-rest-label">Program rest: {plan.rest.secondary < 120 ? plan.rest.secondary+' sec' : plan.rest.secondary/60+' min'}</small></div>
+                  <div><span className="card-label">{secondary.label}</span><h3>{secondary.title}</h3><div className="supplemental-movement-line"><strong>Movement: {secondary.label==='POWER / SPEED'?secondary.title:lift}</strong><ExerciseHelp userId={session.user.id} name={secondary.label==='POWER / SPEED'?secondary.title:lift} alternatives={secondary.label==='POWER / SPEED'?[]:movementAlternativesFor(lift)}/></div><small className="program-rest-label">Program rest: {plan.rest.secondary < 120 ? plan.rest.secondary+' sec' : plan.rest.secondary/60+' min'}</small></div>
                   <div className="supplemental-head-right">
                     {secondaryTarget && <strong className="target-pill">{secondaryTarget} lb</strong>}
                     {log.backoffSets?.length>0&&<span className="set-count-pill">{log.backoffSets.filter(x=>x.done).length}/{log.backoffSets.length} done</span>}

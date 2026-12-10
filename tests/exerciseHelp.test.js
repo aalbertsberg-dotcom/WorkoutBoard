@@ -20,11 +20,15 @@ test('all curated guides have distinct identity, complete text and two to four i
   for(const frame of frames){assert.ok(frame.cue&&frame.label);for(const key of ['h','s','p','k','a','e','w'])assert.ok(frame.pose[key]?.length===2&&frame.pose[key].every(Number.isFinite),g.id+' '+key)}
   for(const alias of g.aliases){const key=exerciseHelpKey(alias);assert.ok(!aliases.has(key)||aliases.get(key)===g.id,'duplicate alias '+key);aliases.set(key,g.id);assert.equal(getExerciseHelp(alias)?.id,g.id)}
  }
- assert.ok(ids.size>=69)
+ assert.ok(ids.size>=82)
 })
 test('unknown and compound movements do not silently receive another exercise demonstration',()=>{
  for(const name of ['Snatch + Front Squat','Unknown machine row','DB Bench Press Variation','Kipping Pullup','Leg Press','Throws','Jumps','Source step 2'])assert.equal(getExerciseHelp(name),null,name)
  for(const name of ['Pushups or Dips','Chinups or Pullups','Situps or Back Extensions','Jumps','Throws','Leg Press','Leg Curl','Shoulder Press','Biceps Curl','Pullup / Inverted Row'])for(const choice of exerciseHelpChoices(name))assert.ok(getExerciseHelp(choice),choice)
+ assert.equal(getExerciseHelp('DB Split Squat 3x8/leg').id,'db-split')
+ assert.equal(getExerciseHelp('RDL 3x8').id,'rdl')
+ assert.deepEqual(exerciseHelpChoices('Curl + Pushdown 3x12'),['Dumbbell curl','Cable Triceps Pushdown'])
+ assert.equal(getExerciseHelp('Squat + Bench 3x5'),null)
  assert.notEqual(getExerciseHelp('DB Bench Press').diagram,getExerciseHelp('Bench').diagram)
  assert.notEqual(getExerciseHelp('DB RDL').diagram,getExerciseHelp('Deadlift').diagram)
 })
