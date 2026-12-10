@@ -245,3 +245,23 @@ test('Optional welcome guidance pulses once, persists preferences and does not a
  await page.getByRole('combobox',{name:'Would you like exercise explanations?'}).selectOption('No')
  await expect(page.getByRole('button',{name:'Exercise help for Deadlift'})).not.toHaveClass(/guidance-highlight/)
 })
+
+test('all exercise illustrations render at narrow phone widths without overflow or invalid geometry',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ await page.setViewportSize({width:320,height:700})
+ await page.goto('/tests/fixtures/smoke.html?exerciseGallery=1')
+ const gallery=page.getByRole('main',{name:'Exercise illustration review gallery'})
+ await expect(gallery).toBeVisible()
+ const figures=gallery.locator('.exercise-art')
+ expect(await figures.count()).toBeGreaterThanOrEqual(192)
+ for(const width of [320,390]){
+  await page.setViewportSize({width,height:700})
+  const invalid=await figures.evaluateAll(nodes=>nodes.flatMap(el=>{
+   const frames=[...el.querySelectorAll('svg')]
+   const bad=el.scrollWidth>el.clientWidth+2||frames.length<2||frames.length>4||frames.some(svg=>svg.getBoundingClientRect().width<=0||[...svg.querySelectorAll('path')].some(p=>/NaN|undefined|Infinity/.test(p.getAttribute('d')||'')))
+   return bad?[el.getAttribute('aria-label')]:[]
+  }))
+  expect(invalid).toEqual([])
+ }
+ expect(errors).toEqual([])
+})

@@ -1,4 +1,6 @@
 import ExerciseHelp,{ExerciseHelpSettings,WelcomeGuidanceQuestions} from '../../src/ExerciseHelp.jsx'
+import ExerciseMovementArt from '../../src/ExerciseMovementArt.jsx'
+import {EXERCISE_HELP} from '../../src/exerciseHelpCatalog.js'
 import WorkoutSetTile from '../../src/WorkoutSetTile.jsx'
 import ExerciseFeedback from '../../src/ExerciseFeedback.jsx'
 import React,{useState} from 'react'
@@ -34,6 +36,7 @@ function TestFixture(){
   const [pocket,setPocket]=useState(false)
   const [templateRemoved,setTemplateRemoved]=useState(false)
   const [generated,setGenerated]=useState('')
+  if(new URLSearchParams(window.location.search).has('exerciseGallery'))return <main aria-label="Exercise illustration review gallery" style={{padding:12,maxWidth:700,margin:'auto'}}>{EXERCISE_HELP.map(g=><ExerciseMovementArt key={g.id} diagram={g.diagram} title={g.title}/>)}</main>
   if(new URLSearchParams(window.location.search).has('exerciseHelp'))return <ExerciseHelpFixture/>
   if(new URLSearchParams(window.location.search).has('setTiles'))return <TileFixture/>
   if(new URLSearchParams(window.location.search).has('builderModal'))return <BuilderModalFixture/>

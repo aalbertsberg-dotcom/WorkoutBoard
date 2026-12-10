@@ -32,6 +32,14 @@ function Gear({frame}){
   {gear==='incline-dual-cable'&&<path d={'M 9 105 '+line([9,105],w)+' M 151 105 '+line([151,105],w2)} stroke="#466342"/>}
   {gear==='single-mid-cable'&&<path d={'M 145 139 V 70 '+line([145,70],w)} stroke="#466342"/>}
   {support==='assist-knee-pad'&&<><path d={line([30,p.k[1]+4],[108,p.k[1]+4])} strokeWidth="6" stroke="#b6c0b0"/><path d={'M 30 139 V '+(p.k[1]+4)+' H 18 V 17'} strokeWidth="3"/></>}
+  {support==='rowing-erg'&&<><path d="M 12 110 H 120 M 12 114 V 139 M 112 114 V 139 M 8 139 H 33 M 103 139 H 134 M 121 118 L 134 89" strokeWidth="3"/><circle cx="137" cy="102" r="13" fill="#e8e6dc"/><path d={line([p.p[0]-10,109],[p.p[0]+10,109])} strokeWidth="6"/></>}
+  {gear==='erg-handle'&&<path d={'M 133 88 '+line([133,88],w)} stroke="#466342" strokeWidth="2"/>}
+  {gear==='bike-frame'&&<><circle cx="77" cy="111" r="27" fill="#e8e6dc"/><circle cx="77" cy="111" r="3"/><path d="M 77 111 L 58 88 L 115 88 Z M 115 88 L 119 62 M 47 87 H 68 M 32 139 H 123 M 77 111 L 77 123 M 77 111 L 77 99" strokeWidth="3"/></>}
+  {gear==='sled-push'&&<path d="M 110 139 H 154 M 113 135 H 151 M 137 135 V 86 M 129 128 H 148 V 135 H 129 Z" strokeWidth="3" fill="#e8e6dc"/>}
+  {gear==='sled-drag'&&<path d={'M 118 139 H 154 M 126 135 H 151 V 125 H 126 Z '+line([133,125],w)} strokeWidth="3"/>}
+  {gear==='landmine-bar'&&<><path d={line([15,139],w)} strokeWidth="3"/><Plate p={w} r={8}/></>}
+  {support==='spider-bench'&&<path d="M 98 60 L 56 87 L 60 93 L 102 66 Z M 64 91 V 139 M 91 73 V 139" fill="#e8e6dc"/>}
+  {support==='snatch-blocks'&&<path d="M 8 120 H 33 V 139 H 8 Z M 127 120 H 153 V 139 H 127 Z" fill="#e8e6dc"/>}
   {support==='bench'&&<path d="M 12 106 H 108 V 111 H 12 Z M 22 111 V 139 M 98 111 V 139" fill="#e8e6dc"/>}
   {support==='hand-bench'&&<path d="M 115 90 H 151 V 96 H 115 Z M 123 96 V 139 M 145 96 V 139" fill="#e8e6dc"/>}
   {support==='seat'&&<path d="M 35 101 H 75 V 106 H 35 Z M 43 106 V 139 M 65 106 V 139 M 146 84 V 139 M 138 134 H 154" fill="#e8e6dc"/>}

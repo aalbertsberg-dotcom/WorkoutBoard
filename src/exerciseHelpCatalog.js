@@ -184,6 +184,18 @@ add("pause-incline","Paused Incline Barbell Bench Press","Paused Incline Bench",
 add("zercher-squat","Zercher Squat","Barbell Zercher Squat","Quadriceps, glutes, upper back, trunk","Squat with bar supported in the elbow crooks.","Set rack at appropriate height and use a manageable load.|Secure bar in elbows, brace and squat to controlled depth.|Stand tall without losing bar position.","Unstable bar position|Trunk collapsing","Front Squat|Goblet Squat")
 add("front-rack-lunge","Barbell Front-Rack Reverse Lunge","Front-Rack Reverse Lunge","Quadriceps, glutes, trunk","Reverse lunge with a bar in front rack.","Establish stable front rack and clear space behind.|Step backward and lower with elbows lifted and front foot planted.|Drive through front foot and alternate sides.","Elbows dropping|Losing balance","Barbell Reverse Lunge|Front Squat")
 add("power-shrug","Barbell Power Shrug","Power Shrug","Upper trapezius, hips, legs","Shrug assisted by leg and hip drive.","Learn with a qualified coach and manageable bar.|Use a small knee and hip bend, extend and shrug vertically with long arms.|Lower under control and reset.","Rolling shoulders|Leaning back","Barbell Shrug|Clean Pull")
+add("indoor-row","Indoor Rowing","Concept2 Row|Rowing Machine|Indoor Row","Legs, back, arms, cardiovascular system","A seated rowing stroke on a sliding-seat ergometer.","Secure feet and start with knees bent, arms long and a small forward hip hinge.|Drive with legs first, then open hips and draw handle toward lower ribs.|Recover arms first, hinge forward, then bend knees to slide back.","Pulling early with arms|Rushing recovery|Excessive backward lean","Stationary Cycling|Walking")
+add("walk","Walking","Walk|Treadmill Walk","Legs, cardiovascular system","Low-impact locomotion at a comfortable pace.","Choose a clear route or set a low treadmill speed.|Stand comfortably tall and let arms swing naturally.|Maintain a sustainable pace and slow before stopping.","Overstriding|Holding treadmill rails at speed","Stationary Cycling|Indoor Rowing")
+add("run","Running","Run|Jog|Jogging","Legs, cardiovascular system","Continuous running at an individually sustainable pace.","Warm up with walking or easy jogging.|Use comfortable short strides with relaxed arms and shoulders.|Match pace to the prescribed effort and cool down gradually.","Abrupt increases in volume|Overstriding","Walking|Stationary Cycling")
+add("stationary-bike","Stationary Cycling","Stationary Bike|Exercise Bike|Indoor Cycling","Quadriceps, glutes, cardiovascular system","Pedal on a stationary bicycle.","Adjust seat so knees remain slightly bent at the bottom of the pedal stroke.|Pedal smoothly at a comfortable resistance with relaxed shoulders.|Reduce resistance and pace before stopping.","Seat too low|Excessive resistance","Walking|Indoor Rowing")
+add("sled-push","Sled Push","Prowler Push","Legs, glutes, trunk","Push a loaded training sled over a clear surface.","Choose a suitable surface and manageable load; grip handles securely.|Brace and lean forward with a stable trunk, taking controlled steps.|Stop in control with enough clear space.","Slipping feet|Losing trunk position","Farmer Carry|Walking")
+add("sled-drag","Backward Sled Drag","Backward Sled Pull|Reverse Sled Drag","Quadriceps, glutes, trunk","Walk backward pulling a sled with securely attached handles.","Inspect straps and clear the entire path behind you.|Face the sled, hold handles, and walk backward with short controlled steps.|Keep tension even and stop before releasing handles.","Obstacles behind you|Jerking the load","Sled Push|Walking")
+add("tbar-row","Landmine T-Bar Row","Landmine Row","Lats, upper back, biceps, trunk","Row a securely anchored bar using a compatible handle.","Secure the bar in a landmine and use a suitable handle.|Hinge and brace, then pull toward the lower ribs without swinging.|Lower smoothly while maintaining your position.","Unsecured bar|Jerking torso","Bent-over barbell row|Chest-Supported Machine Row")
+add("incline-french-press","Incline EZ-Bar Triceps Extension","Incline French Press","Triceps","Elbow extension while lying on an incline bench.","Use a stable incline bench and a manageable EZ bar.|Keep upper arms steady as elbows bend to a comfortable depth.|Extend elbows smoothly without swinging the upper arms.","Forcing elbow depth|Moving shoulders excessively","Lying Triceps Extension|Dumbbell Overhead Triceps Extension")
+add("ez-spider-curl","EZ-Bar Spider Curl","Barbell Spider Curl","Biceps, forearms","Curl with chest supported on an incline bench.","Set a stable bench and support chest while arms hang freely.|Curl the bar with upper arms steady.|Lower slowly without swinging.","Swinging|Lifting chest off support","Dumbbell Spider Curl|EZ-Bar Curl")
+add("block-snatch-dl","4-Inch Block Snatch-Grip Deadlift","Snatch-Grip Deadlift off Blocks","Hamstrings, glutes, back, trunk","Wide-grip deadlift from secure raised blocks.","Use stable load-rated blocks under the plates at the prescribed height.|Brace with a secure wide grip and stand with bar close.|Lower onto both blocks under control and reset.","Unstable blocks|Bar drifting away","Snatch-Grip Deadlift|Rack Pull")
+add("kroc-row","Kroc Row","","Lats, upper back, grip","Heavy single-arm dumbbell row, usually performed with higher repetitions.","Choose a stable hand support and a load you can control.|Brace and pull the dumbbell toward the hip with a steady base.|Lower under control; avoid uncontrolled twisting or jerking.","Excessive torso rotation|Dropping the weight","One-Arm Dumbbell Row|Chest-Supported Dumbbell Row")
+add("rkc-plank","RKC Plank","Hardstyle Plank|Seconds RKC Plank","Abdominals, glutes, shoulder stabilizers","A brief high-tension forearm plank.","Set elbows beneath shoulders and brace in a straight body position.|Squeeze glutes and gently draw elbows toward toes without moving them.|Maintain tension for the prescribed duration while breathing; release with control.","Holding breath|Sagging lower back","Plank|Dead Bug")
 export const EXERCISE_HELP=Object.freeze(entries)
 export const exerciseHelpKey=name=>String(name||'').normalize('NFKC').trim().toLowerCase().replace(/[‐‑‒–—-]/g,' ').replace(/\s+/g,' ')
 const lookup=new Map()
@@ -201,6 +213,17 @@ const movementKeys=name=>[exerciseHelpKey(name),sourceMovementKey(name),sourceCo
 export const getExerciseHelp=name=>{for(const key of movementKeys(name)){const guide=lookup.get(key);if(guide)return guide}return null}
 // Explicit source-program choice labels, not a single guessed demonstration.
 const choices={
+ 'zone 2 row / walk':['Indoor Rowing','Walking'],
+ 'zone 2 bike / walk':['Stationary Cycling','Walking'],
+ 'sled push / bike intervals':['Sled Push','Stationary Cycling'],
+ 'sled push / drag':['Sled Push','Backward Sled Drag'],
+ 'easy sled / carry':['Sled Push','Farmer Carry'],
+ 'suitcase carry / sled':['Suitcase Carry','Sled Push'],
+ 'spider curl':['Dumbbell Spider Curl','EZ-Bar Spider Curl'],
+ 't bar / seated cable row':['Landmine T-Bar Row','Cable Row'],
+ 't bar row':['Landmine T-Bar Row','Chest-Supported Machine Row'],
+ 'donkey calf raise':['Bodyweight Donkey Calf Raise'],
+
  'front or zercher squat':['Front Squat','Zercher Squat'],
  'power clean + split jerk':['Power Clean','Split Jerk'],
  'power snatch + oh squat':['Power Snatch','Overhead Squat'],

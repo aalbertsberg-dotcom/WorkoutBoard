@@ -472,3 +472,41 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'front-rack-lunge':[F('Stand','Stable rack',flTop,'front-rack-bar'),F('Step back','Elbows up',flDown,'front-rack-bar',{arrow:'down'}),F('Stand','Drive up',flTop,'front-rack-bar')],
  'power-shrug':[F('Dip','Soft knees',psDip,'front-bar'),F('Extend','Hip drive + shrug',psTop,'front-bar',{arrow:'up'}),F('Reset','Control',shrugDown,'front-bar')]
 })
+
+const ergCatch=P([93,49],[84,63],[60,104],[108,84],[121,118],[105,68],[130,75])
+const ergDrive=P([59,49],[53,64],[42,104],[85,106],[121,118],[85,73],[109,79])
+const ergFinish=P([24,52],[34,67],[42,104],[83,112],[121,118],[19,83],[48,82])
+const ergRecovery={...ergFinish,h:[47,48],s:[47,64],e:[80,72],w:[104,76]}
+const walkA=P([80,24],[80,39],[80,82],[99,109],[111,138],[65,62],[52,78],{k2:[61,110],a2:[47,138],e2:[99,59],w2:[109,74]})
+const walkB={...walkA,k:[76,109],a:[76,138],k2:[94,108],a2:[105,125],e:[94,61],w:[102,76],e2:[67,64],w2:[57,80]}
+const runA=P([92,26],[87,41],[76,82],[111,93],[115,117],[62,59],[84,64],{k2:[52,105],a2:[29,126],e2:[103,62],w2:[126,48]})
+const runB={...runA,k:[80,109],a:[76,138],k2:[50,93],a2:[34,81],e:[107,63],w:[125,48],e2:[66,61],w2:[86,67]}
+const bikeA=P([91,33],[80,46],[58,83],[92,97],[77,123],[99,58],[119,62],{k2:[76,67],a2:[77,99]})
+const bikeB={...bikeA,k:[76,67],a:[77,99],k2:[92,97],a2:[77,123]}
+const sledA=P([102,57],[89,66],[49,85],[28,112],[15,138],[112,79],[137,91],{k2:[72,109],a2:[62,138]})
+const sledB={...sledA,k:[69,109],a:[62,138],k2:[29,111],a2:[16,138]}
+const dragA=P([55,25],[60,40],[70,83],[78,108],[96,138],[88,64],[116,72],{k2:[51,108],a2:[37,138]})
+const dragB={...dragA,k:[57,109],a:[45,138],k2:[82,111],a2:[98,138]}
+const tbarLow=P([101,51],[89,64],[48,88],[67,112],[62,138],[90,88],[87,112])
+const tbarHigh={...tbarLow,e:[61,77],w:[83,88]}
+const frenchTop={...inclineHigh,e:[54,40],w:[65,16],e2:[60,42],w2:[71,18]}
+const frenchLow={...frenchTop,w:[33,33],w2:[39,35]}
+const spiderEzLow={...rowLow,e:[99,90],w:[99,117],e2:[104,90],w2:[104,117]}
+const spiderEzHigh={...spiderEzLow,w:[122,79],w2:[127,79]}
+const blockLow={...snatchLow,h:[80,43],s:[80,57],p:[80,83],e:[49,86],w:[31,113],e2:[111,86],w2:[129,113]}
+const krocLow={...supportedRdlEnd,k2:[45,111],a2:[34,138],e2:[119,80],w2:[129,91]}
+const krocHigh={...krocLow,e:[80,79],w:[96,94]}
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'indoor-row':[F('Catch','Arms long',ergCatch,'erg-handle',{support:'rowing-erg'}),F('Drive','Legs first',ergDrive,'erg-handle',{support:'rowing-erg',arrow:'left'}),F('Finish','Handle to ribs',ergFinish,'erg-handle',{support:'rowing-erg'}),F('Recovery','Arms then knees',ergRecovery,'erg-handle',{support:'rowing-erg',arrow:'right'})],
+ walk:[F('Step','Relaxed shoulders',walkA),F('Shift','Comfortable stride',walkB)],
+ run:[F('Stride','Relaxed arms',runA),F('Land','Controlled stride',runB)],
+ 'stationary-bike':[F('Pedal','Smooth stroke',bikeA,'bike-frame'),F('Cycle','Switch legs',bikeB,'bike-frame')],
+ 'sled-push':[F('Brace','Secure grip',sledA,'sled-push'),F('Step','Controlled drive',sledB,'sled-push',{arrow:'right'})],
+ 'sled-drag':[F('Brace','Clear path behind',dragA,'sled-drag'),F('Step back','Even tension',dragB,'sled-drag',{arrow:'left'})],
+ 'tbar-row':[F('Hinge','Bar anchored',tbarLow,'landmine-bar'),F('Row','Elbows back',tbarHigh,'landmine-bar',{arrow:'up'}),F('Lower','Control',tbarLow,'landmine-bar')],
+ 'incline-french-press':[F('Start','Upper arms steady',frenchTop,'side-bar',{support:'incline-bench'}),F('Lower','Bend elbows',frenchLow,'side-bar',{support:'incline-bench'}),F('Extend','Control',frenchTop,'side-bar',{support:'incline-bench',arrow:'up'})],
+ 'ez-spider-curl':[F('Start','Chest supported',spiderEzLow,'side-bar',{support:'spider-bench'}),F('Curl','Elbows steady',spiderEzHigh,'side-bar',{support:'spider-bench',arrow:'up'})],
+ 'block-snatch-dl':[F('Setup','Plates on blocks',blockLow,'front-bar',{support:'snatch-blocks'}),F('Stand','Bar close',snatchHigh,'front-bar',{support:'snatch-blocks',arrow:'up'}),F('Reset','Control',blockLow,'front-bar',{support:'snatch-blocks'})],
+ 'kroc-row':[F('Reach','Stable support',krocLow,'db-single',{support:'hand-bench'}),F('Row','Elbow toward hip',krocHigh,'db-single',{support:'hand-bench',arrow:'up'}),F('Lower','Control',krocLow,'db-single',{support:'hand-bench'})],
+ 'rkc-plank':[F('Set','Elbows under shoulders',plank),F('Hold','Squeeze glutes; breathe',plank,'none',{hold:true})]
+})

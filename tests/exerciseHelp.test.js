@@ -20,7 +20,7 @@ test('all curated guides have distinct identity, complete text and two to four i
   for(const frame of frames){assert.ok(frame.cue&&frame.label);for(const key of ['h','s','p','k','a','e','w'])assert.ok(frame.pose[key]?.length===2&&frame.pose[key].every(Number.isFinite),g.id+' '+key)}
   for(const alias of g.aliases){const key=exerciseHelpKey(alias);assert.ok(!aliases.has(key)||aliases.get(key)===g.id,'duplicate alias '+key);aliases.set(key,g.id);assert.equal(getExerciseHelp(alias)?.id,g.id)}
  }
- assert.ok(ids.size>=180)
+ assert.ok(ids.size>=192)
 })
 test('unknown and compound movements do not silently receive another exercise demonstration',()=>{
  for(const name of ['Snatch + Front Squat','Unknown machine row','DB Bench Press Variation','Kipping Pullup','Leg Press','Throws','Jumps','Source step 2'])assert.equal(getExerciseHelp(name),null,name)
@@ -130,4 +130,14 @@ test('structured archive prescription columns resolve only known movements',()=>
  assert.equal(getExerciseHelp('Cable Rows — 4 sets — Rep goal 35')?.id,'cable-row')
  assert.deepEqual(exerciseHelpChoices('Leg Press — 3 sets of 10-15 reps'),['45-degree leg press','Seated Leg Press'])
  for(const name of ['Source step 2 — 3 sets','Squat — then bench','Unknown movement — 3 sets','Squat + Bench — 3 sets'])assert.equal(getExerciseHelp(name),null,name)
+})
+
+test('cardio, sled and remaining accessory guides use exact illustrated movement records',()=>{
+ const names=["Indoor Rowing","Walking","Running","Stationary Cycling","Sled Push","Backward Sled Drag","Landmine T-Bar Row","Incline EZ-Bar Triceps Extension","EZ-Bar Spider Curl","4-Inch Block Snatch-Grip Deadlift","Kroc Row","RKC Plank"]
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.deepEqual(exerciseHelpChoices('Zone 2 Row / Walk'),['Indoor Rowing','Walking'])
+ assert.equal(getExerciseHelp('Conditioning'),null)
+ assert.equal(getExerciseHelp('Rest'),null)
 })
