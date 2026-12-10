@@ -65,7 +65,8 @@ test('archive assistance additions have exact instructions and distinct diagrams
  const diagrams=new Set()
  for(const name of names){const guide=getExerciseHelp(name);assert.ok(guide,name);assert.ok(EXERCISE_DIAGRAMS[guide.diagram]?.length>=2,name);diagrams.add(guide.diagram)}
  assert.equal(diagrams.size,names.length)
- assert.equal(getExerciseHelp('DB Upright Row'),null)
+ assert.notEqual(getExerciseHelp('DB Upright Row').diagram,getExerciseHelp('Upright Row').diagram)
+ assert.equal(getExerciseHelp('Unspecified upright row machine variant'),null)
  assert.equal(getExerciseHelp('OH or Front Squat'),null)
  assert.deepEqual(exerciseHelpChoices('OH or Front Squat'),['Overhead Squat','Front Squat'])
 })
