@@ -1,0 +1,104 @@
+// Original schematic movement art. Coordinates use a 160 x 160 canvas.
+// Pose anatomy: head center, shoulder, hip, knee, ankle, elbow, wrist.
+// Optional far limb coordinates show staggered stance/opposite limb work.
+const P=(h,s,p,k,a,e,w,far={})=>({h,s,p,k,a,e,w,...far})
+const F=(label,cue,pose,gear='none',extras={})=>({label,cue,pose,gear,...extras})
+const stand=P([75,24],[75,39],[75,82],[75,108],[75,138],[76,62],[76,83])
+const squatDown=P([87,46],[81,59],[49,95],[88,105],[75,138],[99,65],[114,65])
+const squatTop=P([75,24],[75,39],[75,82],[75,108],[75,138],[94,44],[104,44])
+const hingeLow=P([105,59],[94,72],[52,86],[75,111],[69,138],[95,96],[94,120])
+const hingeHigh=P([75,24],[75,39],[75,82],[75,108],[75,138],[76,63],[77,88])
+const deadLow=P([105,65],[93,76],[48,94],[82,112],[68,138],[95,101],[94,124])
+const deadMid=P([98,43],[86,55],[58,85],[76,108],[68,138],[88,79],[88,105])
+const gobletTop=P([75,24],[75,39],[75,82],[75,108],[75,138],[89,66],[87,46])
+const gobletBottom=P([87,46],[81,59],[49,95],[88,105],[75,138],[93,85],[94,63])
+const benchLow=P([25,91],[42,100],[94,100],[117,111],[118,138],[52,119],[62,89])
+const benchHigh=P([25,91],[42,100],[94,100],[117,111],[118,138],[47,75],[50,48])
+const floorLow=P([25,123],[42,132],[94,132],[112,105],[132,138],[59,138],[64,113])
+const floorHigh=P([25,123],[42,132],[94,132],[112,105],[132,138],[48,105],[49,79])
+const pushTop=P([123,80],[110,91],[72,106],[43,119],[20,138],[115,114],[115,138])
+const pushLow=P([123,116],[108,122],[70,128],[43,132],[20,138],[87,138],[115,138])
+const rowLow=P([111,53],[98,65],[53,84],[74,111],[67,138],[99,90],[98,117])
+const rowHigh=P([111,53],[98,65],[53,84],[74,111],[67,138],[69,79],[86,91])
+const supportedLow=P([110,54],[96,65],[53,87],[73,111],[64,138],[97,91],[96,117],{e2:[112,85],w2:[127,90],k2:[40,111],a2:[35,138]})
+const supportedHigh={...supportedLow,e:[65,78],w:[82,94]}
+const seatedLow=P([53,36],[55,51],[55,99],[93,104],[128,132],[83,72],[108,83])
+const seatedHigh={...seatedLow,e:[36,77],w:[63,83]}
+const bandLow=P([60,24],[60,39],[59,82],[60,109],[60,138],[87,64],[113,70])
+const bandHigh={...bandLow,e:[40,63],w:[69,70]}
+const pressLow=P([80,28],[80,43],[80,83],[69,109],[66,138],[55,61],[55,40],{e2:[105,61],w2:[105,40],k2:[91,109],a2:[94,138]})
+const pressHigh=P([80,38],[80,53],[80,88],[69,113],[66,138],[55,29],[55,9],{e2:[105,29],w2:[105,9],k2:[91,113],a2:[94,138]})
+const pressMid=P([80,38],[80,53],[80,88],[69,113],[66,138],[48,39],[55,22],{e2:[112,39],w2:[105,22],k2:[91,113],a2:[94,138]})
+const hang=P([80,49],[80,64],[80,99],[68,116],[66,135],[55,42],[51,17],{e2:[105,42],w2:[109,17],k2:[92,116],a2:[94,135]})
+const pull=P([80,7],[80,22],[80,60],[68,85],[66,105],[49,41],[51,17],{e2:[111,41],w2:[109,17],k2:[92,85],a2:[94,105]})
+const lungeDown=P([86,45],[86,60],[80,97],[112,107],[114,138],[87,83],[88,107],{k2:[45,130],a2:[24,138],e2:[78,82],w2:[76,107]})
+const lungeUp=P([79,24],[79,39],[79,82],[85,110],[85,138],[89,61],[88,87],{k2:[70,110],a2:[69,138],e2:[69,61],w2:[70,87]})
+const plank=P([123,87],[110,100],[72,111],[45,124],[20,138],[109,138],[135,138])
+const curlLow=P([78,24],[78,39],[78,82],[66,109],[66,138],[57,64],[56,88],{e2:[99,64],w2:[100,88],k2:[90,109],a2:[90,138]})
+const curlHigh={...curlLow,e:[57,64],w:[62,40],e2:[99,64],w2:[94,40]}
+const frontSquatTop={...gobletTop,e:[108,44],w:[92,41]}
+const frontSquatBottom={...gobletBottom,e:[113,65],w:[98,62]}
+const carryA={...curlLow,k:[66,109],a:[52,138],k2:[100,108],a2:[108,138]}
+const carryB={...curlLow,k:[84,110],a:[98,138],k2:[68,110],a2:[55,138]}
+const baseSquat=(gear,top=squatTop,bottom=squatDown)=>[F('Setup','Brace',top,gear),F('Lower','Hips + knees',bottom,gear,{arrow:'down'}),F('Stand','Drive up',top,gear,{arrow:'up'})]
+const lift=(gear)=>[F('Setup','Grip + brace',deadLow,gear),F('Lift','Keep close',deadMid,gear,{arrow:'up'}),F('Stand','Hips tall',hingeHigh,gear)]
+const rdl=(gear)=>[F('Stand','Soft knees',hingeHigh,gear),F('Hinge','Hips back',hingeLow,gear,{arrow:'down'}),F('Return','Stand tall',hingeHigh,gear,{arrow:'up'})]
+const bench=(gear,low=benchLow,high=benchHigh,support='bench')=>[F('Lower','Control',low,gear,{support}),F('Press','Push up',high,gear,{support,arrow:'up'})]
+const row=(gear,low=rowLow,high=rowHigh,support)=>[F('Setup','Stable torso',low,gear,{support}),F('Pull','Elbow back',high,gear,{support,arrow:'up'}),F('Lower','Control',low,gear,{support,arrow:'down'})]
+const overhead=(gear,low=pressLow,high=pressHigh)=>[F('Rack','Brace',low,gear),F('Press','Reach up',high,gear,{arrow:'up'}),F('Lower','Control',low,gear,{arrow:'down'})]
+const lunge=(gear)=>[F('Stand','Balance',lungeUp,gear),F('Step back','Lower',lungeDown,gear,{arrow:'down'}),F('Return','Front foot',lungeUp,gear,{arrow:'up'})]
+const curls=(gear)=>[F('Start','Elbows close',curlLow,gear),F('Curl','Bend elbows',curlHigh,gear,{arrow:'up'}),F('Lower','Control',curlLow,gear,{arrow:'down'})]
+export const EXERCISE_DIAGRAMS={
+ squat:baseSquat('back-bar',P([75,24],[75,39],[75,82],[75,108],[75,138],[57,59],[65,40]),P([87,46],[81,59],[49,95],[88,105],[75,138],[60,76],[72,61])),
+ 'body-squat':baseSquat('none',squatTop,squatDown),
+ goblet:baseSquat('db-goblet',gobletTop,gobletBottom),
+ 'kb-goblet':baseSquat('kb-goblet',gobletTop,gobletBottom),
+ deadlift:lift('side-bar'),
+ 'db-rdl':rdl('db-side'),
+ 'kb-deadlift':lift('kb-side'),
+ bridge:[F('Setup','Feet planted',P([22,129],[39,136],[82,136],[112,109],[120,138],[60,137],[86,138])),F('Lift hips','Squeeze glutes',P([22,129],[39,136],[80,110],[112,100],[120,138],[61,137],[86,138]),'none',{arrow:'up'}),F('Lower','Control',P([22,129],[39,136],[82,136],[112,109],[120,138],[60,137],[86,138]))],
+ bench:bench('side-bar'),
+ 'db-bench':bench('db-side'),
+ 'floor-press':bench('db-side',floorLow,floorHigh,undefined).map(f=>({...f,support:'floor'})),
+ 'cable-press':[F('Start','Split stance',P([66,26],[65,41],[67,82],[88,111],[97,138],[40,61],[60,57],{k2:[41,110],a2:[30,138]}),'cable-back'),F('Press','Arms forward',P([66,26],[65,41],[67,82],[88,111],[97,138],[90,59],[120,59],{k2:[41,110],a2:[30,138]}),'cable-back',{arrow:'right'})],
+ pushup:[F('Top','Brace',pushTop),F('Lower','Body straight',pushLow,'none',{arrow:'down'}),F('Press','Push floor',pushTop,'none',{arrow:'up'})],
+ row:row('side-bar'),
+ 'db-row':row('db-single',supportedLow,supportedHigh,'hand-bench'),
+ 'kb-row':row('kb-single',supportedLow,supportedHigh,'hand-bench'),
+ 'cable-row':row('cable-low',seatedLow,seatedHigh,'seat'),
+ 'band-row':row('band-front',bandLow,bandHigh),
+ pullup:[F('Hang','Secure grip',hang,'pull-bar'),F('Pull','Elbows down',pull,'pull-bar',{arrow:'up'}),F('Lower','Control',hang,'pull-bar',{arrow:'down'})],
+ ytw:[
+  F('Y','Reach diagonally',P([80,37],[80,53],[80,101],[70,123],[70,138],[59,32],[41,14],{e2:[101,32],w2:[119,14],k2:[90,123],a2:[90,138]}),'none',{topView:true}),
+  F('T','Arms wide',P([80,37],[80,53],[80,101],[70,123],[70,138],[49,53],[23,53],{e2:[111,53],w2:[137,53],k2:[90,123],a2:[90,138]}),'none',{topView:true}),
+  F('W','Bend elbows',P([80,37],[80,53],[80,101],[70,123],[70,138],[45,65],[37,39],{e2:[115,65],w2:[123,39],k2:[90,123],a2:[90,138]}),'none',{topView:true})],
+ press:[F('Rack','Brace',pressLow,'front-bar'),F('Press','Bar up',pressMid,'front-bar',{arrow:'up'}),F('Lockout','Balanced',pressHigh,'front-bar')],
+ 'db-press':overhead('db-pair'),
+ 'kb-press':overhead('kb-single',{...pressLow,e2:[99,64],w2:[102,88]},{...pressHigh,e2:[99,69],w2:[102,93]}),
+ pike:[F('Setup','Hips high',P([117,91],[105,82],[66,44],[34,91],[20,138],[116,111],[117,138])),F('Lower','Head toward floor',P([116,124],[101,108],[66,49],[34,94],[20,138],[89,136],[117,138]),'none',{arrow:'down'}),F('Press','Push away',P([117,91],[105,82],[66,44],[34,91],[20,138],[116,111],[117,138]),'none',{arrow:'up'})],
+ 'db-lunge':lunge('db-pair'),
+ lunge:lunge('none'),
+ deadbug:[
+  F('Setup','Ribs down',P([24,129],[41,137],[87,137],[87,102],[116,102],[43,110],[43,87],{e2:[49,110],w2:[49,87],k2:[93,102],a2:[123,102]})),
+  F('Reach','Opposite limbs',P([24,129],[41,137],[87,137],[87,102],[116,102],[15,112],[5,112],{e2:[49,110],w2:[49,87],k2:[117,128],a2:[148,130]})),
+  F('Return','Switch sides',P([24,129],[41,137],[87,137],[87,102],[116,102],[43,110],[43,87],{e2:[49,110],w2:[49,87],k2:[93,102],a2:[123,102]}))],
+ birddog:[
+  F('Setup','Hands + knees',P([117,81],[101,91],[58,91],[58,138],[30,138],[101,115],[101,138])),
+  F('Reach','Opposite limbs',P([117,81],[101,91],[58,91],[58,138],[30,138],[101,115],[101,138],{e2:[127,91],w2:[153,91],k2:[32,91],a2:[6,91]})),
+  F('Return','Switch sides',P([117,81],[101,91],[58,91],[58,138],[30,138],[101,115],[101,138]))],
+ plank:[F('Setup','Elbows under shoulders',plank),F('Hold','Breathe + brace',plank,'none',{hold:true})],
+ sideplank:[F('Set','Forearm down',P([120,84],[106,98],[67,125],[42,131],[17,138],[107,138],[137,138],{e2:[85,103],w2:[71,119]})),F('Lift + hold','Hips in line',P([120,70],[106,84],[68,106],[43,120],[17,138],[107,138],[137,138],{e2:[84,90],w2:[70,104]}),'none',{arrow:'up',hold:true})],
+ curl:curls('db-pair'),
+ 'bb-curl':curls('front-bar'),
+ hammer:curls('db-neutral'),
+ lateral:[F('Start','Light weights',curlLow,'db-pair'),F('Raise','Soft elbows',{...curlLow,e:[48,43],w:[20,46],e2:[108,43],w2:[136,46]},'db-pair',{arrow:'up'}),F('Lower','Control',curlLow,'db-pair')],
+ 'front-raise':[F('Start','Stand tall',stand,'db-side'),F('Raise','No swing',{...stand,e:[101,42],w:[131,42]},'db-side',{arrow:'up'}),F('Lower','Control',stand,'db-side')],
+ calf:[F('Feet flat','Steady support',stand),F('Rise','Lift heels',P([75,17],[75,32],[75,75],[75,101],[72,128],[76,55],[76,76]),'none',{arrow:'up',toe:true}),F('Lower','Control',stand)],
+ situp:[F('Start','Knees bent',P([23,126],[39,135],[86,135],[109,103],[124,138],[48,119],[65,108])),F('Sit up','Curl torso',P([69,69],[64,85],[86,135],[109,103],[124,138],[88,90],[107,90]),'none',{arrow:'up'}),F('Lower','Control',P([23,126],[39,135],[86,135],[109,103],[124,138],[48,119],[65,108]))],
+ dip:[F('Support','Shoulders steady',P([80,23],[80,38],[80,82],[70,108],[66,130],[55,63],[55,86],{e2:[105,63],w2:[105,86],k2:[90,108],a2:[94,130]}),'dip-bars'),F('Lower','Comfortable depth',P([80,51],[80,66],[80,109],[70,128],[66,145],[40,87],[55,86],{e2:[120,87],w2:[105,86],k2:[90,128],a2:[94,145]}),'dip-bars',{arrow:'down'}),F('Press','Return',P([80,23],[80,38],[80,82],[70,108],[66,130],[55,63],[55,86],{e2:[105,63],w2:[105,86],k2:[90,108],a2:[94,130]}),'dip-bars',{arrow:'up'})],
+ rdl:rdl('side-bar'),
+ 'db-deadlift':lift('db-side'),
+ 'front-squat':baseSquat('front-rack-bar',frontSquatTop,frontSquatBottom),
+ farmer:[F('Start','Tall posture',carryA,'db-pair'),F('Walk','Steady steps',carryB,'db-pair',{arrow:'right'})],
+ suitcase:[F('Start','No side lean',carryA,'db-single'),F('Walk','Stay upright',carryB,'db-single',{arrow:'right'})]
+}
