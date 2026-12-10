@@ -261,3 +261,26 @@ Object.assign(EXERCISE_DIAGRAMS,{
  cleanj:[F('Clean','Receive front rack',cleanDeep,'front-rack-bar'),F('Stand','Brace in rack',frontSquatTop,'front-rack-bar'),F('Split jerk','Stabilize overhead',jerkSplit,'side-bar',{arrow:'up'}),F('Recover','Feet in line',jerkStand,'front-bar')],
  'strict-ttb':[F('Hang','Shoulders controlled',hang,'pull-bar'),F('Raise','No swing',ttbTop,'pull-bar',{arrow:'up'}),F('Lower','Control',hang,'pull-bar')]
 })
+
+const walkStart=P([75,24],[75,39],[75,82],[75,108],[75,138],[81,62],[83,84])
+const walkFinish={...lungeDown,k2:[48,127],a2:[32,138]}
+const flyOpen=P([80,24],[80,39],[80,82],[69,109],[66,138],[43,47],[20,53],{e2:[117,47],w2:[140,53],k2:[91,109],a2:[94,138]})
+const flyClose={...flyOpen,e:[65,53],w:[77,65],e2:[95,53],w2:[83,65]}
+const boxSit={...squatDown,p:[49,95],k:[87,105]}
+const kickStart={...supportedLow,e:[68,78],w:[73,102]}
+const kickEnd={...kickStart,w:[42,80]}
+const preacherStart=P([55,31],[59,46],[57,99],[90,110],[112,138],[86,83],[113,103])
+const preacherEnd={...preacherStart,w:[83,54]}
+const uprightStart={...curlLow,w:[72,88],w2:[84,88]}
+const uprightEnd={...curlLow,e:[42,49],w:[67,57],e2:[114,49],w2:[89,57]}
+const pulloverStart={...benchHigh,e:[46,73],w:[48,47]}
+const pulloverEnd={...benchHigh,e:[22,84],w:[5,80]}
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'walking-lunge':[F('Stand','Balance',walkStart),F('Step forward','Lower under control',walkFinish,'none',{arrow:'down'}),F('Step through','Stand on front foot',walkStart,'none',{arrow:'up'})],
+ 'box-squat':[F('Setup','Brace',squatTop,'back-bar',{support:'squat-box'}),F('Touch box','Stay braced',boxSit,'back-bar',{support:'squat-box',arrow:'down'}),F('Stand','Drive through feet',squatTop,'back-bar',{support:'squat-box',arrow:'up'})],
+ 'db-kickback':[F('Setup','Upper arm steady',kickStart,'db-single',{support:'hand-bench'}),F('Extend','Straighten elbow',kickEnd,'db-single',{support:'hand-bench'}),F('Return','Control',kickStart,'db-single',{support:'hand-bench'})],
+ 'preacher-curl':[F('Start','Arm supported',preacherStart,'side-bar',{support:'preacher-pad'}),F('Curl','Elbow stays on pad',preacherEnd,'side-bar',{support:'preacher-pad',arrow:'up'})],
+ 'upright-row':[F('Start','Comfortable grip',uprightStart,'front-bar'),F('Lift','Comfortable height',uprightEnd,'front-bar',{arrow:'up'}),F('Lower','Control',uprightStart,'front-bar')],
+ 'db-pullover':[F('Start','Over chest',pulloverStart,'db-single',{support:'bench'}),F('Lower','Comfortable shoulder range',pulloverEnd,'db-single',{support:'bench'}),F('Return','Control',pulloverStart,'db-single',{support:'bench'})],
+ 'cable-crossover':[F('Open','Soft elbows',flyOpen,'dual-cable'),F('Close','Bring hands together',flyClose,'dual-cable'),F('Return','Control',flyOpen,'dual-cable')]
+})
