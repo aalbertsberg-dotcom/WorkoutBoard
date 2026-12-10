@@ -178,4 +178,7 @@ const choices={
  'push 50 100 reps':['Push-up','Dumbbell Bench Press'],
  'single leg / core 50 100 reps':['Reverse Lunge','Dead Bug']
 }
-export const exerciseHelpChoices=name=>choices[exerciseHelpKey(name)]||choices[sourceMovementKey(name)]||[]
+export function exerciseHelpChoices(name){
+ for(const key of [exerciseHelpKey(name),sourceMovementKey(name)])if(Object.hasOwn(choices,key))return choices[key]
+ return []
+}

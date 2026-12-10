@@ -62,7 +62,7 @@ export default function ExerciseHelp({userId,name,alternatives=[]}){
  const options=exerciseHelpChoices(name)
  const close=()=>{setOpen(false);setView('menu');setChoice('')}
  // Existing program suggestions remain visible, but are explicitly suggestions.
- const alternativesList=[...new Set([...(guide?.alternatives||[]),...(Array.isArray(alternatives)?alternatives.filter(x=>typeof x==='string'):[]),...options])].filter(x=>x.toLowerCase()!==String(choice||name).toLowerCase()&&x.toLowerCase()!==guide?.title.toLowerCase())
+ const alternativesList=[...new Set([...(guide?.alternatives||[]),...(Array.isArray(alternatives)?alternatives.filter(x=>typeof x==='string'):[]),...options])].filter(x=>x.toLowerCase()!==String(choice||name).toLowerCase()&&x.toLowerCase()!==guide?.title.toLowerCase()&&(!guide||getExerciseHelp(x)?.id!==guide.id))
  const more=prefs.coaching==='More guidance'
  return <span className="exercise-help-root" onClick={e=>e.stopPropagation()}>
   <button type="button" className={'exercise-help-icon '+(highlightExerciseHelp(prefs)?'guidance-highlight':'')} aria-label={'Exercise help for '+name} aria-haspopup="dialog" onClick={()=>{setView('menu');setChoice('');setOpen(true)}}>?</button>

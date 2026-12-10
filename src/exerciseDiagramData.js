@@ -95,7 +95,7 @@ export const EXERCISE_DIAGRAMS={
  'front-raise':[F('Start','Stand tall',stand,'db-side'),F('Raise','No swing',{...stand,e:[101,42],w:[131,42]},'db-side',{arrow:'up'}),F('Lower','Control',stand,'db-side')],
  calf:[F('Feet flat','Steady support',stand),F('Rise','Lift heels',P([75,17],[75,32],[75,75],[75,101],[72,128],[76,55],[76,76]),'none',{arrow:'up',toe:true}),F('Lower','Control',stand)],
  situp:[F('Start','Knees bent',P([23,126],[39,135],[86,135],[109,103],[124,138],[48,119],[65,108])),F('Sit up','Curl torso',P([69,69],[64,85],[86,135],[109,103],[124,138],[88,90],[107,90]),'none',{arrow:'up'}),F('Lower','Control',P([23,126],[39,135],[86,135],[109,103],[124,138],[48,119],[65,108]))],
- dip:[F('Support','Shoulders steady',P([80,23],[80,38],[80,82],[70,108],[66,130],[55,63],[55,86],{e2:[105,63],w2:[105,86],k2:[90,108],a2:[94,130]}),'dip-bars'),F('Lower','Comfortable depth',P([80,51],[80,66],[80,109],[70,128],[66,145],[40,87],[55,86],{e2:[120,87],w2:[105,86],k2:[90,128],a2:[94,145]}),'dip-bars',{arrow:'down'}),F('Press','Return',P([80,23],[80,38],[80,82],[70,108],[66,130],[55,63],[55,86],{e2:[105,63],w2:[105,86],k2:[90,108],a2:[94,130]}),'dip-bars',{arrow:'up'})],
+ dip:[F('Support','Shoulders steady',P([80,23],[80,38],[80,82],[70,108],[66,130],[55,63],[55,86],{e2:[105,63],w2:[105,86],k2:[90,108],a2:[94,130]}),'dip-bars'),F('Lower','Comfortable depth',P([80,51],[80,66],[80,109],[70,123],[60,127],[40,87],[55,86],{e2:[120,87],w2:[105,86],k2:[90,123],a2:[100,127]}),'dip-bars',{arrow:'down'}),F('Press','Return',P([80,23],[80,38],[80,82],[70,108],[66,130],[55,63],[55,86],{e2:[105,63],w2:[105,86],k2:[90,108],a2:[94,130]}),'dip-bars',{arrow:'up'})],
  rdl:rdl('side-bar'),
  'db-deadlift':lift('db-side'),
  'front-squat':baseSquat('front-rack-bar',frontSquatTop,frontSquatBottom),
@@ -228,7 +228,9 @@ const cleanHigh=P([87,46],[80,60],[63,91],[90,109],[75,138],[108,62],[94,59])
 const cleanDeep=P([87,65],[80,78],[50,112],[88,114],[75,138],[108,79],[94,77])
 const cleanExtend=P([78,17],[76,32],[75,73],[75,103],[73,131],[75,56],[76,78])
 const wideRack=P([80,44],[80,59],[80,96],[54,111],[42,138],[42,36],[26,17],{e2:[118,36],w2:[134,17],k2:[106,111],a2:[118,138]})
-const wideDeep={...wideRack,h:[80,65],s:[80,80],p:[80,115],k:[47,119],k2:[113,119],e:[42,57],w:[26,36],e2:[118,57],w2:[134,36]}
+const snatchLow={...trapLow,k:[58,109],a:[56,138],k2:[102,109],a2:[104,138],e:[49,96],w:[31,125],e2:[111,96],w2:[129,125]}
+const snatchHigh={...trapHigh,k:[58,110],a:[56,138],k2:[102,110],a2:[104,138],e:[49,64],w:[31,88],e2:[111,64],w2:[129,88]}
+const wideDeep={...wideRack,h:[80,69],s:[80,84],p:[80,123],k:[47,116],k2:[113,116],e:[42,57],w:[26,36],e2:[118,57],w2:[134,36]}
 const wideStand={...pressHigh,e:[41,28],w:[26,9],e2:[119,28],w2:[134,9],k:[55,113],a:[42,138],k2:[105,113],a2:[118,138]}
 const jerkSplit=P([79,37],[79,52],[79,91],[113,108],[119,138],[80,30],[81,9],{k2:[44,111],a2:[26,138]})
 const jerkStand={...pressHigh,h:[79,37],s:[79,52],p:[79,91],e:[55,29],w:[55,9]}
@@ -253,8 +255,8 @@ Object.assign(EXERCISE_DIAGRAMS,{
  powerclean:[F('Setup','Bar close',deadLow,'side-bar'),F('Extend','Drive up',cleanExtend,'side-bar',{arrow:'up'}),F('Receive','High front rack',cleanHigh,'front-rack-bar'),F('Stand','Stable rack',frontSquatTop,'front-rack-bar')],
  hangpowerclean:[F('Hang','Hips back',hingeLow,'side-bar'),F('Extend','Drive up',cleanExtend,'side-bar',{arrow:'up'}),F('Receive','High catch',cleanHigh,'front-rack-bar'),F('Stand','Stable rack',frontSquatTop,'front-rack-bar')],
  hangsquatclean:[F('Hang','Hips back',hingeLow,'side-bar'),F('Extend','Drive up',cleanExtend,'side-bar',{arrow:'up'}),F('Receive','Front squat',cleanDeep,'front-rack-bar'),F('Stand','Stable rack',frontSquatTop,'front-rack-bar')],
- snatch:[F('Setup','Wide grip',wideLow,'front-bar'),F('Extend','Drive up',wideHigh,'front-bar',{arrow:'up'}),F('Receive','Stable overhead',wideDeep,'front-bar'),F('Stand','Balanced',wideStand,'front-bar')],
- powersnatch:[F('Setup','Wide grip',wideLow,'front-bar'),F('Extend','Drive up',wideHigh,'front-bar',{arrow:'up'}),F('Receive','High catch',wideRack,'front-bar'),F('Stand','Balanced',wideStand,'front-bar')],
+ snatch:[F('Setup','Wide grip',snatchLow,'front-bar'),F('Extend','Drive up',snatchHigh,'front-bar',{arrow:'up'}),F('Receive','Stable overhead',wideDeep,'front-bar'),F('Stand','Balanced',wideStand,'front-bar')],
+ powersnatch:[F('Setup','Wide grip',snatchLow,'front-bar'),F('Extend','Drive up',snatchHigh,'front-bar',{arrow:'up'}),F('Receive','High catch',wideRack,'front-bar'),F('Stand','Balanced',wideStand,'front-bar')],
  'overhead-squat':[F('Setup','Stable overhead',wideStand,'front-bar'),F('Lower','Feet planted',wideDeep,'front-bar',{arrow:'down'}),F('Stand','Balanced',wideStand,'front-bar')],
  cleanj:[F('Clean','Receive front rack',cleanDeep,'front-rack-bar'),F('Stand','Brace in rack',frontSquatTop,'front-rack-bar'),F('Split jerk','Stabilize overhead',jerkSplit,'side-bar',{arrow:'up'}),F('Recover','Feet in line',jerkStand,'front-bar')],
  'strict-ttb':[F('Hang','Shoulders controlled',hang,'pull-bar'),F('Raise','No swing',ttbTop,'pull-bar',{arrow:'up'}),F('Lower','Control',hang,'pull-bar')]

@@ -57,3 +57,5 @@ test('welcome pulse is consumed once for beginner opt-in and cannot be rearmed b
  assert.equal(claimWelcomePulse('b',prefs,storage),true)
  assert.equal(claimWelcomePulse('a',prefs,null),false)
 })
+
+test('custom exercise names cannot resolve inherited choice properties',()=>{for(const name of ['constructor','__proto__','toString','hasOwnProperty'])assert.deepEqual(exerciseHelpChoices(name),[])})
