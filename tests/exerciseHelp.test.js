@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {MOVEMENTS} from '../src/smartProgramBuilder.js'
-import {EXERCISE_HELP,exerciseHelpKey,getExerciseHelp,exerciseHelpChoices} from '../src/exerciseHelpCatalog.js'
+import {EXERCISE_HELP,exerciseHelpKey,getExerciseHelp,exerciseHelpChoices,exerciseHelpInstructionKind} from '../src/exerciseHelpCatalog.js'
 import {EXERCISE_DIAGRAMS} from '../src/exerciseDiagramData.js'
 import {DEFAULT_EXERCISE_PREFS,normalizeExercisePreferences,readExercisePreferences,writeExercisePreferences,exercisePreferencesKey,claimWelcomePulse,highlightExerciseHelp,welcomePulseKey} from '../src/exerciseHelpPreferences.js'
 const memory=()=>{const rows=new Map();return {getItem:k=>rows.get(k)??null,setItem:(k,v)=>rows.set(k,String(v))}}
@@ -190,4 +190,18 @@ test('reviewed machine and cardio art preserves fixed supports and intended moti
  for(const id of ['snatch-balance','behind-neck-push-press','behind-neck-push-jerk'])
   assert.equal(EXERCISE_DIAGRAMS[id][0].gear,'rear-rack-front-view')
  for(const f of EXERCISE_DIAGRAMS['seated-db-triceps'])assert.deepEqual(f.pose.w,f.pose.w2)
+})
+
+test('source instruction classification and safe archive aliases',()=>{
+ for(const n of ['Rest','Conditioning','Skill / WOD','Strength Giant Set','Source step 1']){
+  assert.ok(exerciseHelpInstructionKind(n));assert.equal(getExerciseHelp(n),null)
+ }
+ assert.equal(exerciseHelpInstructionKind('Russian Bear Situp'),'')
+ assert.equal(getExerciseHelp('Bodyweight Glute Bridge')?.id,'bridge')
+ assert.equal(getExerciseHelp('Dumbbell Overhead Press — 3 sets of 8-12 reps')?.id,'db-press')
+ assert.equal(getExerciseHelp('Front Squat – heavy single')?.id,'front-squat')
+ assert.equal(getExerciseHelp('Cable Rope Hammer Curl')?.id,'rope-curl')
+ assert.equal(getExerciseHelp('Snatch – heavy single'),null)
+ assert.deepEqual(exerciseHelpChoices('Snatch – heavy single'),['Barbell Squat Snatch','Power Snatch'])
+ assert.equal(getExerciseHelp('Front Squat – then run'),null)
 })

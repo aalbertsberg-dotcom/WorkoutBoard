@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {installExerciseHelpHistory} from './exerciseHelpNavigation.js'
 import {DialogPortal} from './worksetDialogs'
-import {getExerciseHelp,exerciseHelpChoices} from './exerciseHelpCatalog.js'
+import {getExerciseHelp,exerciseHelpChoices,exerciseHelpInstructionKind} from './exerciseHelpCatalog.js'
 import ExerciseMovementArt from './ExerciseMovementArt.jsx'
 import {EXPERIENCE,EXPLANATIONS,COACHING,readExercisePreferences,writeExercisePreferences,claimWelcomePulse,highlightExerciseHelp} from './exerciseHelpPreferences.js'
 import './exerciseHelp.css'
@@ -61,6 +61,7 @@ export default function ExerciseHelp({userId,name,alternatives=[],prescription='
  const [open,setOpen]=useState(false),[view,setView]=useState('menu'),[choice,setChoice]=useState('')
  const guide=getExerciseHelp(choice||name)
  const options=exerciseHelpChoices(name)
+ const instructionKind=exerciseHelpInstructionKind(name)
  const navigationRef=useRef(null),viewRef=useRef({view,choice,returnView:'menu'})
  const [returnView,setReturnView]=useState('menu')
  viewRef.current={view,choice,returnView}
@@ -97,7 +98,7 @@ export default function ExerciseHelp({userId,name,alternatives=[],prescription='
      {view==='about'&&guide&&<><h4>{guide.title}</h4><p>{guide.about}</p><p><strong>Muscles worked:</strong> {guide.muscles}</p><h4>Technique cues</h4><ol>{guide.steps.map(s=><li key={s}>{s}</li>)}</ol><details open={more||undefined}><summary>Common mistakes</summary><ul>{guide.mistakes.map(s=><li key={s}>{s}</li>)}</ul></details></>}
      {view==='demo'&&guide&&<><ExerciseMovementArt diagram={guide.diagram} title={guide.title}/><ol>{guide.steps.map(s=><li key={s}>{s}</li>)}</ol><p className="helper-text">Schematic base movement. Equipment, grip, load and range can vary. Start light, use appropriate safeties and seek qualified coaching for unfamiliar movements.</p></>}
      {(view==='demo'||view==='about')&&typeof prescription==='string'&&prescription.trim()&&<div className="exercise-help-program-instructions"><h4>Program instructions</h4><p style={{whiteSpace:'pre-wrap'}}>{prescription}</p></div>}
-     {(view==='demo'||view==='about')&&!guide&&<p role="status">{options.length&&!choice?'Choose one of the movements above.':'An exact illustrated guide is not available for this exercise yet. Follow the program’s written instructions or ask a qualified coach; a different movement will not be substituted.'}</p>}
+     {(view==='demo'||view==='about')&&!guide&&<p role="status">{options.length&&!choice?'Choose one of the movements above.':instructionKind?'This entry describes a workout instruction or group of movements, not one individual exercise. Follow the program instructions below or in the workout.':'An exact illustrated guide is not available for this exercise yet. Follow the program’s written instructions or ask a qualified coach; a different movement will not be substituted.'}</p>}
      {view==='alternatives'&&<><h4>Alternative movements</h4>{alternativesList.length?<ul className="exercise-help-alternatives">{alternativesList.map(x=><li key={x}><span>{x}</span>{getExerciseHelp(x)&&<button type="button" onClick={()=>{setChoice(x);setReturnView('alternatives');setView('demo')}}>Show how</button>}</li>)}</ul>:<p>No verified alternative listed for this movement yet.</p>}<p className="helper-text">Suggestions only. Choose equipment you have and adjust loads with your program or coach. Nothing here replaces an exercise or changes prescribed sets or weights.</p></>}
     </>}
    </div>
