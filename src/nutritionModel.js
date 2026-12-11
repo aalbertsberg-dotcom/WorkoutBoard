@@ -27,6 +27,7 @@ export function multipliedNutrients(food,servings=1){
   return Object.fromEntries(nutrientFields.map(field=>[field,round1(nonnegative(food[field])*count)]));
 }
 export function makeFoodEntry(food,{id,userId,date,meal,servings=1,now=new Date().toISOString()}){
+  if(food?.can_log===false||needsNutritionReview(food))throw new Error('Verify the nutrition label before logging this food.');
   if(!id||!userId||!date||!MEALS.includes(meal)||!String(food?.name||'').trim())
     throw new Error('Enter a food, date and meal.');
   return {
@@ -59,33 +60,44 @@ export function nutritionHistory(foodEntries=[],waterEntries=[],end=dateKey(),da
     return {date:key,...summarizeDay(foodEntries,waterEntries,key)};
   });
 }
-const safeNutrient=(value)=>(value===null||value===undefined||value==='')?null:
-  (Number.isFinite(Number(value))?nonnegative(value):null);
+const safeNutrient=value=>(value===null||value===undefined||String(value).trim()===''||typeof value==='boolean')?null:
+  (Number.isFinite(Number(value))&&Number(value)>=0?Number(value):null);
+// OFF's _100g field means 100 g, or 100 ml for liquids. Never use a
+// per-serving value as a 100 g value when the serving quantity is absent.
 export function normalizeOpenFoodFacts(product){
   if(!product||typeof product!=='object')return null;
   const n=product.nutriments||{};
   const serving=Number(product.serving_quantity);
-  const hasServing=Number.isFinite(serving)&&serving>0;
-  const perServing=field=>{
-    const servingValue=safeNutrient(n[field+'_serving']);
-    if(hasServing&&servingValue!==null)return servingValue;
+  const label=String(product.serving_size||'').trim();
+  const unit=String(product.serving_quantity_unit||'').trim().toLowerCase();
+  const fluid=unit==='ml'||/\b(?:ml|milliliters?|millilitres?|fl\.?\s*oz|fluid ounces?)\b/i.test(label);
+  const hasServing=Number.isFinite(serving)&&serving>0&&(!unit||unit==='g'||unit==='ml');
+  const fields=['energy-kcal','energy-kj','energy','proteins','carbohydrates','fat'];
+  const hasReference=fields.some(field=>safeNutrient(n[field+'_100g'])!==null);
+  const basis=hasServing?'serving':hasReference?'reference':'serving-only';
+  const perBasis=field=>{
+    const perServing=safeNutrient(n[field+'_serving']);
     const per100=safeNutrient(n[field+'_100g']);
-    if(per100!==null)return per100*(hasServing?serving/100:1);
-    return servingValue;
+    if(basis==='reference')return per100;
+    if(basis==='serving-only')return perServing;
+    return perServing??(per100===null?null:per100*serving/100);
   };
-  const cal=perServing('energy-kcal');
-  const energy=perServing('energy');
+  const cal=perBasis('energy-kcal');
+  const energy=perBasis('energy-kj')??perBasis('energy');
   const calorie=cal!==null?cal:energy!==null?energy/4.184:null;
-  const protein=perServing('proteins'),carbs=perServing('carbohydrates'),fat=perServing('fat');
+  const protein=perBasis('proteins'),carbs=perBasis('carbohydrates'),fat=perBasis('fat');
   const name=String(product.product_name||product.product_name_en||'').trim();
   if(!name||[calorie,protein,carbs,fat].every(value=>value===null))return null;
+  const incomplete=[calorie,protein,carbs,fat].some(value=>value===null);
+  const unspecified=basis==='serving-only'&&!label;
   const food={name:name.slice(0,180),brand:String(product.brands||'').slice(0,120),
     source:'openfoodfacts',source_id:String(product.code||''),
-    barcode:String(product.code||''),serving_label:hasServing?String(product.serving_size||serving+' g'):'100 g',
-    // Do not interpret a drink's ml serving as a mass in grams.
-    serving_grams:hasServing?(/\b(?:ml|milliliters?|millilitres?|fl\.?\s*oz|fluid ounces?)\b/i.test(String(product.serving_size||''))?null:serving):100,
+    barcode:String(product.code||''),
+    serving_label:basis==='reference'?(fluid?'100 ml':'100 g'):(label||(hasServing?serving+(fluid?' ml':' g'):'1 serving (size unspecified)')),
+    serving_grams:fluid||basis==='serving-only'?null:hasServing?serving:100,
     calories:round1(calorie),protein_g:round1(protein),carbs_g:round1(carbs),fat_g:round1(fat),
-    incomplete:[calorie,protein,carbs,fat].some(value=>value===null)};
+    incomplete};
+  if(incomplete||unspecified)return {...food,can_log:false,validation_warning:unspecified?'The serving size is unspecified. Verify the package label before logging.':'Some calories or macros are missing from the product record. Verify the original nutrition label or enter a custom food.'};
   return needsNutritionReview(food)?{...food,can_log:false,validation_warning:'The listed nutrients exceed the stated serving weight. Verify the original nutrition label or choose another result.'}:food;
 }
 export function recipePerServing(ingredients=[],servings=1){
@@ -100,6 +112,7 @@ export function recipePerServing(ingredients=[],servings=1){
 /** Explicitly label 100 g reference weights; they are NOT counts of menu items. */
 export function servingAmountLabel(food){
   const label=String(food?.serving_label||'').trim()
+  if(food?.source==='openfoodfacts'&&/^100\s*ml$/i.test(label))return 'Amount (100 ml portions)';
   if(['usda','openfoodfacts'].includes(food?.source)&&/^100\s*(?:g|grams?)$/i.test(label))
     return 'Amount (100 g portions)'
   return 'Amount'
@@ -119,6 +132,7 @@ export function foodForPortion(food,portion){
 /** Public catalog entries may be wrong. Check known mass, never guess a serving. */
 export function needsNutritionReview(entry){
   if(!['usda','openfoodfacts'].includes(entry?.source))return false;
+  if(entry.incomplete===true)return true;
   const kcal=Number(entry?.calories),p=Number(entry?.protein_g),
     c=Number(entry?.carbs_g),f=Number(entry?.fat_g);
   if(![kcal,p,c,f].every(Number.isFinite)||[kcal,p,c,f].some(n=>n<0))return false;

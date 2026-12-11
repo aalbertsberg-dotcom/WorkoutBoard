@@ -713,3 +713,18 @@ test('Offline water edits remain on the original day and account; removals survi
  await page.getByRole('button',{name:'Switch nutrition account'}).click()
  await expect(water).toContainText('24 / 64 oz')
 })
+
+test('Incomplete packaged food is preview-only and does not silently log zero macros',async({page})=>{
+ await page.route('https://search.openfoodfacts.org/search**',route=>route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({hits:[{product_name:'Incomplete cereal',code:'1234567890123',serving_size:'30 g',serving_quantity:30,nutriments:{'energy-kcal_100g':400}}]})}))
+ await page.goto('/tests/fixtures/nutrition.html')
+ await page.getByRole('button',{name:'Add food',exact:true}).click()
+ await page.getByRole('searchbox',{name:'Food search'}).fill('Incomplete cereal')
+ await page.getByRole('button',{name:'Search',exact:true}).click()
+ await expect(page.locator('.nutrition-results')).toContainText('Preview only')
+ await page.locator('.nutrition-results button').filter({hasText:'Incomplete cereal'}).click()
+ await expect(page.locator('.nutrition-provider-preview')).toContainText('missing from the product record')
+ await expect(page.getByRole('button',{name:'Log food',exact:true})).toHaveCount(0)
+ await page.getByRole('button',{name:'Close preview'}).click()
+ await page.getByRole('button',{name:'Food diary',exact:true}).click()
+ await expect(page.locator('.nutrition-food-diary')).not.toContainText('Incomplete cereal')
+})
