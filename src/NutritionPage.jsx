@@ -316,7 +316,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const selectFood=(food)=>{
     const token=++foodDetailsRequest.current;
     searchInputRef.current?.blur();
-    setSelectedFood(needsNutritionReview(food)?{...food,can_log:false,validation_warning:'Nutrition values conflict with the listed portion. Verify the original label.'}:food);setEditEntry(null);setServings(food.recent?String(food.last_quantity||1):'1');
+    setSelectedFood(needsNutritionReview(food)?{...food,can_log:false,validation_warning:food.validation_warning||'Nutrition values conflict with the listed portion. Verify the original label.'}:food);setEditEntry(null);setServings(food.recent?String(food.last_quantity||1):'1');
     setPortionChoice(food.recent?'default':preferredServing(food));setCustomGrams('100');setNotice('');
     const usdaId=String(food?.source_id||'');
     if(!food.recent&&food?.source==='usda'&&/^[0-9]{1,12}$/.test(usdaId)&&isOnline()){
@@ -469,6 +469,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   };
   const addIngredient=(food,qty)=>{
     try{
+      if(food?.can_log===false||needsNutritionReview(food))throw new Error('Verify the nutrition label before adding this ingredient.');
       const nutrition=multipliedNutrients(food,qty);
       setRecipeIngredients(items=>[...items,{id:offlineUuid(),name:food.name,quantity:Number(qty),...nutrition}]);
       setNotice('Ingredient added to recipe.');
