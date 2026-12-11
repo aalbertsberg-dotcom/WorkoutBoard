@@ -11,6 +11,11 @@ function Gear({frame}){
  return <g strokeWidth="2" stroke="#263028" strokeLinecap="round" strokeLinejoin="round" fill="none">
   {gear==='rear-rack-front-view'&&<g><path d={line(shift(w,-10,0),shift(w2,10,0))} strokeWidth="3"/><Plate p={shift(w,-13,0)} r={7}/><Plate p={shift(w2,13,0)} r={7}/></g>}
   {support==='prone-mat'&&<rect x="14" y="0" width="132" height="151" rx="8" fill="#e8e6dc" stroke="#b6bdb0" strokeDasharray="3 3"/>}
+  {support==='flat-seat-front'&&<path d="M 48 105 H 112 V 110 H 48 Z M 57 110 V 139 M 103 110 V 139" fill="#e8e6dc"/>}
+  {support==='flat-seat-side'&&<path d="M 43 105 H 83 V 110 H 43 Z M 51 110 V 139 M 74 110 V 139" fill="#e8e6dc"/>}
+  {support==='front-chest-seat'&&<path d="M 58 105 H 102 V 110 H 58 Z M 68 110 V 139 M 92 110 V 139 M 74 57 H 86 V 88 H 74 Z M 80 88 V 105" stroke="#819080" fill="#e8e6dc"/>}
+  {gear==='reverse-pec-machine'&&<path d={'M 16 139 V 38 '+line([16,38],w)+' M 144 139 V 38 '+line([144,38],w2)} stroke="#466342" strokeWidth="3"/>}
+  {gear==='ab-machine'&&<><path d="M 22 139 V 30 H 34" stroke="#466342" strokeWidth="3"/><path d={line([34,30],w)} stroke="#466342" strokeWidth="3"/><path d={line(shift(p.s,8,3),shift(p.s,18,10))} stroke="#819080" strokeWidth="6"/></>}
   {support==='squat-box'&&<rect x="24" y="99" width="40" height="40" rx="2" fill="#e8e6dc"/>}
   {support==='preacher-pad'&&<path d="M 62 67 L 100 92 L 96 99 L 58 74 Z M 79 88 V 139 M 43 103 H 72 V 109 H 43 Z M 55 109 V 139" fill="#e8e6dc"/>}
   {gear==='dual-cable'&&<path d={'M 10 139 V 44 '+line([10,44],w)+' M 150 139 V 44 '+line([150,44],w2)} stroke="#466342"/>}
