@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {MOVEMENTS} from '../src/smartProgramBuilder.js'
-import {EXERCISE_HELP,exerciseHelpKey,getExerciseHelp,exerciseHelpChoices} from '../src/exerciseHelpCatalog.js'
+import {EXERCISE_HELP,exerciseHelpKey,getExerciseHelp,exerciseHelpChoices,exerciseHelpInstructionKind} from '../src/exerciseHelpCatalog.js'
 import {EXERCISE_DIAGRAMS} from '../src/exerciseDiagramData.js'
 import {DEFAULT_EXERCISE_PREFS,normalizeExercisePreferences,readExercisePreferences,writeExercisePreferences,exercisePreferencesKey,claimWelcomePulse,highlightExerciseHelp,welcomePulseKey} from '../src/exerciseHelpPreferences.js'
 const memory=()=>{const rows=new Map();return {getItem:k=>rows.get(k)??null,setItem:(k,v)=>rows.set(k,String(v))}}
@@ -20,7 +20,7 @@ test('all curated guides have distinct identity, complete text and two to four i
   for(const frame of frames){assert.ok(frame.cue&&frame.label);for(const key of ['h','s','p','k','a','e','w'])assert.ok(frame.pose[key]?.length===2&&frame.pose[key].every(Number.isFinite),g.id+' '+key)}
   for(const alias of g.aliases){const key=exerciseHelpKey(alias);assert.ok(!aliases.has(key)||aliases.get(key)===g.id,'duplicate alias '+key);aliases.set(key,g.id);assert.equal(getExerciseHelp(alias)?.id,g.id)}
  }
- assert.ok(ids.size>=104)
+ assert.ok(ids.size>=214)
 })
 test('unknown and compound movements do not silently receive another exercise demonstration',()=>{
  for(const name of ['Snatch + Front Squat','Unknown machine row','DB Bench Press Variation','Kipping Pullup','Leg Press','Throws','Jumps','Source step 2'])assert.equal(getExerciseHelp(name),null,name)
@@ -59,3 +59,158 @@ test('welcome pulse is consumed once for beginner opt-in and cannot be rearmed b
 })
 
 test('custom exercise names cannot resolve inherited choice properties',()=>{for(const name of ['constructor','__proto__','toString','hasOwnProperty'])assert.deepEqual(exerciseHelpChoices(name),[])})
+
+test('archive assistance additions have exact instructions and distinct diagrams',()=>{
+ const names=['Walking Lunge','Box Squat','DB Kickback','Preacher Curl','Upright Row','DB Pullover','Cable Crossover']
+ const diagrams=new Set()
+ for(const name of names){const guide=getExerciseHelp(name);assert.ok(guide,name);assert.ok(EXERCISE_DIAGRAMS[guide.diagram]?.length>=2,name);diagrams.add(guide.diagram)}
+ assert.equal(diagrams.size,names.length)
+ assert.notEqual(getExerciseHelp('DB Upright Row').diagram,getExerciseHelp('Upright Row').diagram)
+ assert.equal(getExerciseHelp('Unspecified upright row machine variant'),null)
+ assert.equal(getExerciseHelp('OH or Front Squat'),null)
+ assert.deepEqual(exerciseHelpChoices('OH or Front Squat'),['Overhead Squat','Front Squat'])
+})
+
+test('second archive expansion provides exact guides and distinct art',()=>{
+ const names=['Pendlay Row','DB Rear-Delt Fly','DB Chest Fly','Machine Chest Press','Standing Straight-Bar Cable Curl','Concentration Curl','Reverse Curl','Burpee']
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.notEqual(getExerciseHelp('Incline DB Fly').diagram,getExerciseHelp('DB Chest Fly').diagram)
+ assert.deepEqual(exerciseHelpChoices('Bent-Over or Pendlay Row'),['Bent-over barbell row','Pendlay Row'])
+})
+
+test('equipment-specific archive guides distinguish machines and free weights',()=>{
+ const names=['Hack Squat','Pec Deck','Incline DB Fly','Standing Arnold Press','Cable Kickback','Stiff-Leg Deadlift','DB Stiff-Leg Deadlift','Machine Shrug']
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.notEqual(getExerciseHelp('Seated Arnold Press').diagram,getExerciseHelp('Standing Arnold Press').diagram)
+ assert.deepEqual(exerciseHelpChoices('Pec Deck / Cable Crossover'),['Pec Deck','Cable Crossover'])
+})
+
+test('additional archive variants have separate illustrations and exact lookup',()=>{
+ const names=['Seated Arnold Press','DB Upright Row','Rope Cable Curl','Straight-Arm Pushdown','Bodyweight Donkey Calf Raise','DB Spider Curl','Back-Rack Walking Lunge','Single-Arm DB Overhead Press']
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.equal(getExerciseHelp('DB Arnold Press'),null)
+ assert.deepEqual(exerciseHelpChoices('DB Arnold Press'),['Standing Dumbbell Arnold Press','Seated Dumbbell Arnold Press'])
+})
+
+test('new equipment-specific archive guides resolve to distinct illustrated records',()=>{
+ const names=["Rack Chin","Chest-Supported Machine Row","Close-Grip Neutral Lat Pulldown","Incline Cable Fly","Seated Dumbbell Curl","Seated Dumbbell Overhead Triceps Extension","Plank Shoulder Tap","Supported Single-Leg Romanian Deadlift","EZ-Bar Curl","Dumbbell Step-Up"]
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.deepEqual(exerciseHelpChoices('Machine Row'),['Chest-Supported Machine Row','Cable Row'])
+ assert.equal(getExerciseHelp('Source step 1'),null)
+})
+
+test('expanded archive movements have separate illustrated records',()=>{
+ const names=["Cable Shrug","Standing Single-Arm Cable Row","Dumbbell Lying Triceps Extension","Barbell Front-Rack Step-Up","Barbell Reverse Lunge","Machine-Assisted Pull-up","Scapular Push-up","Mountain Climber","Frog Pump","Dead Hang","Cossack Squat","Seated Russian Twist","Dumbbell Curl to Press","Single-Leg Dumbbell Romanian Deadlift","Dumbbell Walking Lunge"]
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.deepEqual(exerciseHelpChoices('DB Lunge'),['Dumbbell Reverse Lunge','Dumbbell Walking Lunge'])
+ assert.equal(getExerciseHelp('Russian Bear Situp'),null)
+})
+
+test('weightlifting variants and paused movements have distinct guides',()=>{
+ const names=["Snatch Pull","Clean Pull","Snatch-Grip Deadlift","Snatch-Grip Romanian Deadlift","Split Jerk","Push Jerk","Snatch Balance","Behind-Neck Push Press","Behind-Neck Push Jerk","Muscle Snatch","Hang Power Snatch","Snatch High Pull","Hang Clean High Pull","Hang Snatch High Pull","Paused Barbell Back Squat","Paused Barbell Bench Press","Paused Incline Barbell Bench Press","Zercher Squat","Barbell Front-Rack Reverse Lunge","Barbell Power Shrug"]
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.notEqual(getExerciseHelp('Paused Squat').diagram,getExerciseHelp('Squat').diagram)
+ assert.equal(getExerciseHelp('Snatch Pull + Snatch'),null)
+})
+test('structured archive prescription columns resolve only known movements',()=>{
+ assert.equal(getExerciseHelp('Overhead Press — 135 — 10')?.id,'press')
+ assert.equal(getExerciseHelp('Squat — Regular — 315 — 9')?.id,'squat')
+ assert.equal(getExerciseHelp('Cable Rows — 4 sets — Rep goal 35')?.id,'cable-row')
+ assert.deepEqual(exerciseHelpChoices('Leg Press — 3 sets of 10-15 reps'),['45-degree leg press','Seated Leg Press'])
+ for(const name of ['Source step 2 — 3 sets','Squat — then bench','Unknown movement — 3 sets','Squat + Bench — 3 sets'])assert.equal(getExerciseHelp(name),null,name)
+})
+
+test('cardio, sled and remaining accessory guides use exact illustrated movement records',()=>{
+ const names=["Indoor Rowing","Walking","Running","Stationary Cycling","Sled Push","Backward Sled Drag","Landmine T-Bar Row","Incline EZ-Bar Triceps Extension","EZ-Bar Spider Curl","4-Inch Block Snatch-Grip Deadlift","Kroc Row","RKC Plank"]
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.deepEqual(exerciseHelpChoices('Zone 2 Row / Walk'),['Indoor Rowing','Walking'])
+ assert.equal(getExerciseHelp('Conditioning'),null)
+ assert.equal(getExerciseHelp('Rest'),null)
+})
+
+test('machine equipment archive expansion has distinct movement illustrations',()=>{
+ const names=["Machine High Row","Machine Low Row","Single-Arm Machine Lat Pulldown","Machine Incline Chest Press","Machine Shoulder Press","Smith Machine Squat","Smith Machine Deadlift","Single-Leg 45-Degree Leg Press","Seated Hip Adduction Machine","Seated Biceps Curl Machine","Seated Machine Triceps Extension","Underhand Lat Pulldown"]
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.equal(getExerciseHelp('MACHINE HIGH ROW — 3 sets of 10-12 reps')?.id,'machine-high-row')
+ assert.equal(getExerciseHelp('100 situps.')?.id,'situp')
+ assert.equal(getExerciseHelp('Cable Pull-Over')?.id,'straight-arm-pulldown')
+ assert.equal(getExerciseHelp('Unknown movement — 3 sets'),null)
+})
+
+test('remaining mobility, pin and hanging movements resolve to distinct guides',()=>{
+ const names=["Barbell Pin Squat","Barbell Pin Bench Press","Doorway Row","Bodyweight Squat Hold","Child’s Pose Side Stretch","Wall Downward Dog Stretch","Hanging Knee Raise","Strict Knees to Elbows","Wide-Grip Lat Pulldown","Leg Press Calf Raise"]
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2,name);ids.add(g.diagram)}
+ assert.equal(ids.size,names.length)
+ assert.equal(getExerciseHelp('Dead Squat')?.id,'pin-squat')
+ assert.equal(getExerciseHelp('MACHINE HIGH ROW — 2 sets 8-12 reps')?.id,'machine-high-row')
+ assert.deepEqual(exerciseHelpChoices('SEATED SHOULDER PRESS — 3 sets to failure'),['Seated Dumbbell Shoulder Press','Machine Shoulder Press'])
+ assert.equal(getExerciseHelp('Squat — 3 sets then run'),null)
+})
+test('Smith bar stays vertically aligned in all frames',()=>{
+ for(const f of EXERCISE_DIAGRAMS['smith-squat'])assert.equal(f.pose.s[0]-6,69)
+ for(const f of EXERCISE_DIAGRAMS['smith-deadlift'])assert.equal(f.pose.w[0],77)
+})
+
+test('all diagram points and dumbbell grips stay inside the drawing bounds',()=>{
+ for(const [id,frames] of Object.entries(EXERCISE_DIAGRAMS))for(const frame of frames){
+  for(const [key,point] of Object.entries(frame.pose)){
+   if(!Array.isArray(point))continue
+   assert.ok(point[0]>=0&&point[0]<=160&&point[1]>=-10&&point[1]<=160,id+' '+key)
+   if(key==='h')assert.ok(point[0]>=9&&point[0]<=151&&point[1]>=-1&&point[1]<=151,id+' head clipping')
+   if(['w','w2'].includes(key)&&['db-pair','db-single','db-side','db-neutral'].includes(frame.gear))
+    assert.ok(point[0]>=12&&point[0]<=148&&point[1]>=-3&&point[1]<=154,id+' dumbbell clipping')
+  }
+ }
+})
+test('reviewed machine and cardio art preserves fixed supports and intended motion',()=>{
+ const [top,low]=EXERCISE_DIAGRAMS['hack-squat'].map(f=>f.pose)
+ assert.deepEqual(top.a,low.a)
+ assert.equal((low.s[1]-top.s[1])/(low.s[0]-top.s[0]),2)
+ const row=EXERCISE_DIAGRAMS['indoor-row'].map(f=>f.pose)
+ for(const pose of row)assert.deepEqual(pose.a,row[0].a)
+ assert.ok(row[1].p[0]<row[0].p[0]&&row[2].p[0]<=row[1].p[0])
+ assert.ok(row[1].w[0]>row[2].w[0]&&row[3].w[0]>row[2].w[0])
+ for(const id of ['snatch-balance','behind-neck-push-press','behind-neck-push-jerk'])
+  assert.equal(EXERCISE_DIAGRAMS[id][0].gear,'rear-rack-front-view')
+ for(const f of EXERCISE_DIAGRAMS['seated-db-triceps'])assert.deepEqual(f.pose.w,f.pose.w2)
+})
+
+test('source instruction classification and safe archive aliases',()=>{
+ for(const n of ['Rest','Conditioning','Skill / WOD','Strength Giant Set','Source step 1']){
+  assert.ok(exerciseHelpInstructionKind(n));assert.equal(getExerciseHelp(n),null)
+ }
+ assert.equal(exerciseHelpInstructionKind('Russian Bear Situp'),'')
+ assert.equal(getExerciseHelp('Bodyweight Glute Bridge')?.id,'bridge')
+ assert.equal(getExerciseHelp('Dumbbell Overhead Press — 3 sets of 8-12 reps')?.id,'db-press')
+ assert.equal(getExerciseHelp('Front Squat – heavy single')?.id,'front-squat')
+ assert.equal(getExerciseHelp('Cable Rope Hammer Curl')?.id,'rope-curl')
+ assert.equal(getExerciseHelp('Snatch – heavy single'),null)
+ assert.deepEqual(exerciseHelpChoices('Snatch – heavy single'),['Barbell Squat Snatch','Power Snatch'])
+ assert.equal(getExerciseHelp('Front Squat – then run'),null)
+})
+
+test('prone Y-T-W and side stretch have explicit overhead perspective and squat depth maintains bent knees',()=>{
+ for(const f of EXERCISE_DIAGRAMS.ytw){assert.equal(f.topView,true);assert.equal(f.support,'prone-mat')}
+ assert.equal(EXERCISE_DIAGRAMS['child-side-stretch'][1].topView,true)
+ for(const id of ['snatch','overhead-squat','snatch-balance']){
+  const f=EXERCISE_DIAGRAMS[id].find(x=>x.pose.p[1]===115)
+  assert.ok(f,id);assert.ok(f.pose.k[1]<f.pose.a[1]&&f.pose.k2[1]<f.pose.a2[1],id)
+ }
+})

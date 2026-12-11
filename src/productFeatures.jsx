@@ -1328,7 +1328,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       >
         <div className="flex-exercise-title">
           <div>
-            <div className="exercise-name-line"><strong>{item.name}</strong>{isPR&&<b className="pr-mini">PR</b>}<ExerciseHelp userId={planned.user_id} name={item.name} alternatives={Array.isArray(item.alternatives)?item.alternatives:plannedAlternatives(item.name)}/></div>
+            <div className="exercise-name-line"><strong>{item.name}</strong>{isPR&&<b className="pr-mini">PR</b>}<ExerciseHelp userId={planned.user_id} name={item.name} prescription={humanPrescription(item.prescription)} alternatives={Array.isArray(item.alternatives)?item.alternatives:plannedAlternatives(item.name)}/></div>
             <span className="exercise-plan-line">{humanPrescription(item.prescription)}{rest?' · '+(rest<120?rest+' sec':rest/60+' min')+' rest':''}</span>
             {item.setProgress?.some(set=>Number(set.tm_offset)>0)&&
               <small className="program-increment-indicator">

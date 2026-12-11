@@ -1,7 +1,9 @@
 import ExerciseHelp,{ExerciseHelpSettings,WelcomeGuidanceQuestions} from '../../src/ExerciseHelp.jsx'
+import ExerciseMovementArt from '../../src/ExerciseMovementArt.jsx'
+import {EXERCISE_HELP} from '../../src/exerciseHelpCatalog.js'
 import WorkoutSetTile from '../../src/WorkoutSetTile.jsx'
 import ExerciseFeedback from '../../src/ExerciseFeedback.jsx'
-import React,{useState} from 'react'
+import React,{useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {DialogPortal} from '../../src/worksetDialogs.jsx'
 import PocketMode from '../../src/PocketMode.jsx'
@@ -21,11 +23,19 @@ function BuilderModalFixture(){
  return <main><div style={{height:'150vh'}}/>{open&&<div className="same-day-sheet-backdrop smart-builder-backdrop"><section className="smart-builder-overlay" role="dialog" aria-label="Free workout builder"><SmartProgramBuilder single session={{user:{id:'00000000-0000-4000-8000-000000000001'}}} onClose={()=>setOpen(false)} onManual={()=>setOpen(false)} onStart={async()=>{setOpen(false);return true}}/></section></div>}</main>
 }
 function ExerciseHelpFixture(){
- const [setup,setSetup]=useState(false),[clicks,setClicks]=useState(0)
- return <main style={{padding:12}}><ExerciseHelpSettings userId="help-fixture"/><button type="button" onClick={()=>setSetup(true)}>Open optional setup</button>
+ const [setup,setSetup]=useState(false),[clicks,setClicks]=useState(0),[exitRequests,setExitRequests]=useState(0)
+ useEffect(()=>{
+  if(!new URLSearchParams(location.search).has('workoutBack'))return
+  history.replaceState({worksetApp:true,tab:'today'},'',location.href)
+  history.pushState({worksetApp:true,tab:'today',worksetWorkout:true,workoutId:'fixture'},'',location.href)
+  const pop=e=>{if(!e.state?.worksetWorkout)setExitRequests(v=>v+1)}
+  window.addEventListener('popstate',pop)
+  return()=>window.removeEventListener('popstate',pop)
+ },[])
+ return <main style={{padding:12}}><span>Workout exit requests: {exitRequests}</span><ExerciseHelpSettings userId="help-fixture"/><button type="button" onClick={()=>setSetup(true)}>Open optional setup</button>
   {setup&&<DialogPortal label="Guidance setup" onDismiss={()=>setSetup(false)}><WelcomeGuidanceQuestions userId="help-fixture" onDone={()=>setSetup(false)} onSkip={()=>setSetup(false)}/></DialogPortal>}
   <article onClick={()=>setClicks(n=>n+1)}><h3>Deadlift <ExerciseHelp userId="help-fixture" name="Deadlift"/></h3><span>Workout changes: {clicks}</span></article>
-  <h3>Unknown <ExerciseHelp userId="help-fixture" name="Unknown machine variant"/></h3>
+  <h3>Unknown <ExerciseHelp userId="help-fixture" name="Unknown machine variant" prescription="3 sets of 8 controlled repetitions"/></h3>
   <h3>Leg Press <ExerciseHelp userId="help-fixture" name="Leg Press"/></h3>
  </main>
 }
@@ -34,6 +44,7 @@ function TestFixture(){
   const [pocket,setPocket]=useState(false)
   const [templateRemoved,setTemplateRemoved]=useState(false)
   const [generated,setGenerated]=useState('')
+  if(new URLSearchParams(window.location.search).has('exerciseGallery'))return <main aria-label="Exercise illustration review gallery" style={{padding:12,maxWidth:700,margin:'auto'}}>{EXERCISE_HELP.map(g=><ExerciseMovementArt key={g.id} diagram={g.diagram} title={g.title}/>)}</main>
   if(new URLSearchParams(window.location.search).has('exerciseHelp'))return <ExerciseHelpFixture/>
   if(new URLSearchParams(window.location.search).has('setTiles'))return <TileFixture/>
   if(new URLSearchParams(window.location.search).has('builderModal'))return <BuilderModalFixture/>

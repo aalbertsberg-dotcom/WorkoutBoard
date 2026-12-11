@@ -38,6 +38,15 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_workset_smoke_test_only
         run: npx playwright test --config tests/playwright.config.cjs
 
+      - name: Retain complete illustration review sheets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exercise-illustration-review
+          path: test-results/**/exercise-review-*.png
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Print browser failure context
         if: failure()
         run: |
