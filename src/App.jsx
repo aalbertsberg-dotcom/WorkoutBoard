@@ -26,7 +26,7 @@ import { archiveProgramById, makePlannedFromArchive } from './archivePrograms'
 import {importedProgramFromLibrary,makePlannedFromImported} from './importedPrograms.js'
 import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalChallengeCycle.js'
 import {classic531TrainingMaxOffset} from './classic531Cycles.js'
-import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts } from './offline'
+import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts, capturePendingWorkoutReads, mergePendingWorkoutReads } from './offline'
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
 import WorkoutExport from './WorkoutExport.jsx'
@@ -1156,6 +1156,8 @@ function TodayCompletedWorkouts({rows=[],onOpen,onReview}){
 
 function App() {
   const [session,setSession] = useState(null)
+  const workoutReadOwnerRef=useRef(null)
+  workoutReadOwnerRef.current=session?.user?.id||null
   const [authLoading,setAuthLoading] = useState(true)
   const [tourReplayFor,setTourReplayFor]=useState(null)
   const [passwordRecovery,setPasswordRecovery] = useState(false)
@@ -1821,6 +1823,8 @@ function App() {
       }
       // Start the admin permission check alongside the core reads, not afterward.
       const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
+      const before=await capturePendingWorkoutReads(userId)
+      if(cancelled)return
       const [{data:profileData},{data:oneRmData},{data:tmData},{data:logsData},{data:todayPlans},{data:overnightPlans},{data:trackingData},{data:flexCompleted},{data:libraryRows}] = await Promise.all([
         supabase.from('profiles').select('*').eq('id',userId).single(),
         supabase.from('one_rep_maxes').select('*').eq('user_id',userId).maybeSingle(),
@@ -1829,7 +1833,7 @@ function App() {
         supabase.from('planned_workouts').select('*').eq('user_id',userId).eq('scheduled_date',today).in('status',['planned','started']).order('created_at'),
         supabase.from('planned_workouts').select('*').eq('user_id',userId).eq('scheduled_date',previousDay).eq('status','started').limit(20),
         supabase.from('user_program_tracking').select('*').eq('user_id',userId).eq('status','tracking').order('updated_at',{ascending:false}),
-        supabase.from('training_sessions').select('id,title,program,week,primary_lift,workout,session_date,completed_at,total_volume,estimated_1rm,legacy_log_id').eq('user_id',userId).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000),
+        supabase.from('training_sessions').select('id,planned_workout_id,title,program,week,primary_lift,workout,session_date,completed_at,total_volume,estimated_1rm,legacy_log_id').eq('user_id',userId).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000),
         supabase.from('program_library').select('id,owner_user_id,name,description,status,weeks_count,plan').eq('owner_user_id',userId).eq('status','active'),
       ])
 
@@ -1867,16 +1871,18 @@ function App() {
       setWeek(currentWeek)
       setHistory(rows)
 
+      const carried=(overnightPlans||[]).filter(row=>isOvernightCardioToResume(row,previousDay,today))
+      const merged=mergePendingWorkoutReads(userId,{activeRows:[...(todayPlans||[]),...carried],completedRows:flexCompleted||[],today,preferredId:getActiveWorkoutId(userId),before})
+      const effectiveCompleted=merged.completedRows
       const activeSupportedTracks=(trackingData||[])
         .filter(row=>/^(archive|classic|custom):/.test(String(row.program_key||'')))
         .sort((a,b)=>new Date(a.started_at)-new Date(b.started_at))
       const activeArchiveTracks=activeSupportedTracks.filter(row=>/^(archive|custom):/.test(String(row.program_key||'')))
       const multipleTrackedPrograms=activeSupportedTracks.length>1
-      const workoutsToday=(flexCompleted||[]).filter(row=>(row.session_date||localDateKey(row.completed_at))===today).length
+      const workoutsToday=effectiveCompleted.filter(row=>(row.session_date||localDateKey(row.completed_at))===today).length
       const activeTrackKeys=new Set(activeArchiveTracks.map(row=>row.program_key))
       const cancelledIds=cancelledWorkoutIds(userId)
-      const carried=(overnightPlans||[]).filter(row=>isOvernightCardioToResume(row,previousDay,today))
-      const activeRows=[...(todayPlans||[]),...carried].filter(row=>isOpenWorkout(row,cancelledIds))
+      const activeRows=merged.activeRows.filter(row=>isOpenWorkout(row,cancelledIds))
       const eligible=row=>row.workout?.standalone ||
         row.workout?.started_explicitly ||
         row.workout?.scheduled_explicitly ||
@@ -1893,7 +1899,7 @@ function App() {
       )||null
       setResumeStandalonePlan(resolvedTodayPlan?.workout?.standalone?null:progressedStandalone)
       const emptyStandalone=standaloneRows.filter(row=>
-        row.id!==resolvedTodayPlan?.id&&!standaloneWorkoutHasUserProgress(row)
+        row.id!==resolvedTodayPlan?.id&&!merged.pendingPlanIds.has(row.id)&&!standaloneWorkoutHasUserProgress(row)
       )
       if(emptyStandalone.length){
         await Promise.all(emptyStandalone.map(row=>supabase.from('planned_workouts').update({
@@ -1903,12 +1909,12 @@ function App() {
       if(resolvedTodayPlan?.status==='started')setActiveWorkoutId(userId,resolvedTodayPlan.id)
 
       const trackInfos=activeSupportedTracks
-        .map(track=>buildTrackedProgramInfo(track,flexCompleted||[],today))
+        .map(track=>buildTrackedProgramInfo(track,effectiveCompleted,today))
         .filter(Boolean)
       // Tracked-program workouts are no longer auto-created on Today load.
       // The next program day is only instantiated after the user explicitly taps Start.
       const staleAutoRows=(todayPlans||[]).filter(row=>
-        row.workout?.tracking_program_key &&
+        !merged.pendingPlanIds.has(row.id)&&row.workout?.tracking_program_key &&
         !row.workout?.started_explicitly &&
         !row.workout?.scheduled_explicitly &&
         !plannedWorkoutHasProgress(row) &&
@@ -1924,8 +1930,8 @@ function App() {
       setPlannedToday(resolvedTodayPlan)
       setTrackedProgramsInfo(trackInfos)
       setTrackedTodayInfo(trackInfos[0]||null)
-      setTodayCompletedWorkouts((flexCompleted||[]).filter(row=>(row.session_date||localDateKey(row.completed_at))===today))
-      setCompletedTrainingSessions(flexCompleted||[])
+      setTodayCompletedWorkouts(effectiveCompleted.filter(row=>(row.session_date||localDateKey(row.completed_at))===today))
+      setCompletedTrainingSessions(effectiveCompleted)
       setShowRegularToday(false)
       setTogetherTracking(trackingData || [])
 
@@ -2026,19 +2032,23 @@ function App() {
   const refreshTrackedProgramsInfo = async () => {
     if(!session?.user)return []
     if(navigator.onLine===false)return trackedProgramsInfo
+    const userId=session.user.id
     const today=localDateKey()
+    const before=await capturePendingWorkoutReads(userId)
     const [{data:trackingRows},{data:completedRows},{data:libraryRows,error:libraryError}]=await Promise.all([
       supabase.from('user_program_tracking').select('*')
         .eq('user_id',session.user.id).eq('status','tracking').order('started_at'),
-      supabase.from('training_sessions').select('id,title,program,week,primary_lift,workout,session_date,completed_at,total_volume,estimated_1rm,legacy_log_id')
+      supabase.from('training_sessions').select('id,planned_workout_id,title,program,week,primary_lift,workout,session_date,completed_at,total_volume,estimated_1rm,legacy_log_id')
         .eq('user_id',session.user.id).not('completed_at','is',null)
         .order('completed_at',{ascending:false}).limit(1000),
       supabase.from('program_library').select('id,owner_user_id,name,description,status,weeks_count,plan')
         .eq('owner_user_id',session.user.id).eq('status','active')
     ])
+    if(workoutReadOwnerRef.current!==userId)return []
+    const effectiveCompleted=mergePendingWorkoutReads(userId,{completedRows:completedRows||[],today,before}).completedRows
     if(!libraryError)updateImportedPrograms(libraryRows||[])
     const activeSupportedTracks=(trackingRows||[]).filter(row=>/^(archive|classic|custom):/.test(String(row.program_key||'')))
-    const infos=activeSupportedTracks.map(track=>buildTrackedProgramInfo(track,completedRows||[],today)).filter(Boolean)
+    const infos=activeSupportedTracks.map(track=>buildTrackedProgramInfo(track,effectiveCompleted,today)).filter(Boolean)
     setTrackedProgramsInfo(infos)
     setTrackedTodayInfo(infos[0]||null)
     setTogetherTracking(trackingRows||[])
@@ -2309,26 +2319,31 @@ function App() {
   const refreshPlannedToday = async () => {
     if (!session?.user) return
     if(navigator.onLine===false)return plannedToday
+    const userId=session.user.id
     const today = localDateKey()
+    const before=await capturePendingWorkoutReads(userId)
     const previousDay=previousLocalDateKey()
     const [{data:activePlans},{data:overnightPlans},{data:completedRows,error:completedError},{data:activeTracking}]=await Promise.all([
       supabase.from('planned_workouts').select('*')
         .eq('user_id',session.user.id).eq('scheduled_date',today)
         .in('status',['planned','started']).order('created_at'),
       supabase.from('planned_workouts').select('*').eq('user_id',session.user.id).eq('scheduled_date',previousDay).eq('status','started').limit(20),
-      supabase.from('training_sessions').select('id,title,program,week,total_volume,session_date,completed_at,workout')
+      supabase.from('training_sessions').select('id,planned_workout_id,title,program,week,total_volume,session_date,completed_at,workout')
         .eq('user_id',session.user.id).eq('session_date',today).not('completed_at','is',null)
         .order('completed_at',{ascending:false}),
       supabase.from('user_program_tracking').select('program_key')
         .eq('user_id',session.user.id).eq('status','tracking')
     ])
+    if(workoutReadOwnerRef.current!==userId)return
     const multipleTracks=(activeTracking||[]).filter(row=>/^(archive|classic):/.test(String(row.program_key||''))).length>1
     const cancelledIds=cancelledWorkoutIds(session.user.id)
     const eligible=row=>row.workout?.standalone ||
       row.workout?.started_explicitly || row.workout?.scheduled_explicitly ||
       plannedWorkoutHasProgress(row) || !row.workout?.tracking_program_key
     const carried=(overnightPlans||[]).filter(row=>isOvernightCardioToResume(row,previousDay,today))
-    const allActivePlans=[...(activePlans||[]),...carried]
+    const merged=mergePendingWorkoutReads(userId,{activeRows:[...(activePlans||[]),...carried],completedRows:completedRows||[],today,preferredId:getActiveWorkoutId(userId)||plannedTodayRef.current?.id,before})
+    const allActivePlans=merged.activeRows
+    const effectiveCompleted=merged.completedRows.filter(row=>(row.session_date||localDateKey(row.completed_at))===today)
     let activePlan=selectWorkoutToRestore(allActivePlans,{
       preferredId:getActiveWorkoutId(session.user.id)||plannedTodayRef.current?.id,
       cancelledIds,cancelledBefore:getWorkoutCancellationBarrier(session.user.id),eligible
@@ -2340,7 +2355,7 @@ function App() {
       row.id!==activePlan?.id&&standaloneWorkoutHasUserProgress(row)
     )||null
     const emptyStandalone=standaloneRows.filter(row=>
-      row.id!==activePlan?.id&&!standaloneWorkoutHasUserProgress(row)
+      row.id!==activePlan?.id&&!merged.pendingPlanIds.has(row.id)&&!standaloneWorkoutHasUserProgress(row)
     )
     if(emptyStandalone.length){
       await Promise.all(emptyStandalone.map(row=>supabase.from('planned_workouts').update({
@@ -2351,14 +2366,14 @@ function App() {
     if(activePlan?.status==='started')setActiveWorkoutId(session.user.id,activePlan.id)
     const staleAutoPlans=multipleTracks
       ? (activePlans||[]).filter(row=>
-          row.workout?.tracking_program_key &&
+          !merged.pendingPlanIds.has(row.id)&&row.workout?.tracking_program_key &&
           !row.workout?.started_explicitly &&
           !row.workout?.scheduled_explicitly &&
           !plannedWorkoutHasProgress(row)
         )
       : []
     if(staleAutoPlans.length)await Promise.all(staleAutoPlans.map(row=>supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',row.id)))
-    const staleTrackedPlan=(completedRows||[]).length>0 &&
+    const staleTrackedPlan=effectiveCompleted.length>0 && !merged.pendingPlanIds.has(activePlan?.id) &&
       Boolean(activePlan?.workout?.tracking_program_key) &&
       !activePlan?.workout?.started_explicitly &&
       !activePlan?.workout?.scheduled_explicitly &&
@@ -2368,7 +2383,7 @@ function App() {
       activePlan=null
     }
     setPlannedToday(activePlan)
-    if(!completedError)setTodayCompletedWorkouts(completedRows||[])
+    if(!completedError)setTodayCompletedWorkouts(effectiveCompleted)
     setShowRegularToday(false)
   }
 
@@ -3068,11 +3083,14 @@ function App() {
 
   const refreshOneRmCandidates = async () => {
     if(!session?.user)return
-    const {data}=await supabase.from('training_sessions')
-      .select('id,title,program,primary_lift,workout,completed_at,session_date,total_volume,estimated_1rm,legacy_log_id')
+    const userId=session.user.id
+    const before=await capturePendingWorkoutReads(userId)
+    const {data,error}=await supabase.from('training_sessions')
+      .select('id,planned_workout_id,title,program,primary_lift,workout,completed_at,session_date,total_volume,estimated_1rm,legacy_log_id')
       .eq('user_id',session.user.id).not('completed_at','is',null)
       .order('completed_at',{ascending:false}).limit(1000)
-    setCompletedTrainingSessions(data||[])
+    if(workoutReadOwnerRef.current!==userId||error)return
+    setCompletedTrainingSessions(mergePendingWorkoutReads(userId,{completedRows:data||[],before}).completedRows)
   }
 
   const openOneRmReview = async () => {

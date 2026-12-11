@@ -248,3 +248,32 @@ export function reconcileCachedWorkouts(userId,cached={},today,{preferredId=null
  const resumeStandalonePlan=restore(cached.resumeStandalonePlan)
  return {plannedToday,resumeStandalonePlan:resumeStandalonePlan?.id===plannedToday?.id?null:resumeStandalonePlan,completedTrainingSessions:mergePendingHistory(cached.completedTrainingSessions,pending),todayCompletedWorkouts:mergePendingHistory((cached.todayCompletedWorkouts||[]).filter(row=>row.session_date===today||(!row.session_date&&String(row.completed_at||'').slice(0,10)===today)),pending.filter(row=>row.session_date===today))}
 }
+
+// Capture the queue BEFORE a server read: a concurrent replay can drain the
+// queue while the server returns a snapshot taken before the replay committed.
+export async function capturePendingWorkoutReads(userId){
+ await hydrateOfflineQueue()
+ return {userId,plans:pendingUpsertsForTable(userId,'planned_workouts'),completed:pendingCompletedWorkouts(userId)}
+}
+export function mergePendingWorkoutReads(userId,{activeRows=[],completedRows=[],today,preferredId=null,before=null}={}){
+ const prior=before?.userId===userId?before:{plans:[],completed:[]}
+ const plans=new Map([...prior.plans,...pendingUpsertsForTable(userId,'planned_workouts')].map(row=>[row.id,row]))
+ const pending=new Map([...prior.completed,...pendingCompletedWorkouts(userId)].map(row=>[row.id,row]))
+ const owned=row=>row?.id&&(row.user_id==null||row.user_id===userId)
+ const completed=mergePendingHistory((completedRows||[]).filter(owned),[...pending.values()])
+ const terminal=new Set(completed.map(row=>row.planned_workout_id).filter(Boolean))
+ const active=new Map((activeRows||[]).filter(owned).map(row=>[row.id,row]))
+ for(const row of plans.values()){
+  if(!owned(row))continue
+  const server=active.get(row.id)
+  if(!['planned','started'].includes(row.status)||row.workout?.cancelled_explicitly){
+   active.delete(row.id);continue
+  }
+  if(terminal.has(row.id))continue
+  const newerServer=server&&Date.parse(server.updated_at||'')>Date.parse(row.updated_at||'')
+  if(server&&!newerServer)active.set(row.id,row)
+  else if(!server&&(row.id===preferredId||(row.scheduled_date===today&&row.status==='started'&&row.workout?.started_explicitly)))active.set(row.id,row)
+ }
+ for(const id of terminal)active.delete(id)
+ return {activeRows:[...active.values()],completedRows:completed,pendingPlanIds:new Set(plans.keys())}
+}
