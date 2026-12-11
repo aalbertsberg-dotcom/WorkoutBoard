@@ -221,15 +221,30 @@ export function syncOfflineQueue(supabase,userId){
   return run
 }
 
-// Durable completion takes precedence over a stale app-core snapshot after an abrupt close.
-export function reconcileCachedWorkouts(userId,cached,today){
+// Durable queue contents take precedence over a stale app-core snapshot after an abrupt close.
+// A newly created workout may have reached durable storage before React cached the active screen.
+export function reconcileCachedWorkouts(userId,cached={},today,{preferredId=null,cancelledIds=[],cancelledBefore=0}={}){
  const pending=pendingCompletedWorkouts(userId)
  const plans=pendingUpsertsForTable(userId,'planned_workouts')
  const completedIds=new Set(pending.map(row=>row.planned_workout_id).filter(Boolean))
  const restore=row=>{
-  if(!row?.id||completedIds.has(row.id))return null
+  if(!row?.id||completedIds.has(row.id)||cancelledIds.includes(row.id))return null
+  if(row.user_id!=null&&row.user_id!==userId)return null
   const latest=plans.findLast(item=>item.id===row.id)||row
-  return ['planned','started'].includes(latest.status)?latest:null
+  if(!['planned','started'].includes(latest.status)||latest.workout?.cancelled_explicitly)return null
+  const created=Date.parse(latest.created_at||'')
+  if(latest.id!==preferredId&&cancelledBefore&&Number.isFinite(created)&&created<=cancelledBefore)return null
+  return latest
  }
- return {plannedToday:restore(cached.plannedToday),resumeStandalonePlan:restore(cached.resumeStandalonePlan),completedTrainingSessions:mergePendingHistory(cached.completedTrainingSessions,pending),todayCompletedWorkouts:mergePendingHistory((cached.todayCompletedWorkouts||[]).filter(row=>row.session_date===today||(!row.session_date&&String(row.completed_at||'').slice(0,10)===today)),pending.filter(row=>row.session_date===today))}
+ const cachedActive=restore(cached.plannedToday)
+ // Do not resurrect an arbitrary historical or automatically generated plan.
+ // Recover a current-day explicit start, or the exact remembered active ID.
+ const candidates=plans.filter(row=>row.id===preferredId||
+   (row.scheduled_date===today&&row.status==='started'&&row.workout?.started_explicitly))
+   .map(restore).filter(Boolean)
+ const preferred=candidates.find(row=>row.id===preferredId)
+ const newest=candidates.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')))[0]
+ const plannedToday=preferred||cachedActive||newest||null
+ const resumeStandalonePlan=restore(cached.resumeStandalonePlan)
+ return {plannedToday,resumeStandalonePlan:resumeStandalonePlan?.id===plannedToday?.id?null:resumeStandalonePlan,completedTrainingSessions:mergePendingHistory(cached.completedTrainingSessions,pending),todayCompletedWorkouts:mergePendingHistory((cached.todayCompletedWorkouts||[]).filter(row=>row.session_date===today||(!row.session_date&&String(row.completed_at||'').slice(0,10)===today)),pending.filter(row=>row.session_date===today))}
 }

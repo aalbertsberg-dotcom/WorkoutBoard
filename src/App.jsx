@@ -1790,10 +1790,10 @@ function App() {
         setLift(cached.lift||'Squat')
         setHistory(cached.history||[])
         const cancelledIds=cancelledWorkoutIds(userId)
-        const recovered=reconcileCachedWorkouts(userId,cached,today)
-        const cachedPlan=recovered.plannedToday
         const opts={preferredId:getActiveWorkoutId(userId),cancelledIds,
           cancelledBefore:getWorkoutCancellationBarrier(userId)}
+        const recovered=reconcileCachedWorkouts(userId,cached,today,opts)
+        const cachedPlan=recovered.plannedToday
         const resumable=selectWorkoutToRestore(cachedPlan?[cachedPlan]:[],opts)
         setPlannedToday(resumable)
         setResumeStandalonePlan(resumable?.workout?.standalone?null:
