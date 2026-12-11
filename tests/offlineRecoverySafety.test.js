@@ -97,3 +97,34 @@ test('offline reopen cannot resume a completed plan from a stale app-core snapsh
  assert.equal(reconcileCachedWorkouts('unrelated',cached,day).completedTrainingSessions.length,0);
  await syncOfflineQueue({from:()=>({upsert:async()=>({error:null})})},userId);
 });
+
+test('offline cold reopen recovers a newly queued workout absent from the older screen cache',async()=>{
+ const userId='new-offline-plan-user',day='2026-12-11',id='new-offline-plan'
+ const workout={standalone:true,started_explicitly:true,exercises:[{name:'Bench Press',sets:[{weight:135,reps:8}]}]}
+ const row={id,user_id:userId,status:'started',scheduled_date:day,created_at:day+'T12:00:00Z',workout}
+ const cached={plannedToday:null,resumeStandalonePlan:null,completedTrainingSessions:[],todayCompletedWorkouts:[]}
+ await queueUpsert({userId,table:'planned_workouts',payload:row,dedupeKey:'planned:'+id})
+ assert.deepEqual(reconcileCachedWorkouts(userId,cached,day).plannedToday,row)
+ assert.deepEqual(reconcileCachedWorkouts(userId,cached,'2026-12-12',{preferredId:id}).plannedToday,row)
+ assert.equal(reconcileCachedWorkouts(userId,cached,'2026-12-12').plannedToday,null)
+ assert.equal(reconcileCachedWorkouts('different-owner',cached,day).plannedToday,null)
+ assert.equal(reconcileCachedWorkouts(userId,cached,day,{cancelledIds:[id]}).plannedToday,null)
+ assert.equal(reconcileCachedWorkouts(userId,cached,day,{cancelledBefore:Date.parse(day+'T13:00:00Z')}).plannedToday,null)
+ await queueUpserts([{userId,table:'planned_workouts',payload:{...row,status:'completed'},dedupeKey:'planned:'+id},
+ {userId,table:'training_sessions',payload:{id,user_id:userId,planned_workout_id:id,completed_at:day+'T13:00:00Z',session_date:day}}])
+ const recovered=reconcileCachedWorkouts(userId,{...cached,plannedToday:row},day,{preferredId:id})
+ assert.equal(recovered.plannedToday,null)
+ assert.equal(recovered.completedTrainingSessions.length,1)
+ const server=new Map()
+ const client={from:table=>({upsert:async payload=>{server.set(table+':'+payload.id,payload);return {error:null}}})}
+ await Promise.all([syncOfflineQueue(client,userId),syncOfflineQueue(client,userId)])
+ assert.equal([...server.keys()].filter(k=>k.startsWith('training_sessions:')).length,1)
+ assert.equal(getPendingOfflineCount(userId),0)
+})
+test('a queued but not explicitly started scheduled workout is not auto-resumed',async()=>{
+ const userId='scheduled-only-user',day='2026-12-11'
+ await queueUpsert({userId,table:'planned_workouts',payload:{id:'scheduled-only',user_id:userId,status:'planned',scheduled_date:day,workout:{tracking_program_key:'archive:example'}}})
+ assert.equal(reconcileCachedWorkouts(userId,{},day).plannedToday,null)
+ assert.equal(reconcileCachedWorkouts(userId,{plannedToday:{id:'foreign',user_id:'other',status:'started'}},day).plannedToday,null)
+ await syncOfflineQueue({from:()=>({upsert:async()=>({error:null})})},userId)
+})
