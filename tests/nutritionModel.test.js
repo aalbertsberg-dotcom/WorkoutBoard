@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   dateKey,makeFoodEntry,makeWaterEntry,summarizeDay,multipliedNutrients,
-  normalizeOpenFoodFacts,recipePerServing,nutritionHistory,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,repeatDayFoodEntries
+  normalizeOpenFoodFacts,recipePerServing,nutritionHistory,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,repeatDayFoodEntries,mergeNutritionRows
 } from '../src/nutritionModel.js';
 
 const userId='11111111-1111-4111-8111-111111111111', id='22222222-2222-4222-8222-222222222222';
@@ -125,3 +125,15 @@ test('repeat day fills only empty meal slots for the same account',()=>{
  assert.equal(result.length,1);assert.equal(result[0].meal,'Breakfast');assert.equal(result[0].calories,123.4);
  assert.equal(repeatDayFoodEntries([...rows,...result],{userId,fromDate:prev,toDate:next,uuid:()=>String(++n)}).length,0);
 });
+
+test('nutrition replay reconciliation preserves deletions, newer server edits and account isolation',()=>{
+ const a={id:'water-a',user_id:userId,entry_date:'2026-12-11',amount_oz:8,updated_at:'2026-12-11T10:00:00Z'}
+ const edited={...a,amount_oz:12,updated_at:'2026-12-11T11:00:00Z'}
+ const removed={...edited,deleted_at:'2026-12-11T12:00:00Z',updated_at:'2026-12-11T12:00:00Z'}
+ assert.deepEqual(mergeNutritionRows(userId,[a],[edited]),[edited])
+ assert.deepEqual(mergeNutritionRows(userId,[],[edited]),[edited])
+ assert.deepEqual(mergeNutritionRows(userId,[edited],[a]),[edited])
+ assert.deepEqual(mergeNutritionRows(userId,[a],[edited,removed]),[removed])
+ assert.equal(summarizeDay([],mergeNutritionRows(userId,[a],[removed]),a.entry_date).water_oz,0)
+ assert.deepEqual(mergeNutritionRows('another-account',[a],[edited]),[])
+})
