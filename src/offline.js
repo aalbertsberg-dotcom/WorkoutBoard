@@ -253,6 +253,7 @@ export function reconcileCachedWorkouts(userId,cached={},today,{preferredId=null
 // queue while the server returns a snapshot taken before the replay committed.
 export async function capturePendingWorkoutReads(userId){
  await hydrateOfflineQueue()
+ await exclusive(refreshQueue)
  return {userId,plans:pendingUpsertsForTable(userId,'planned_workouts'),completed:pendingCompletedWorkouts(userId)}
 }
 export function mergePendingWorkoutReads(userId,{activeRows=[],completedRows=[],today,preferredId=null,before=null}={}){

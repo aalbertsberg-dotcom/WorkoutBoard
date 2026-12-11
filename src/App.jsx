@@ -1783,18 +1783,19 @@ function App() {
       const userId = session.user.id
       const today = localDateKey()
       const previousDay=previousLocalDateKey()
-      const cached=readOfflineState(userId,'app-core',null)
+      const storedCache=readOfflineState(userId,'app-core',null)
+      const cached=storedCache||{}
       const restoreCached=()=>{
-        if(!cached)return false
+        const cancelledIds=cancelledWorkoutIds(userId)
+        const opts={preferredId:getActiveWorkoutId(userId),cancelledIds,
+          cancelledBefore:getWorkoutCancellationBarrier(userId)}
+        const recovered=reconcileCachedWorkouts(userId,cached,today,opts)
+        if(!storedCache&&!recovered.plannedToday&&!recovered.resumeStandalonePlan&&!recovered.completedTrainingSessions.length)return false
         setProfile(cached.profile||null)
         setActiveProgram(cached.activeProgram||'andy-hybrid-12')
         setWeek(cached.week||1)
         setLift(cached.lift||'Squat')
         setHistory(cached.history||[])
-        const cancelledIds=cancelledWorkoutIds(userId)
-        const opts={preferredId:getActiveWorkoutId(userId),cancelledIds,
-          cancelledBefore:getWorkoutCancellationBarrier(userId)}
-        const recovered=reconcileCachedWorkouts(userId,cached,today,opts)
         const cachedPlan=recovered.plannedToday
         const resumable=selectWorkoutToRestore(cachedPlan?[cachedPlan]:[],opts)
         setPlannedToday(resumable)
@@ -1815,7 +1816,7 @@ function App() {
         return true
       }
       if(navigator.onLine===false){
-        await hydrateOfflineQueue().catch(()=>{})
+        await capturePendingWorkoutReads(userId).catch(()=>{})
         if(cancelled)return
         restoreCached()
         setDataLoading(false)
@@ -1825,7 +1826,7 @@ function App() {
       const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const before=await capturePendingWorkoutReads(userId)
       if(cancelled)return
-      const [{data:profileData},{data:oneRmData},{data:tmData},{data:logsData},{data:todayPlans},{data:overnightPlans},{data:trackingData},{data:flexCompleted},{data:libraryRows}] = await Promise.all([
+      const [{data:profileData,error:profileError},{data:oneRmData},{data:tmData},{data:logsData},{data:todayPlans,error:plansError},{data:overnightPlans},{data:trackingData},{data:flexCompleted,error:historyError},{data:libraryRows}] = await Promise.all([
         supabase.from('profiles').select('*').eq('id',userId).single(),
         supabase.from('one_rep_maxes').select('*').eq('user_id',userId).maybeSingle(),
         supabase.from('training_maxes').select('*').eq('user_id',userId).single(),
@@ -1836,6 +1837,11 @@ function App() {
         supabase.from('training_sessions').select('id,planned_workout_id,title,program,week,primary_lift,workout,session_date,completed_at,total_volume,estimated_1rm,legacy_log_id').eq('user_id',userId).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000),
         supabase.from('program_library').select('id,owner_user_id,name,description,status,weeks_count,plan').eq('owner_user_id',userId).eq('status','active'),
       ])
+
+      // Captive portals and interrupted connections can report navigator.onLine=true.
+      // Never replace a usable recovery snapshot with empty failed network reads.
+      if(cancelled)return
+      if([profileError,plansError,historyError].some(isOfflineError)&&restoreCached())return
 
       const savedMetaOneRms=session.user.user_metadata?.one_rep_maxes
       const loadedOneRms=oneRmData ? {
