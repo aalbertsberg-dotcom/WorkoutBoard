@@ -133,7 +133,8 @@ function AccountInbox({
     const interval=setInterval(()=>loadNotifications(),12000)
     const focus=()=>loadNotifications()
     window.addEventListener('focus',focus)
-    return()=>{clearInterval(interval);window.removeEventListener('focus',focus)}
+    window.addEventListener('online',focus)
+    return()=>{clearInterval(interval);window.removeEventListener('focus',focus);window.removeEventListener('online',focus)}
   },[userId,loadNotifications])
 
   useEffect(()=>{
@@ -151,11 +152,13 @@ function AccountInbox({
     return()=>{clearInterval(interval);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh);document.removeEventListener('visibilitychange',refresh)}
   },[userId,view,loadNotifications,loadChats,loadMessages])
 
+  // Refresh the header only after the server confirms a read action.
+  const notifyReadConfirmed=()=>window.dispatchEvent(new CustomEvent('workset:notifications-updated',{detail:{userId}}))
   const markRead=async id=>{
     const {error:saveError}=await supabase.rpc('mark_workset_notifications_read',{target_ids:id?[id]:null})
     if(!mounted.current)return
     if(saveError)setError(saveError.message)
-    else await loadNotifications()
+    else {notifyReadConfirmed();await loadNotifications()}
   }
 
   const selectChat=async id=>{
@@ -173,7 +176,7 @@ function AccountInbox({
       const {error:readError}=await supabase.rpc('mark_workset_chat_read',{target_chat:id})
       if(!current())return
       if(readError)setError(readError.message)
-      else await loadNotifications()
+      else {notifyReadConfirmed();await loadNotifications()}
     }
     if(!current())return
     const {data:chat}=await supabase.from('workset_chats')
@@ -201,7 +204,7 @@ function AccountInbox({
       const {error:readError}=await supabase.rpc('mark_workset_chat_read',{target_chat:id})
       if(!current())return
       if(readError)setError(readError.message)
-      else await loadNotifications()
+      else {notifyReadConfirmed();await loadNotifications()}
     })()
     return()=>{cancelled=true}
   },[view,activeChat,notifications,loadMessages,loadNotifications])
@@ -273,6 +276,8 @@ function AccountInbox({
   const send=async event=>{
     event?.preventDefault()
     if(sending.current||busy||!activeChat||!draft.trim())return
+    if(navigator.onLine===false){setStatus('Offline — your draft is saved. Reconnect to send.');return}
+    setStatus('')
     const id=activeChat
     const original=draft
     sending.current=true
