@@ -4,13 +4,13 @@ import {canonicalFoodText,pluralFoodPhrase,rankFoodMatch} from '../supabase/func
 // User-triggered public product searches. Search-a-licious is Open Food Facts'
 // dedicated full-text service. The legacy keyword endpoint remains a fallback.
 // Product searches are not performed on every keystroke (rate-limit friendly).
-const FIELDS='code,product_name,product_name_en,brands,serving_size,serving_quantity,nutriments';
+const FIELDS='code,product_name,product_name_en,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments';
 const ROOT='https://world.openfoodfacts.org';
 const US_ROOT='https://us.openfoodfacts.org';
 const SEARCH_ROOT='https://search.openfoodfacts.org';
 const MAX_RESULTS=24;
-// v2 invalidates older substring-ranked results that mixed apples with pineapple.
-const CACHE_KEY='workset-public-food-search-v2';
+// v3 discards records normalized before the serving-basis and missing-nutrient safeguards.
+const CACHE_KEY='workset-public-food-search-v3';
 const CACHE_TTL=7*24*60*60*1000;
 const CACHE_LIMIT=16;
 const memoryCache=new Map();

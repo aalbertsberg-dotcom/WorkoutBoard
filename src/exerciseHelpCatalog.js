@@ -247,7 +247,6 @@ const choices={
  'pull ups or lat pull down':['Pull-up','Lat Pulldown'],
  'leg curls':['Seated Leg Curl','Lying Leg Curl'],
  'dumbbell flye or pec dec':['Flat Dumbbell Chest Fly','Pec Deck'],
- 'weighted bench/box step ups * on each side':['Dumbbell Step-Up','Barbell Front-Rack Step-Up'],
 
  'heavy db row':['One-Arm Dumbbell Row','Dumbbell Bent-Over Row'],
  'heavy supported row':['Chest-Supported Dumbbell Row','Chest-Supported Machine Row'],

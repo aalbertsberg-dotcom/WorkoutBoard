@@ -227,3 +227,5 @@ test('additional unique archive exercises and explicit aliases are resolved with
  assert.deepEqual(exerciseHelpChoices('Pull Ups or Lat Pull Down — 6 sets — Rep goal 40'),['Pull-up','Lat Pulldown'])
  for(const name of ['Russian Bear Situp','Z-Twist','Kipping Pullup','Unknown Machine Crunch','Squat — 3x8 then run'])assert.equal(getExerciseHelp(name),null,name)
 })
+
+test('diamond push-up shows a separate close-grip hand detail',()=>{assert.equal(EXERCISE_DIAGRAMS['diamond-pushup'][0].gear,'diamond-hands');assert.equal(EXERCISE_DIAGRAMS['diamond-pushup'][0].topView,true)})

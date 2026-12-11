@@ -95,3 +95,10 @@ test('loggable restaurant results precede preview-only suggestions for the same 
  assert.equal(rows[0].can_log,true);
  assert.equal(rows[1].can_log,false);
 })
+
+test('a preview-only duplicate cannot hide a verified loggable search result',()=>{
+ const bad={name:'Cereal',brand:'Brand',serving_label:'30 g',source:'usda',can_log:false}
+ const good={...bad,source:'openfoodfacts',can_log:true,calories:120,protein_g:3,carbs_g:24,fat_g:1}
+ assert.deepEqual(mergeFoodResults({usda:[bad],openfoodfacts:[good]},'cereal'),[good])
+ assert.deepEqual(mergeFoodResults({usda:[{...bad,can_log:true}],openfoodfacts:[good]},'cereal'),[{...bad,can_log:true}])
+})

@@ -596,7 +596,7 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'bar-front-raise':[F('Start','Bar near thighs',bbRaiseLow,'side-bar'),F('Raise','No swing',bbRaiseHigh,'side-bar',{arrow:'up'}),F('Lower','Control',bbRaiseLow,'side-bar')],
  'reverse-pec-deck':[F('Reach','Face chest pad',revPecReach,'reverse-pec-machine',{support:'front-chest-seat'}),F('Open','Arms out; chest supported',revPecOpen,'reverse-pec-machine',{support:'front-chest-seat'}),F('Return','Control',revPecReach,'reverse-pec-machine',{support:'front-chest-seat'})],
  'machine-crunch':[F('Set','Hips supported',abMachineStart,'ab-machine',{support:'flat-seat-side'}),F('Curl','Ribs toward pelvis',abMachineCurl,'ab-machine',{support:'flat-seat-side',arrow:'down'}),F('Return','Control',abMachineStart,'ab-machine',{support:'flat-seat-side'})],
- 'diamond-pushup':[F('Hand position','Hands close under chest',diamondHandView,'none',{topView:true,support:'prone-mat'}),F('Lower','Body straight',diamondLow),F('Press','Brace trunk',diamondTop,'none',{arrow:'up'})],
+ 'diamond-pushup':[F('Hand position','Comfortable close grip',diamondHandView,'diamond-hands',{topView:true}),F('Lower','Body straight',diamondLow),F('Press','Brace trunk',diamondTop,'none',{arrow:'up'})],
  'child-pose':[F('Kneel','Use padding if needed',childSetup),F('Rest','Hips toward heels; breathe',childCenter,'none',{hold:true})],
  'butterfly-stretch':[F('Set','Sit tall; soles together',butterflySit),F('Hold','Let knees relax; breathe',butterflySit,'none',{hold:true})],
  'v-up':[F('Start','Brace on mat',vStart),F('Lift','Torso and legs together',vFinish,'none',{arrow:'up'}),F('Lower','Control',vStart)]
