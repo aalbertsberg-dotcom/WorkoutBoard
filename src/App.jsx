@@ -1,3 +1,4 @@
+import {setRecoveryOwner} from './localRecovery.js'
 import ExerciseFeedback from './ExerciseFeedback.jsx'
 import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
 import SmartProgramBuilder from './SmartProgramBuilder.jsx'
@@ -1658,11 +1659,14 @@ function App() {
       let nextSession=data?.session||null
       if(nextSession)saveOfflineSession(nextSession)
       else if(navigator.onLine===false||isOfflineError(error))nextSession=readOfflineSession()
+      setRecoveryOwner(nextSession?.user?.id)
       setSession(nextSession)
       setAuthLoading(false)
     }).catch(error=>{
       if(!mounted||authRevision!==0)return
-      setSession(navigator.onLine===false||isOfflineError(error)?readOfflineSession():null)
+      const recoveredSession=navigator.onLine===false||isOfflineError(error)?readOfflineSession():null
+      setRecoveryOwner(recoveredSession?.user?.id)
+      setSession(recoveredSession)
       setAuthLoading(false)
     })
     const {data:listener} = supabase.auth.onAuthStateChange((event,nextSession) => {
@@ -1675,12 +1679,15 @@ function App() {
         writeMessageDrafts(readOfflineSession()?.user?.id,{})
         clearNavigationMirror()
         clearOfflineSession()
+        setRecoveryOwner(null)
         setSession(null)
         setAuthLoading(false)
         return
       }
       if(nextSession)saveOfflineSession(nextSession)
-      setSession(nextSession || (navigator.onLine===false?readOfflineSession():null))
+      const resolvedSession=nextSession || (navigator.onLine===false?readOfflineSession():null)
+      setRecoveryOwner(resolvedSession?.user?.id)
+      setSession(resolvedSession)
       setAuthLoading(false)
     })
     return () => {
@@ -4782,6 +4789,7 @@ function App() {
                 writeMessageDrafts(session.user.id,{})
                 clearNavigationMirror()
                 clearOfflineSession()
+                setRecoveryOwner(null)
                 setSession(null)
               }catch(error){
                 void noticeWorkset('Sign out could not finish. '+(error?.message||'Try again after reconnecting.'))
