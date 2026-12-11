@@ -17,3 +17,17 @@ test('last shared recap follows actual completion time rather than highest week'
  assert.equal(latestSharedTeamWorkout({user_id:'a'},posts,results).title,'Squat')
  assert.equal(latestSharedTeamWorkout({user_id:'c'},posts,results),null)
 })
+
+test('terminal and cancelled plans never report a workout as started',()=>{
+ const row={user_id:'a',status:'completed',source_week:4,title:'Private title',workout:{tracking_program_key:'classic:x',tracking_workout_key:'x',started_explicitly:true}}
+ for(const status of ['completed','skipped','cancelled']){
+  assert.equal(teamStatusSnapshot('a','Test',[track],{...row,status}).activity,'next')
+ }
+ assert.equal(teamStatusSnapshot('a','Test',[track],{...row,status:'started',workout:{...row.workout,cancelled_explicitly:true}}).activity,'next')
+ assert.equal(teamStatusSnapshot('a','Test',[track],{...row,status:'started'}).workout_title,'Bench Day')
+ assert.equal(teamStatusSnapshot('a','Test',[track],{...row,status:'started',workout:{...row.workout,tracking_workout_key:'unknown'}}).workout_title,null)
+})
+test('ambiguous same-name programs are not selected arbitrarily for group sharing',()=>{
+ assert.equal(teamStatusSnapshot('a','Test',[track,{...track,key:'custom:other'}]),null)
+ assert.equal(teamStatusSnapshot('a','Test',[track,{...track,ownerUserId:'b'}]).activity,'next')
+})
