@@ -52,8 +52,11 @@ function AccountBell({session,onOpenInbox}){
     load()
     const interval=window.setInterval(load,12000)
     const focus=()=>load()
+    const changed=event=>{if(event.detail?.userId===userId)load()}
     window.addEventListener('focus',focus)
-    return()=>{++requestVersion.current;window.clearInterval(interval);window.removeEventListener('focus',focus)}
+    window.addEventListener('online',focus)
+    window.addEventListener('workset:notifications-updated',changed)
+    return()=>{++requestVersion.current;window.clearInterval(interval);window.removeEventListener('focus',focus);window.removeEventListener('online',focus);window.removeEventListener('workset:notifications-updated',changed)}
   },[userId,load])
 
   useEffect(()=>{
