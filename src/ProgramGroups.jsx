@@ -17,7 +17,10 @@ function AccountProgramGroups({session,profile,friends=[],programOptions=[],trac
   const groupRequestVersion=useRef(0)
   const recapRequestVersion=useRef(0)
   activeUserRef.current=userId
-  useEffect(()=>()=>{activeUserRef.current=null;++groupRequestVersion.current;++recapRequestVersion.current},[])
+  useEffect(()=>{
+    activeUserRef.current=userId
+    return()=>{activeUserRef.current=null;++groupRequestVersion.current;++recapRequestVersion.current}
+  },[userId])
   const [groups,setGroups]=useState([])
   const [selectedId,setSelectedId]=useState('')
   const [memberRowsState,setMembers]=useState([])

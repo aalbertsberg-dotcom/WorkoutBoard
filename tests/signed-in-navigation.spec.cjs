@@ -1275,10 +1275,11 @@ test('My Team shows member-specific next workout and private fallback',async({pa
  await signedIn(page)
  const team='00000000-0000-4000-8000-000000000061',friend='00000000-0000-4000-8000-000000000062',other='00000000-0000-4000-8000-000000000063'
  const now=new Date().toISOString()
+ let membershipDenied=false,peerRemoved=false
  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}
  const respond=(route,rows)=>route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(rows)})
  await page.route(/\/rest\/v1\/program_groups\?/,route=>respond(route,[{id:team,owner_user_id:userId,name:'Training crew',program_name:'12 Week Hybrid',join_code:'ABCDEF123456'}]))
- await page.route(/\/rest\/v1\/program_group_members\?/,route=>respond(route,[{user_id:userId,display_name:'Me',share_workouts:true},{user_id:friend,display_name:'Teammate',share_workouts:true},{user_id:other,display_name:'Private member',share_workouts:false}]))
+ await page.route(/\/rest\/v1\/program_group_members\?/,route=>membershipDenied?route.fulfill({status:403,contentType:'application/json',headers,body:JSON.stringify({message:'Membership unavailable'})}):respond(route,[{user_id:userId,display_name:'Me',share_workouts:true},...(peerRemoved?[]:[{user_id:friend,display_name:'Teammate',share_workouts:true}]),{user_id:other,display_name:'Private member',share_workouts:false}]))
  await page.route(/\/rest\/v1\/program_group_member_status\?/,route=>respond(route,[{user_id:friend,group_id:team,activity:'next',week:4,day_number:2,workout_title:'Bench Day',completed_count:13,total_count:48,updated_at:now}]))
  const nav=page.viewportSize().width<=700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
  await nav.getByRole('button',{name:'Together',exact:true}).click()
@@ -1290,6 +1291,18 @@ test('My Team shows member-specific next workout and private fallback',async({pa
  await expect(mate).toContainText('13 of 48 workouts complete')
  await expect(roster.locator('.team-progress-member').filter({hasText:'Private member'})).toContainText('Current program status not shared')
  await expect(roster.getByRole('button',{name:'Share status'})).toBeVisible()
+ // A fresh membership failure must not leave previously shared details on screen.
+ membershipDenied=true
+ await roster.getByRole('button',{name:'Refresh',exact:true}).click()
+ await expect(page.getByRole('alert').filter({hasText:'Could not load group activity'})).toBeVisible()
+ await expect(roster.getByText('Bench Day',{exact:true})).toHaveCount(0)
+ await expect(roster.getByRole('button',{name:'Share status'})).toBeDisabled()
+ // A former member's stale status response must not resurrect their details.
+ membershipDenied=false;peerRemoved=true
+ await roster.getByRole('button',{name:'Refresh',exact:true}).click()
+ await expect(roster.getByText('Private member',{exact:true})).toBeVisible()
+ await expect(mate).toHaveCount(0)
+ await expect(roster.getByText('Bench Day',{exact:true})).toHaveCount(0)
 })
 
 
