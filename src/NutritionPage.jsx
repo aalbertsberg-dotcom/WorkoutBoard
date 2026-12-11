@@ -1,8 +1,8 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabase';
 import {confirmWorkset,promptWorkset} from './worksetDialogs';
-import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,hydrateOfflineQueue,pendingUpsertsForTable} from './offline';
-import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries,repeatDayFoodEntries} from './nutritionModel';
+import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,pendingUpsertsForTable,refreshOfflineQueue} from './offline';
+import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries,repeatDayFoodEntries,mergeNutritionRows} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
 import {mergeTodayIntoDiary} from './todayDashboard.js';
 import {searchAllFoodCatalog,foodSourceLabel} from './nutritionMultiSearch';
@@ -87,9 +87,14 @@ async function readAll(table,userId,order){
   throw new Error('Food history is too large to load in one view. Contact support.');
 }
 
-export default function NutritionPage({session,onBack,initialView='log'}){
+export default function NutritionPage(props){
+  // Mount fresh state before effects can read or write a different account's cache.
+  return <AccountNutritionPage key={props.session?.user?.id||'signed-out'} {...props}/>;
+}
+function AccountNutritionPage({session,onBack,initialView='log'}){
   const userId=session?.user?.id||null;
   const activeUser=useRef(userId);activeUser.current=userId;
+  useEffect(()=>{activeUser.current=userId;return()=>{activeUser.current=null}},[userId]);
   const [data,setData]=useState(()=>cacheFor(userId));
   const dataRef=useRef(data);dataRef.current=data;
   const [goals,setGoals]=useState(()=>({...NUTRITION_DEFAULTS,...cacheFor(userId).preferences}));
@@ -162,7 +167,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
     if(!userId)return;
     let cancelled=false;
     const sync=async()=>{
-      await hydrateOfflineQueue();
+      await refreshOfflineQueue();
       if(cancelled||activeUser.current!==userId)return;
       const pending=mergePendingNutrition(dataRef.current,userId);
       if(pending!==dataRef.current){dataRef.current=pending;setData(pending);setGoals({...NUTRITION_DEFAULTS,...pending.preferences})}
@@ -170,6 +175,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
       const sequence=++newest.current;
       setLoading(true);
       try{
+        const before=Object.fromEntries(Object.entries(tables).map(([bucket,table])=>[bucket,pendingUpsertsForTable(userId,table)]));
         if(getPendingOfflineCount(userId)>0){
           const flushed=await syncOfflineQueue(supabase,userId);
           if(flushed.pending>0)throw new Error('Some offline entries are still waiting to sync.');
@@ -182,9 +188,16 @@ export default function NutritionPage({session,onBack,initialView='log'}){
           readAll(tables.water,userId,'entry_date')
         ]);
         if(prefs.error)throw prefs.error;
+        await refreshOfflineQueue();
         if(cancelled||sequence!==newest.current||activeUser.current!==userId)return;
-        const merged={preferences:prefs.data||{...NUTRITION_DEFAULTS},
-          foods,entries,water,fetchedAt,partial:false};
+        const pendingRows=bucket=>[...before[bucket],...pendingUpsertsForTable(userId,tables[bucket])];
+        const pendingPref=pendingRows('preferences').at(-1);
+        const remotePref=prefs.data?.user_id===userId?prefs.data:{...NUTRITION_DEFAULTS};
+        const preferences=pendingPref&&!(Date.parse(remotePref.updated_at||'')>Date.parse(pendingPref.updated_at||''))?{...remotePref,...pendingPref}:remotePref;
+        const merged={preferences,
+          foods:mergeNutritionRows(userId,foods,pendingRows('foods')),
+          entries:mergeNutritionRows(userId,entries,pendingRows('entries')),
+          water:mergeNutritionRows(userId,water,pendingRows('water')),fetchedAt,partial:false};
         dataRef.current=merged;
         setData(merged);setGoals({...NUTRITION_DEFAULTS,...merged.preferences});
         setHeightEntry(cmToHeight(merged.preferences?.height_cm));
@@ -352,12 +365,14 @@ export default function NutritionPage({session,onBack,initialView='log'}){
       {title:'Remove saved nutrition entry?',confirmLabel:'Remove',cancelLabel:'Keep'}))return;
     await save(bucket,{...row,deleted_at:new Date().toISOString()});
   };
+  // Changing diary dates must not carry an edit into another day.
+  const changeDate=next=>{setEditingWater(null);setWaterAmount('');setEditEntry(null);setSelectedFood(null);++foodDetailsRequest.current;setVerifyingFood(false);setDate(next)};
   const waterSaveLock=useRef(false);
   const saveWater=async(oz=waterAmount)=>{
     if(busy||waterSaveLock.current)return;
     waterSaveLock.current=true;setBusy(true);
     try{
-      const row=makeWaterEntry({id:editingWater?.id||offlineUuid(),userId,date,oz,
+      const row=makeWaterEntry({id:editingWater?.id||offlineUuid(),userId,date:editingWater?.entry_date||date,oz,
         now:editingWater?.created_at||new Date().toISOString()});
       const ok=await save('water',row);
       if(ok){setWaterAmount('');setEditingWater(null)}
@@ -563,10 +578,10 @@ export default function NutritionPage({session,onBack,initialView='log'}){
     <div className="nutrition-hero"><span className="card-label">FOOD & WATER</span><h2>Nutrition & hydration</h2>
       <p>Log meals and water your way. Calories and macros are always saved, even when you change modes.</p>
     </div>
-    <div className="nutrition-date-picker"><button type="button" onClick={()=>setDate(dayShift(date,-1))} aria-label="Previous day">‹</button>
-      <label>Tracking date<input type="date" value={date} onChange={e=>setDate(e.target.value||dateKey())}/></label>
-      <button type="button" onClick={()=>setDate(dayShift(date,1))} aria-label="Next day">›</button>
-      <button type="button" className="nutrition-today-jump" onClick={()=>setDate(dateKey())}>Today</button>
+    <div className="nutrition-date-picker"><button type="button" onClick={()=>changeDate(dayShift(date,-1))} aria-label="Previous day">‹</button>
+      <label>Tracking date<input type="date" value={date} onChange={e=>changeDate(e.target.value||dateKey())}/></label>
+      <button type="button" onClick={()=>changeDate(dayShift(date,1))} aria-label="Next day">›</button>
+      <button type="button" className="nutrition-today-jump" onClick={()=>changeDate(dateKey())}>Today</button>
     </div>
     <div className="nutrition-mode" aria-label="Tracking mode">
       <button type="button" className={prefs.mode==='calories'?'active':''} aria-pressed={prefs.mode==='calories'}
@@ -590,7 +605,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
     <section className="nutrition-water-card"><div className="nutrition-card-heading"><div><span className="card-label">HYDRATION</span>
       <h3>Water <small>{fmt(today.water_oz)} / {fmt(prefs.water_goal_oz)} oz</small></h3></div></div>
       <ProgressMetric label="Daily water" value={today.water_oz} goal={prefs.water_goal_oz} unit="oz"/>
-      <div className="nutrition-water-actions">{[8,12,16,24].map(oz=><button type="button" key={oz} disabled={busy}
+      <div className="nutrition-water-actions">{[8,12,16,24].map(oz=><button type="button" key={oz} disabled={busy||Boolean(editingWater)}
         onClick={()=>saveWater(oz)}>+ {oz} oz</button>)}</div>
       <form className="nutrition-inline-form" onSubmit={e=>{e.preventDefault();saveWater()}}>
         <label>{editingWater?'Edit water amount':'Custom amount (oz)'}<input type="number" inputMode="decimal" step="0.1" min="0.1" max="256"
@@ -803,7 +818,7 @@ export default function NutritionPage({session,onBack,initialView='log'}){
       <div className="nutrition-history-summary"><div><small>7-day average</small><strong>{avg(history7)} kcal/day</strong></div>
         <div><small>30-day average</small><strong>{avg(last30)} kcal/day</strong></div></div>
       <div className="nutrition-history-list">{history.slice().reverse().map(row=><button type="button" key={row.date}
-        onClick={()=>{setDate(row.date);setView('log')}}>
+        onClick={()=>{changeDate(row.date);setView('log')}}>
         <strong>{row.date}</strong><span>{fmt(row.calories)} kcal · P {fmt(row.protein_g)} g · Water {fmt(row.water_oz)} oz</span>
       </button>)}</div>
       <p className="nutrition-help">Days without entries count as zero in these averages. Select a date to review or edit its logs.</p>

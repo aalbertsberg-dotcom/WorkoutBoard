@@ -192,3 +192,16 @@ export function repeatMealEntries(entries,{userId,fromDate,toDate,meal,uuid,now=
 export function repeatDayFoodEntries(entries,options){
  return MEALS.flatMap(meal=>repeatMealEntries(entries,{...options,meal}))
 }
+
+// Preserve owned pending edits (including soft deletions) when an older
+// server read finishes during replay. Stable IDs prevent duplicate totals.
+export function mergeNutritionRows(userId,serverRows=[],pendingRows=[]){
+ const owned=row=>row?.id&&row.user_id===userId
+ const rows=new Map(serverRows.filter(owned).map(row=>[row.id,row]))
+ for(const row of pendingRows.filter(owned)){
+  const current=rows.get(row.id)
+  const newer=current&&Date.parse(current.updated_at||'')>Date.parse(row.updated_at||'')
+  if(!newer)rows.set(row.id,row)
+ }
+ return [...rows.values()]
+}
