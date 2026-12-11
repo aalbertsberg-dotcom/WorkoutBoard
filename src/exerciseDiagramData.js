@@ -575,3 +575,29 @@ const smithSquatBottom=P([87,46],[75,59],[49,95],[88,105],[69,138],[59,76],[69,6
 const smithDeadBottom={...deadLow,w:[77,124],e:[88,101],a:[69,138]}
 EXERCISE_DIAGRAMS['smith-squat']=[F('Setup','Set stops',smithSquatTop,'smith-back-bar',{support:'smith-squat-rail'}),F('Lower','Feet planted',smithSquatBottom,'smith-back-bar',{support:'smith-squat-rail',arrow:'down'}),F('Stand','Secure hooks',smithSquatTop,'smith-back-bar',{support:'smith-squat-rail'})]
 EXERCISE_DIAGRAMS['smith-deadlift']=[F('Setup','Bar close',smithDeadBottom,'side-bar',{support:'smith-deadlift-rail'}),F('Stand','Hips tall',hingeHigh,'side-bar',{support:'smith-deadlift-rail',arrow:'up'}),F('Lower','Control',smithDeadBottom,'side-bar',{support:'smith-deadlift-rail'})]
+
+const latSeatLow={...seatedCurlBase,e:[61,67],w:[59,96],e2:[99,67],w2:[101,96]}
+const latSeatHigh={...latSeatLow,e:[49,44],w:[23,47],e2:[111,44],w2:[137,47]}
+const bbRaiseLow={...stand,e:[82,61],w:[83,88]}
+const bbRaiseHigh={...stand,e:[103,41],w:[132,43]}
+const revPecReach=P([80,29],[80,44],[80,98],[63,113],[63,138],[66,56],[74,30],{e2:[94,56],w2:[86,30],k2:[97,113],a2:[97,138]})
+const revPecOpen={...revPecReach,e:[48,44],w:[22,46],e2:[112,44],w2:[138,46]}
+const abMachineStart=P([61,26],[61,41],[61,103],[92,113],[108,138],[87,53],[79,42])
+const abMachineCurl={...abMachineStart,h:[91,52],s:[82,64],e:[103,82],w:[94,67]}
+const diamondTop={...pushTop,e2:[113,114],w2:[116,138]}
+const diamondLow={...pushLow,e2:[91,138],w2:[116,138]}
+const diamondHandView=P([80,24],[80,40],[80,89],[67,116],[66,139],[58,61],[77,56],{e2:[102,61],w2:[83,56],k2:[93,116],a2:[94,139]})
+const childSetup=P([60,38],[60,53],[63,102],[94,135],[37,138],[78,79],[108,103])
+const butterflySit=P([80,24],[80,39],[80,101],[42,119],[76,138],[50,81],[71,127],{e2:[110,81],w2:[89,127],k2:[118,119],a2:[84,138]})
+const vStart=P([20,129],[35,137],[80,137],[110,137],[145,137],[23,112],[12,108])
+const vFinish=P([49,66],[57,80],[80,137],[108,105],[130,75],[84,79],[111,82])
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'seated-lateral':[F('Start','Sit tall',latSeatLow,'db-pair',{support:'flat-seat-front'}),F('Raise','Soft elbows',latSeatHigh,'db-pair',{support:'flat-seat-front',arrow:'up'}),F('Lower','Control',latSeatLow,'db-pair',{support:'flat-seat-front'})],
+ 'bar-front-raise':[F('Start','Bar near thighs',bbRaiseLow,'side-bar'),F('Raise','No swing',bbRaiseHigh,'side-bar',{arrow:'up'}),F('Lower','Control',bbRaiseLow,'side-bar')],
+ 'reverse-pec-deck':[F('Reach','Face chest pad',revPecReach,'reverse-pec-machine',{support:'front-chest-seat'}),F('Open','Arms out; chest supported',revPecOpen,'reverse-pec-machine',{support:'front-chest-seat'}),F('Return','Control',revPecReach,'reverse-pec-machine',{support:'front-chest-seat'})],
+ 'machine-crunch':[F('Set','Hips supported',abMachineStart,'ab-machine',{support:'flat-seat-side'}),F('Curl','Ribs toward pelvis',abMachineCurl,'ab-machine',{support:'flat-seat-side',arrow:'down'}),F('Return','Control',abMachineStart,'ab-machine',{support:'flat-seat-side'})],
+ 'diamond-pushup':[F('Hand position','Comfortable close grip',diamondHandView,'diamond-hands',{topView:true}),F('Lower','Body straight',diamondLow),F('Press','Brace trunk',diamondTop,'none',{arrow:'up'})],
+ 'child-pose':[F('Kneel','Use padding if needed',childSetup),F('Rest','Hips toward heels; breathe',childCenter,'none',{hold:true})],
+ 'butterfly-stretch':[F('Set','Sit tall; soles together',butterflySit),F('Hold','Let knees relax; breathe',butterflySit,'none',{hold:true})],
+ 'v-up':[F('Start','Brace on mat',vStart),F('Lift','Torso and legs together',vFinish,'none',{arrow:'up'}),F('Lower','Control',vStart)]
+})

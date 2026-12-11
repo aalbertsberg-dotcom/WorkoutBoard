@@ -49,7 +49,9 @@ test('missing nutrition values are flagged instead of treated as measured zeroes
   const food=normalizeOpenFoodFacts(p);
   assert.equal(food.calories,200);
   assert.equal(food.incomplete,true);
+  assert.equal(food.can_log,false);
   assert.equal(food.protein_g,0);
+  assert.throws(()=>makeFoodEntry(food,{id,userId,date:'2026-12-11',meal:'Lunch'}),/Verify the nutrition label/);
   const complete={...p,nutriments:{...p.nutriments,'proteins_100g':0,'carbohydrates_100g':0,'fat_100g':0}};
   assert.equal(normalizeOpenFoodFacts(complete).incomplete,false);
 });
@@ -136,4 +138,33 @@ test('nutrition replay reconciliation preserves deletions, newer server edits an
  assert.deepEqual(mergeNutritionRows(userId,[a],[edited,removed]),[removed])
  assert.equal(summarizeDay([],mergeNutritionRows(userId,[a],[removed]),a.entry_date).water_oz,0)
  assert.deepEqual(mergeNutritionRows('another-account',[a],[edited]),[])
+})
+
+test('OFF serving-only nutrition never masquerades as 100 g and mixed bases are not combined',()=>{
+ const complete={'energy-kcal_serving':120,proteins_serving:4,carbohydrates_serving:20,fat_serving:2}
+ const serving=normalizeOpenFoodFacts({product_name:'Crackers',serving_size:'5 crackers',nutriments:complete})
+ assert.equal(serving.serving_label,'5 crackers')
+ assert.equal(serving.serving_grams,null)
+ assert.equal(serving.calories,120)
+ assert.equal(serving.incomplete,false)
+ const mixed=normalizeOpenFoodFacts({product_name:'Mixed',serving_size:'5 crackers',nutriments:{...complete,'energy-kcal_100g':400}})
+ assert.equal(mixed.serving_label,'100 g')
+ assert.equal(mixed.calories,400)
+ assert.equal(mixed.can_log,false)
+ const unknown=normalizeOpenFoodFacts({product_name:'Unknown portion',nutriments:complete})
+ assert.equal(unknown.can_log,false)
+ assert.equal(unknown.serving_grams,null)
+})
+test('OFF explicit liquid units preserve volume and known zero differs from missing nutrients',()=>{
+ const nutrients={'energy-kcal_100g':50,proteins_100g:0,carbohydrates_100g:12,fat_100g:0}
+ const juice=normalizeOpenFoodFacts({product_name:'Juice',serving_quantity:240,serving_quantity_unit:'ml',nutriments:nutrients})
+ assert.equal(juice.serving_label,'240 ml')
+ assert.equal(juice.serving_grams,null)
+ assert.equal(juice.calories,120)
+ assert.equal(juice.carbs_g,28.8)
+ assert.equal(juice.incomplete,false)
+ const reference=normalizeOpenFoodFacts({product_name:'Juice',serving_size:'1 glass (240 ml)',nutriments:nutrients})
+ assert.equal(reference.serving_label,'100 ml')
+ assert.equal(servingAmountLabel(reference),'Amount (100 ml portions)')
+ assert.equal(normalizeOpenFoodFacts({product_name:'Bad',nutriments:{...nutrients,fat_100g:-2}}).can_log,false)
 })

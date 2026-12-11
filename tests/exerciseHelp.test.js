@@ -20,7 +20,7 @@ test('all curated guides have distinct identity, complete text and two to four i
   for(const frame of frames){assert.ok(frame.cue&&frame.label);for(const key of ['h','s','p','k','a','e','w'])assert.ok(frame.pose[key]?.length===2&&frame.pose[key].every(Number.isFinite),g.id+' '+key)}
   for(const alias of g.aliases){const key=exerciseHelpKey(alias);assert.ok(!aliases.has(key)||aliases.get(key)===g.id,'duplicate alias '+key);aliases.set(key,g.id);assert.equal(getExerciseHelp(alias)?.id,g.id)}
  }
- assert.ok(ids.size>=214)
+ assert.ok(ids.size>=222)
 })
 test('unknown and compound movements do not silently receive another exercise demonstration',()=>{
  for(const name of ['Snatch + Front Squat','Unknown machine row','DB Bench Press Variation','Kipping Pullup','Leg Press','Throws','Jumps','Source step 2'])assert.equal(getExerciseHelp(name),null,name)
@@ -214,3 +214,18 @@ test('prone Y-T-W and side stretch have explicit overhead perspective and squat 
   assert.ok(f,id);assert.ok(f.pose.k[1]<f.pose.a[1]&&f.pose.k2[1]<f.pose.a2[1],id)
  }
 })
+
+test('additional unique archive exercises and explicit aliases are resolved without guessing',()=>{
+ const names=["Seated Dumbbell Lateral Raise","Barbell Front Raise","Reverse Pec Deck","Seated Abdominal Crunch Machine","Diamond Push-up","Child’s Pose","Seated Butterfly Stretch","V-Up"]
+ const ids=new Set()
+ for(const name of names){const g=getExerciseHelp(name);assert.ok(g,name);ids.add(g.diagram);assert.ok(EXERCISE_DIAGRAMS[g.diagram]?.length>=2)}
+ assert.equal(ids.size,names.length)
+ assert.equal(getExerciseHelp('BARBELL FRONT RAISE — 3 sets of 8-12 reps')?.id,'bar-front-raise')
+ assert.equal(getExerciseHelp('Reverse Machine Fly — 3 sets of 8-12 reps')?.id,'reverse-pec-deck')
+ assert.equal(getExerciseHelp('Hack Squat — 3x8-10')?.id,'hack-squat')
+ assert.equal(getExerciseHelp('Barbell Front Squat')?.id,'front-squat')
+ assert.deepEqual(exerciseHelpChoices('Pull Ups or Lat Pull Down — 6 sets — Rep goal 40'),['Pull-up','Lat Pulldown'])
+ for(const name of ['Russian Bear Situp','Z-Twist','Kipping Pullup','Unknown Machine Crunch','Squat — 3x8 then run'])assert.equal(getExerciseHelp(name),null,name)
+})
+
+test('diamond push-up shows a separate close-grip hand detail',()=>{assert.equal(EXERCISE_DIAGRAMS['diamond-pushup'][0].gear,'diamond-hands');assert.equal(EXERCISE_DIAGRAMS['diamond-pushup'][0].topView,true)})

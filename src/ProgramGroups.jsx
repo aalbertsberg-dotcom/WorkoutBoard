@@ -6,13 +6,21 @@ import {blankTeamStatus,teamStatusSnapshot,latestSharedTeamWorkout} from './team
 
 // Program groups are private. Joining explicitly opts in to sharing completed
 // summaries with that group; members can switch it off and delete old summaries.
-export default function ProgramGroups({session,profile,friends=[],programOptions=[],tracks=[],planned=null}){
+export default function ProgramGroups(props){
+  // Do not paint any previous account's groups, join codes, or shared details.
+  return <AccountProgramGroups key={props.session?.user?.id||'signed-out'} {...props}/>
+}
+function AccountProgramGroups({session,profile,friends=[],programOptions=[],tracks=[],planned=null}){
   const userId=session?.user?.id
   const activeUserRef=useRef(userId)
   const activeGroupRef=useRef('')
   const groupRequestVersion=useRef(0)
   const recapRequestVersion=useRef(0)
   activeUserRef.current=userId
+  useEffect(()=>{
+    activeUserRef.current=userId
+    return()=>{activeUserRef.current=null;++groupRequestVersion.current;++recapRequestVersion.current}
+  },[userId])
   const [groups,setGroups]=useState([])
   const [selectedId,setSelectedId]=useState('')
   const [memberRowsState,setMembers]=useState([])
@@ -49,7 +57,7 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
       .order('created_at',{ascending:false})
     if(activeUserRef.current!==userId||version!==groupRequestVersion.current)return
     setGroupsLoading(false)
-    if(loadError){setError('Could not load program groups: '+loadError.message);return}
+    if(loadError){setGroups([]);setSelectedId('');setError('Could not load program groups: '+loadError.message);return}
     const next=data||[]
     setGroups(next)
     setSelectedId(previous=>{
@@ -62,6 +70,7 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
     if(!selectedId||!userId)return
     const version=++recapRequestVersion.current
     const isCurrent=()=>activeUserRef.current===userId&&activeGroupRef.current===selectedId&&version===recapRequestVersion.current
+    const clearSharedDetails=()=>{setMembers([]);setPosts([]);setResults([]);setStatuses([]);setLoadedGroup('');setStatusAvailable(false)}
     const [{data:memberRows,error:memberError},{data:postRows,error:postError},statusResult]=await Promise.all([
       supabase.from('program_group_members').select('user_id,display_name,share_workouts,joined_at')
         .eq('group_id',selectedId).order('joined_at',{ascending:true}),
@@ -70,7 +79,7 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
       supabase.from('program_group_member_status').select('*').eq('group_id',selectedId)
     ])
     if(!isCurrent())return
-    if(memberError||postError){setError('Could not load group activity: '+(memberError||postError).message);return}
+    if(memberError||postError){clearSharedDetails();setError('Could not load group activity: '+(memberError||postError).message);return}
     const nextPosts=postRows||[]
     const ids=nextPosts.map(row=>row.id)
     let resultRows=[]
@@ -78,14 +87,16 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
       const {data,error:resultError}=await supabase.from('program_group_results')
         .select('post_id,user_id,display_name,total_volume,estimated_1rm,completed_at').in('post_id',ids)
       if(!isCurrent())return
-      if(resultError){setError('Could not load group results: '+resultError.message);return}
+      if(resultError){clearSharedDetails();setError('Could not load group results: '+resultError.message);return}
       resultRows=data||[]
     }
     if(!isCurrent())return
     setMembers(memberRows||[])
     setPosts(nextPosts)
-    setResults(resultRows)
-    setStatuses(statusResult.error?[]:statusResult.data||[])
+    const eligible=new Set((memberRows||[]).map(row=>row.user_id))
+    const sharing=new Set((memberRows||[]).filter(row=>row.share_workouts).map(row=>row.user_id))
+    setResults(resultRows.filter(row=>sharing.has(row.user_id)))
+    setStatuses(statusResult.error?[]:(statusResult.data||[]).filter(row=>eligible.has(row.user_id)&&row.group_id===selectedId))
     setStatusAvailable(!statusResult.error)
     setLoadedGroup(selectedId)
     setError('')
@@ -100,7 +111,8 @@ export default function ProgramGroups({session,profile,friends=[],programOptions
   useEffect(()=>{
     const refresh=()=>loadGroups()
     window.addEventListener('workset:groups-updated',refresh)
-    return()=>window.removeEventListener('workset:groups-updated',refresh)
+    window.addEventListener('online',refresh)
+    return()=>{window.removeEventListener('workset:groups-updated',refresh);window.removeEventListener('online',refresh)}
   },[loadGroups])
   useEffect(()=>{
     ++recapRequestVersion.current

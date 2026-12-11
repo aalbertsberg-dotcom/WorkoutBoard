@@ -16,17 +16,23 @@ export const foodSourceLabel=food=>{
 };
 export const foodRelevance=(food,query)=>rankFoodMatch(food,query);
 export function mergeFoodResults(groups,query=''){
-  const seen=new Set(),found=[];
+  const seen=new Map(),found=[];
   const plan=planFoodSearch(query);
   for(const source of ['usda','openfoodfacts','fatsecret']){
     for(const food of groups[source]||[]){
       if(!food?.name)continue;
       const key=keyFor(food);
-      if(seen.has(key))continue;
       const rank=query?rankFoodMatch(food,plan):0;
       if(rank<0)continue;
-      seen.add(key);
-      found.push({food:needsNutritionReview(food)?{...food,can_log:false,validation_warning:'Nutrition values are inconsistent with the stated portion or macros. Verify the original label.'}:food,rank});
+      const normalized=needsNutritionReview(food)?{...food,can_log:false,validation_warning:food.validation_warning||'Nutrition values are incomplete or inconsistent. Verify the original label.'}:food;
+      const existing=seen.get(key);
+      if(existing!==undefined){
+        // A preview-only match must not hide an otherwise loggable match.
+        if(found[existing].food.can_log===false&&normalized.can_log!==false)found[existing]={food:normalized,rank};
+        continue;
+      }
+      seen.set(key,found.length);
+      found.push({food:normalized,rank});
     }
   }
   if(query)found.sort((a,b)=>b.rank-a.rank
