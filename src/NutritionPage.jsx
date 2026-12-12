@@ -5,7 +5,7 @@ import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOf
 import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries,repeatDayFoodEntries,mergeNutritionRows} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
 import {mergeTodayIntoDiary} from './todayDashboard.js';
-import {searchAllFoodCatalog,foodSourceLabel} from './nutritionMultiSearch';
+import {searchAllFoodCatalog,foodSourceLabel,matchingPersonalFoods} from './nutritionMultiSearch';
 import {planFoodSearch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
 import {ACTIVITY_LABELS,WEIGHT_GOALS,cmToHeight,heightFeetInchesToCm,estimateNutritionTargets} from './nutritionCalculator.js';
 import './nutrition.css';
@@ -292,6 +292,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
       .filter(row=>{const key=row.name+'|'+row.brand;if(seen.has(key))return false;seen.add(key);return true})
       .slice(0,12).map(row=>({...asFood({...row,id:row.food_id}),last_quantity:row.quantity,recent:true}));
   },[data.entries]);
+  const personalSearchMatches=useMemo(()=>matchingPersonalFoods(data.foods,recentFoods,search),[data.foods,recentFoods,search]);
   const history=useMemo(()=>nutritionHistory(data.entries,data.water,date,30),[data.entries,data.water,date]);
   const history7=history.slice(-7),last30=history;
   const avg=rows=>rows.length?Math.round(rows.reduce((s,r)=>s+r.calories,0)/rows.length):0;
@@ -440,15 +441,17 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         setResults([found]);setResultsQuery('Barcode lookup');
         selectFood(found);setView('search');
       }else{
-        const found=await searchAllFoodCatalog(term,{supabaseClient:supabase});
+        let diagnostics=null;
+        const found=await searchAllFoodCatalog(term,{supabaseClient:supabase,onDiagnostics:value=>{diagnostics=value}});
         if(token!==searchRequest.current)return; // ignore stale responses
         setResults(found);setResultsQuery(term);
         if(found.length&&found[0].cached)setNotice('Showing previously found foods saved on this device. Verify package labels before logging.');
         else if(!found.length){
           const plan=planFoodSearch(term);
-          setNotice(plan.restaurant&&plan.itemTerms.length
+          const limited=diagnostics&&(diagnostics.usda!=='ok'||(plan.restaurant&&diagnostics.fatsecret!=='ok'));
+          setNotice((plan.restaurant&&plan.itemTerms.length
             ?'No matching '+plan.itemTerms.join(' ')+' item found for '+plan.restaurant+'. You can search the restaurant menu more broadly or enter a custom food.'
-            :'No closely matching foods found for "'+term+'". Try a simpler food name or enter a custom food.');
+            :'No closely matching foods found for "'+term+'". Try a simpler food name or enter a custom food.')+(limited?' Some food sources are unavailable; results may be incomplete.':''));
         }
       }
     }catch(error){
@@ -743,6 +746,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
           Search {restaurantPlan.restaurant} instead
         </button>
       </div>}
+      {!selectedFood&&personalSearchMatches.length>0&&<div className="nutrition-suggestions" aria-label="Matching personal foods"><span>From your saved and recent foods</span><div>{personalSearchMatches.map((food,i)=><button type="button" key={food.id||i} onClick={()=>selectFood(food)}>{food.name}<small> · {food.serving_label}</small></button>)}</div></div>}
             {results.length>0&&!selectedFood&&<div className="nutrition-results-block">
         <div className="nutrition-results-top"><strong>Results for "{resultsQuery||search}"</strong><small>{results.length} matches</small></div>
         <div className="nutrition-results" aria-label="Food results">
@@ -765,9 +769,9 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         <div>{['Egg','Chicken breast','Rice','Banana'].map(term=>
           <button type="button" key={term} onClick={()=>lookup('search',term)}>{term}</button>)}</div>
       </div>}
-            {!selectedFood&&results.length===0&&recentFoods.length>0&&<div className="nutrition-suggestions"><span>Recently logged</span><div>{recentFoods.map((food,i)=>
+            {!selectedFood&&!search.trim()&&results.length===0&&recentFoods.length>0&&<div className="nutrition-suggestions"><span>Recently logged</span><div>{recentFoods.map((food,i)=>
         <button type="button" key={i} onClick={()=>selectFood(food)}>{food.name}<small> · {fmt(food.last_quantity||1)} × {food.serving_label}</small></button>)}</div></div>}
-      {!selectedFood&&results.length===0&&favoriteFoods.length>0&&<div className="nutrition-suggestions"><span>Saved foods</span><div>{favoriteFoods.slice(0,12).map(food=>
+      {!selectedFood&&!search.trim()&&results.length===0&&favoriteFoods.length>0&&<div className="nutrition-suggestions"><span>Saved foods</span><div>{favoriteFoods.slice(0,12).map(food=>
         <button type="button" key={food.id} onClick={()=>selectFood(food)}>{food.name}</button>)}</div></div>}
       <details className="nutrition-custom"><summary>+ Create custom food</summary>
         <div className="nutrition-custom-fields">

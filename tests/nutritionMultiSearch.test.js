@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {foodSourceLabel,mergeFoodResults,searchAllFoodCatalog} from '../src/nutritionMultiSearch.js';
+import {foodSourceLabel,mergeFoodResults,searchAllFoodCatalog,matchingPersonalFoods} from '../src/nutritionMultiSearch.js';
 
 const usda={name:'Chicken Breast',brand:'',source:'usda',can_log:true,calories:165,source_id:'123'};
 const open={name:'Packaged Chicken Breast',brand:'Brand',source:'openfoodfacts',can_log:true,source_id:'456'};
@@ -102,3 +102,10 @@ test('a preview-only duplicate cannot hide a verified loggable search result',()
  assert.deepEqual(mergeFoodResults({usda:[bad],openfoodfacts:[good]},'cereal'),[good])
  assert.deepEqual(mergeFoodResults({usda:[{...bad,can_log:true}],openfoodfacts:[good]},'cereal'),[{...bad,can_log:true}])
 })
+
+test('personal search finds the exact saved food even with unavailable public providers, without inventing a portion',()=>{
+ const pizza={id:'saved-pizza',name:'Pepperoni Pizza',brand:"Marco's Pizza",source:'manual',serving_label:'1 slice',calories:300,protein_g:12,carbs_g:32,fat_g:14};
+ const unrelated={...pizza,id:'other',brand:'Pizza Hut'};
+ assert.deepEqual(matchingPersonalFoods([pizza,unrelated],[{...pizza,id:'recent'}],"Marco's Pizza pepperoni"),[pizza]);
+ assert.deepEqual(matchingPersonalFoods([{...pizza,deleted_at:'2026-12-11'},{...pizza,can_log:false}],[],'pizza'),[]);
+});

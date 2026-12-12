@@ -10,7 +10,7 @@ function Fixture(){
   const [outdoor,setOutdoor]=useState(()=>emptyOutdoorTrack('walk'))
   const [elapsedSeconds,setElapsedSeconds]=useState(0)
   const status=describeOutdoorGps({outdoor,running,elapsedSeconds})
-  return <main className="page-section">
+  return <main className="app"><section className="page-section">
     <div className="quick-cardio-timer">
       <span className="quick-cardio-timer-state">{running?'TIMING NOW':'READY'}</span>
       <GpsStatusBadge status={status}
@@ -20,7 +20,7 @@ function Fixture(){
     <OutdoorTracker activity="walk" outdoor={outdoor} onChange={setOutdoor}
       running={running} elapsedSeconds={elapsedSeconds}/>
     <output id="gps-distance" aria-label="Recorded distance">{Number(outdoor.distance_m||0)}</output>
-    <output id="gps-health">{JSON.stringify(outdoor.gps_health||{})}</output>
-  </main>
+    <output id="gps-health" style={{overflowWrap:"anywhere",minWidth:0}}>{JSON.stringify(outdoor.gps_health||{})}</output>
+  </section></main>
 }
 createRoot(document.getElementById('root')).render(<Fixture/>)

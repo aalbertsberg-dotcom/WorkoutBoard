@@ -9955,3 +9955,6 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .outdoor-map-controls button{position:relative;z-index:1;max-width:100%;box-sizing:border-box;white-space:normal;touch-action:manipulation}
 .outdoor-route-map{box-sizing:border-box;min-width:0;max-width:100%}
 .outdoor-gps-status small{min-width:0;overflow-wrap:anywhere}
+
+/* A grid page must never expand to fit an unbroken diagnostic or map child. */
+.page-section{min-width:0;grid-template-columns:minmax(0,1fr)}
