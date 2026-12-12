@@ -5,7 +5,7 @@ import { MIN_MOVING_SPEED_MPS,paceIsMeaningful,hasReliableOutdoorRoute,hasRecord
 import { createMotionStepCounter,effectiveSteps,readMotionMagnitude,initialMotionAccess,gpsMarkerCount } from './stepTracking'
 import { canTrackInBackground,nativeGpsDeviceName,startNativeLocationWatch,stopNativeLocationWatch,checkNativeLocation,openNativeLocationSettings } from './nativeLocation'
 import PocketMode from './PocketMode'
-import {createNativeGpsWatcher,nativeGpsError} from './nativeGpsLifecycle.js'
+import {createNativeGpsWatcher,createNativeGpsRecovery,nativeGpsError} from './nativeGpsLifecycle.js'
 import {describeOutdoorGps} from './gpsStatus.js'
 
 export const METERS_PER_MILE=1609.344
@@ -196,6 +196,8 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
   const candidateMovementRef=useRef(null)
   const nativeWatcherRef=useRef(null)
   if(!nativeWatcherRef.current)nativeWatcherRef.current=createNativeGpsWatcher({start:startNativeLocationWatch,stop:stopNativeLocationWatch})
+  const nativeRecoveryRef=useRef(null)
+  if(!nativeRecoveryRef.current)nativeRecoveryRef.current=createNativeGpsRecovery()
   const nativeCheckRef=useRef(null)
   useEffect(()=>()=>nativeCheckRef.current?.abort(),[])
   const wakeLockRef=useRef(null)
@@ -277,6 +279,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
     // A cached/out-of-order browser fix is not a GPS outage. Ignore it rather
     // than falsely marking the saved route partial after a page resumes.
     if(!isNewGpsFix(last,nextPoint)||!isNewGpsFix(lastGpsFixAtRef.current==null?null:{t:lastGpsFixAtRef.current},nextPoint))return
+    if(canTrackInBackground())nativeRecoveryRef.current.received(nextPoint.t)
     const health=recordGpsHeartbeat({
       received:gpsHeartbeatRef.current.received+1,
       last_received_at:new Date(nextPoint.t).toISOString(),
@@ -389,17 +392,17 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
     onChangeRef.current?.(next)
     lastGpsHeartbeatSaveRef.current=Date.now()
     setMessage(nextPoint.gap_reason==='no_updates'
-      ? 'GPS paused while screen was locked · gap marked'
+      ? 'GPS updates were interrupted · gap marked'
       : 'GPS locked')
   }
 
-  const stopWatch=()=>{
+  const stopWatch=(preserveFix=false)=>{
     if(watchRef.current!=null&&navigator.geolocation){
       navigator.geolocation.clearWatch(watchRef.current)
       watchRef.current=null
     }
     candidateMovementRef.current=null
-    lastGpsFixAtRef.current=null
+    if(!preserveFix)lastGpsFixAtRef.current=null
     nativeWatcherRef.current.stop()
   }
 
@@ -464,6 +467,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
       setMessage('Waiting for '+nativeGpsDeviceName()+' GPS location…')
       await nativeWatcherRef.current.start(pushPosition,error=>{
         const code=nativeGpsError(error)
+        nativeRecoveryRef.current.failed(code)
         recordGpsHeartbeat({error_code:code,error_at:new Date().toISOString()},true)
         if(code===1)setPermission('denied')
         setMessage(code===1?'Location blocked. Allow precise location in WorkSet app settings and retry.':'Native GPS unavailable. Try Retry GPS before continuing.')
@@ -501,8 +505,9 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
   }
 
   useEffect(()=>{
-    if(running)startWatch()
+    if(running){nativeRecoveryRef.current.begin();startWatch()}
     else{
+      nativeRecoveryRef.current.end()
       setPocketLocked(false)
       stopWatch()
       releaseWakeLock()
@@ -512,20 +517,36 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
         onChange?.(next)
       }
     }
-    return()=>{stopWatch();releaseWakeLock()}
+    return()=>{nativeRecoveryRef.current.end();stopWatch();releaseWakeLock()}
   },[running,activity])
 
   useEffect(()=>{
+    if(!running)return
+    const native=canTrackInBackground()
+    const recover=()=>{
+      if(!native||!nativeRecoveryRef.current.shouldRestart({
+        running:runningRef.current,visible:document.visibilityState==='visible'
+      }))return
+      // Do not restart healthy watches or fabricate the missing route segment.
+      stopWatch(true)
+      startWatch()
+      setMessage('GPS updates stopped · reconnecting once. If needed, tap Retry GPS.')
+    }
     const onVisible=()=>{
-      if(document.visibilityState==='visible'&&running){
+      if(document.visibilityState==='visible'&&runningRef.current){
         requestWakeLock()
-        if(watchRef.current==null&&!nativeWatcherRef.current.busy)startWatch()
-      }else if(document.visibilityState!=='visible'&&running){
+        if(native)recover()
+        else if(watchRef.current==null)startWatch()
+      }else if(document.visibilityState!=='visible'&&runningRef.current){
         setWakeStatus('hidden')
       }
     }
+    // Watchdog is foreground-only; never start a location foreground service
+    // from a hidden app. A suspended WebView is recovered when visible again.
+    const timer=native?setInterval(recover,5000):null
     document.addEventListener('visibilitychange',onVisible)
-    return()=>document.removeEventListener('visibilitychange',onVisible)
+    window.addEventListener('focus',onVisible)
+    return()=>{if(timer!=null)clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('focus',onVisible)}
   },[running,activity])
 
   // Motion sensors are an optional, approximate step counter in supporting browsers.
@@ -645,7 +666,8 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
   }
   const retryGps=()=>{
     if(!running)return
-    stopWatch()
+    nativeRecoveryRef.current.begin()
+    stopWatch(true)
     setMessage('Restarting GPS watch…')
     startWatch()
   }
