@@ -4782,6 +4782,8 @@ function App() {
             isAdmin={isAdmin} feedbackUnread={feedbackUnread}
             onOpenAdmin={()=>{setFeedbackUnread(0);navigateTo('admin')}}
             onSignOut={async()=>{
+              const pending=getPendingOfflineCount(session.user.id)
+              if(!await confirmWorkset(pending?'You have '+pending+' pending updates. They will remain on this device for this account. Sign out anyway?':'Sign out of WorkSet on this device?',{title:'Sign out?',confirmLabel:'Sign out',cancelLabel:'Stay'}))return
               try{
                 // Sign out this device, not every other device's session.
                 const {error}=await supabase.auth.signOut({scope:'local'})

@@ -425,3 +425,9 @@ test('Four pinned shortcuts fit two rows, persist and never silently replace an 
  await pinned.filter({hasText:'Log food & water'}).click()
  await expect(page.locator('#me-test-navigation')).toContainText('Nutrition opened')
 })
+
+test('Sign out is available on the Me profile without opening Settings',async({page})=>{
+ await openMe(page)
+ await page.getByRole('region',{name:'Your profile'}).getByRole('button',{name:'Sign out',exact:true}).click()
+ await expect(page.locator('#me-test-navigation')).toContainText('Sign out clicked')
+})

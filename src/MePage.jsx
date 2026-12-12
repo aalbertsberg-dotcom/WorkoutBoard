@@ -122,7 +122,7 @@ export default function MePage({
       <p>Run the admin migration and one-time grant query in Supabase. Then sign out and back in.</p>
     </section>}
 
-    <MeDisplayNameEditor name={displayName} email={session?.user?.email} onSave={onSaveDisplayName}/>
+    <MeDisplayNameEditor name={displayName} email={session?.user?.email} onSave={onSaveDisplayName} onSignOut={onSignOut}/>
 
     <div className="me-quick-action-header"><h3>Quick actions</h3><button type="button" onClick={()=>jumpToTrack('shortcuts')}>Customize shortcuts</button></div>
     {shortcutOptions.some(([key,,action])=>shortcuts.includes(key)&&action)&&<div className="me-personal-shortcuts" aria-label="Pinned actions">{shortcuts.map(key=>shortcutOptions.find(item=>item[0]===key)).filter(item=>item?.[2]).map(([key,label,action])=><button type="button" key={key} onClick={()=>action()}>{label} <span aria-hidden="true">›</span></button>)}</div>}

@@ -9928,3 +9928,14 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .workout-export-menu-formats{display:grid;gap:8px}
 .workout-export-menu-formats>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .workout-export-menu-formats button{width:100%;min-width:0;min-height:44px;white-space:normal;overflow-wrap:anywhere;font-size:13px}
+
+/* Scroll-safe map and reachable account controls. */
+.outdoor-map-frame{min-width:0;width:100%}
+.outdoor-map-controls{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:0 0 6px}
+.outdoor-map-controls small{font-size:11px;color:#b5c5d7;min-width:0}
+.outdoor-map-controls button{flex:0 0 auto;min-height:44px;border:1px solid #415774;border-radius:8px;padding:6px 10px;background:#15263c;color:#e2f1ff;font-size:12px;font-weight:700}
+.outdoor-route-map.map-scroll-safe,.outdoor-route-map.map-scroll-safe .leaflet-pane{touch-action:pan-y!important}
+.outdoor-route-map.map-interactive{touch-action:none}
+.me-identity-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.me-identity-actions .me-edit-name{min-height:44px}
+.me-identity-actions .me-profile-signout{color:#e7c9c9}

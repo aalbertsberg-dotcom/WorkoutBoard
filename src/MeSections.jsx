@@ -37,7 +37,7 @@ export function MeSection({id,title,description,children,icon='◇',openOnReques
 }
 
 /** Explicit save avoids silent onBlur writes and shows failures without changing the label. */
-export function MeDisplayNameEditor({name,email,onSave}){
+export function MeDisplayNameEditor({name,email,onSave,onSignOut}){
   const [editing,setEditing]=useState(false)
   const [draft,setDraft]=useState(name||'')
   const [busy,setBusy]=useState(false)
@@ -67,7 +67,7 @@ export function MeDisplayNameEditor({name,email,onSave}){
         <h2>{name||'You'}</h2>
         <p>{email||''}</p>
       </div>
-      {!editing&&<button type="button" className="me-edit-name" onClick={()=>{setStatus('');setEditing(true)}}>Edit name</button>}
+      {!editing&&<div className="me-identity-actions"><button type="button" className="me-edit-name" onClick={()=>{setStatus('');setEditing(true)}}>Edit name</button>{onSignOut&&<button type="button" className="me-edit-name me-profile-signout" onClick={onSignOut}>Sign out</button>}</div>}
     </div>
     {editing&&<form className="me-name-form" onSubmit={save}>
       <label htmlFor="me-display-name">Display name</label>
