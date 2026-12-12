@@ -79,13 +79,16 @@ function AccountInbox({
       const nav=document.querySelector('.app-level-mobile-nav')
       const navRect=nav?.getBoundingClientRect()
       const visibleBottom=navRect&&navRect.height>0&&getComputedStyle(nav).display!=='none'&&navRect.top>top?Math.min(bottom,navRect.top):bottom
-      const available=visibleBottom-Math.max(top,panel.getBoundingClientRect().top)-8
       const focused=composerRef.current?.contains(document.activeElement)
+      const keyboard=Boolean(focused&&viewport&&window.innerHeight-viewport.height>120)
+      document.documentElement.classList.toggle('workset-chat-keyboard',keyboard)
+      const usableBottom=keyboard?bottom:visibleBottom
+      const available=usableBottom-Math.max(top,panel.getBoundingClientRect().top)-8
       // On a very short keyboard viewport, let the document move only when
       // necessary to make room for typing; never move it during message polling.
       const height=Math.max(220,Math.floor(available))
       panel.style.setProperty('--ws-chat-height',height+'px')
-      if(focused&&composerRef.current.getBoundingClientRect().bottom>visibleBottom+2){
+      if(focused&&composerRef.current.getBoundingClientRect().bottom>usableBottom+2){
         composerRef.current.scrollIntoView({block:'nearest',behavior:'instant'})
       }
       if(followLatest.current)scrollLatest()
@@ -95,8 +98,12 @@ function AccountInbox({
     const observer=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(followLatest.current)scrollLatest()}):null
     observer?.observe(list)
     viewport?.addEventListener('resize',schedule)
+    // Safari may shift offsetTop independently of height when focusing inputs.
+    viewport?.addEventListener('scroll',schedule)
+    panel.addEventListener('focusin',schedule)
+    panel.addEventListener('focusout',schedule)
     window.addEventListener('resize',schedule)
-    return()=>{cancelAnimationFrame(frame);observer?.disconnect();viewport?.removeEventListener('resize',schedule);window.removeEventListener('resize',schedule);panel.style.removeProperty('--ws-chat-height')}
+    return()=>{cancelAnimationFrame(frame);observer?.disconnect();viewport?.removeEventListener('resize',schedule);viewport?.removeEventListener('scroll',schedule);panel.removeEventListener('focusin',schedule);panel.removeEventListener('focusout',schedule);window.removeEventListener('resize',schedule);panel.style.removeProperty('--ws-chat-height');document.documentElement.classList.remove('workset-chat-keyboard')}
   },[activeChat,view,scrollLatest])
   useLayoutEffect(()=>{if(followLatest.current)scrollLatest()},[activeChat,view,messages,scrollLatest])
   const trackMessageScroll=e=>{

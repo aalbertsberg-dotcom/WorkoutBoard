@@ -5,7 +5,7 @@ test('Inbox drops delayed account A notifications and keeps drafts in their own 
   const aStarted=new Promise(resolve=>{startedA=resolve})
   const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*'}
   const when='2026-11-29T12:00:00Z'
-  await page.route('https://example.supabase.co/rest/v1/**',async route=>{
+  await page.route(/\/rest\/v1\//,async route=>{
     const u=new URL(route.request().url())
     const table=u.pathname.split('/').pop()
     const fulfill=body=>route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(body)})
@@ -48,7 +48,7 @@ test('Confirmed notification reads refresh the account bell immediately and reco
  const when='2026-12-11T12:00:00Z'
  let read=false,sendCalls=0,readCalls=0
  await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>sessionStorage.getItem('test-offline')!=='yes'}))
- await page.route('https://example.supabase.co/rest/v1/**',async route=>{
+ await page.route(/\/rest\/v1\//,async route=>{
   const u=new URL(route.request().url()),table=u.pathname.split('/').pop()
   const fulfill=body=>route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(body)})
   if(route.request().method()==='OPTIONS')return fulfill({})
@@ -89,7 +89,7 @@ test('Conversation scroll stays on older messages during refresh and latest retu
  const when='2026-12-11T12:00:00Z'
  let reads=0
  const messages=Array.from({length:65},(_,i)=>({id:'scroll-'+i,chat_id:'chat-1',sender_user_id:'account-b',body:'Message '+i+' — training conversation with enough text to wrap on a phone.',created_at:new Date(Date.parse(when)+i*1000).toISOString()}))
- await page.route('https://example.supabase.co/rest/v1/**',async route=>{
+ await page.route(/\/rest\/v1\//,async route=>{
   const u=new URL(route.request().url()),table=u.pathname.split('/').pop()
   const fulfill=body=>route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(body)})
   if(route.request().method()==='OPTIONS')return fulfill({})
@@ -102,7 +102,7 @@ test('Conversation scroll stays on older messages during refresh and latest retu
  await page.goto('/tests/fixtures/inbox-isolation.html')
  await page.getByRole('button',{name:'Messages',exact:true}).click()
  await page.getByRole('button',{name:/Scrolling group/}).click()
- const list=page.getByRole('generic',{name:'Conversation messages'}).or(page.locator('.ws-chat-messages'))
+ const list=page.locator('.ws-chat-messages')
  const metrics=()=>list.evaluate(el=>({top:el.scrollTop,max:el.scrollHeight-el.clientHeight,height:el.clientHeight,pageY:window.scrollY}))
  await expect(list.locator('.ws-chat-bubble')).toHaveCount(65)
  await expect.poll(async()=>{const m=await metrics();return m.max>0&&Math.abs(m.max-m.top)<=2}).toBe(true)
@@ -126,6 +126,7 @@ test('Conversation scroll stays on older messages during refresh and latest retu
  const size=page.viewportSize()
  await page.setViewportSize({width:size.width,height:Math.max(450,size.height-280)})
  await composer.focus()
+ await expect(composer).toHaveCSS('font-size','16px')
  await expect(composer).toBeInViewport()
  await expect(page.getByRole('button',{name:'Send',exact:true})).toBeInViewport()
  await expect.poll(async()=>{const m=await metrics();return Math.abs(m.max-m.top)<=2}).toBe(true)
