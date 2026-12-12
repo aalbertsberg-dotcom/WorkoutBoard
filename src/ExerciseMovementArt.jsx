@@ -73,6 +73,7 @@ function Gear({frame}){
   {support==='legseat'&&<path d="M 34 50 L 45 103 H 94 V 108 H 41 L 29 51 Z M 48 108 V 139 M 81 108 V 139" fill="#e8e6dc"/>}
   {support==='lying-machine'&&<path d="M 18 104 H 118 V 109 H 18 Z M 30 109 V 139 M 105 109 V 139" fill="#e8e6dc"/>}
   {support==='sled-seat'&&<path d="M 23 84 L 75 126 H 99 L 102 132 H 72 L 19 90 Z M 77 132 V 140 M 89 134 L 148 40" fill="#e8e6dc"/>}
+  {support==='bridge-step'&&<rect x="109" y="109" width="43" height="30" rx="2" fill="#e8e6dc"/>}
   {support==='stepbox'&&<rect x="96" y="109" width="50" height="30" rx="2" fill="#e8e6dc"/>}
   {support==='rear-bench'&&<path d="M 14 113 H 42 V 118 H 14 Z M 20 118 V 139 M 36 118 V 139" fill="#e8e6dc"/>}
   {support==='pressseat'&&<path d="M 65 46 V 102 H 97 V 107 H 60 V 46 Z M 72 107 V 139 M 93 107 V 139" fill="#e8e6dc"/>}
