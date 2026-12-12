@@ -1162,7 +1162,12 @@ function App() {
   const [authLoading,setAuthLoading] = useState(true)
   const [tourReplayFor,setTourReplayFor]=useState(null)
   const [passwordRecovery,setPasswordRecovery] = useState(false)
-  const [dataLoading,setDataLoading] = useState(true)
+  const [dataLoadingState,setDataLoading] = useState(true)
+  const [loadedDataOwner,setLoadedDataOwner]=useState(null)
+  const [startupError,setStartupError]=useState('')
+  const [startupRetry,setStartupRetry]=useState(0)
+  // React effects run after render. Never expose or cache the previous owner's state.
+  const dataLoading=dataLoadingState||loadedDataOwner!==session?.user?.id
   const [activeTab,setActiveTab] = useState(() => {
     const params=new URLSearchParams(window.location.search)
     return params.has('join') ? 'together' : params.has('program') ? 'program' : 'today'
@@ -1785,9 +1790,11 @@ function App() {
     if (!session?.user) return
     let cancelled = false
 
+    const userId = session.user.id
     const load = async () => {
       setDataLoading(true)
-      const userId = session.user.id
+      setStartupError('')
+      setIsAdmin(false)
       const today = localDateKey()
       const previousDay=previousLocalDateKey()
       const storedCache=readOfflineState(userId,'app-core',null)
@@ -1817,18 +1824,20 @@ function App() {
         latestOneRmsRef.current=cached.oneRepMaxes||defaultOneRms
         oneRmSaveCoordinatorsRef.current.get(userId)?.rebase(latestOneRmsRef.current)
         setOneRepMaxes(latestOneRmsRef.current)
-        setIsAdmin(Boolean(cached.isAdmin))
+        // Cached training data is usable offline, cached admin privileges are not.
+        setIsAdmin(false)
         setShowRegularToday(false)
+        setLoadedDataOwner(userId)
         setDataLoading(false)
         return true
       }
       if(navigator.onLine===false){
         await capturePendingWorkoutReads(userId).catch(()=>{})
         if(cancelled)return
-        restoreCached()
-        setDataLoading(false)
+        if(!restoreCached())setStartupError('No saved workout data is available offline. Reconnect and try again.')
         return
       }
+      try{
       // Start the admin permission check alongside the core reads, not afterward.
       const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const before=await capturePendingWorkoutReads(userId)
@@ -1848,7 +1857,10 @@ function App() {
       // Captive portals and interrupted connections can report navigator.onLine=true.
       // Never replace a usable recovery snapshot with empty failed network reads.
       if(cancelled)return
-      if([profileError,plansError,historyError].some(isOfflineError)&&restoreCached())return
+      if([profileError,plansError,historyError].some(isOfflineError)){
+        if(!restoreCached())setStartupError('Could not load your workouts. Check your connection and try again.')
+        return
+      }
 
       const savedMetaOneRms=session.user.user_metadata?.one_rep_maxes
       const loadedOneRms=oneRmData ? {
@@ -1914,11 +1926,7 @@ function App() {
       const emptyStandalone=standaloneRows.filter(row=>
         row.id!==resolvedTodayPlan?.id&&!merged.pendingPlanIds.has(row.id)&&!standaloneWorkoutHasUserProgress(row)
       )
-      if(emptyStandalone.length){
-        await Promise.all(emptyStandalone.map(row=>supabase.from('planned_workouts').update({
-          status:'skipped',updated_at:new Date().toISOString(),
-        }).eq('id',row.id)))
-      }
+      // Obsolete rows are excluded from the selected workout. Do not block startup on cleanup.
       if(resolvedTodayPlan?.status==='started')setActiveWorkoutId(userId,resolvedTodayPlan.id)
 
       const trackInfos=activeSupportedTracks
@@ -1933,12 +1941,8 @@ function App() {
         !plannedWorkoutHasProgress(row) &&
         (row.status==='planned'||row.status==='started')
       )
-      if(staleAutoRows.length){
-        await Promise.all(staleAutoRows.map(row=>supabase.from('planned_workouts').update({
-          status:'skipped',
-          updated_at:new Date().toISOString(),
-        }).eq('id',row.id)))
-      }
+      // Maintenance is best-effort and guarded by the row's original revision.
+      // Never skip a workout that another device has started or edited.
 
       setPlannedToday(resolvedTodayPlan)
       setTrackedProgramsInfo(trackInfos)
@@ -1955,15 +1959,24 @@ function App() {
       const completed = new Set(rows.filter(r => r.program === chosen.dbName && r.week === currentWeek && r.completed_at).map(r => r.lift))
       setLift(lifts.find(x => !completed.has(x)) || 'Press')
       if(cancelled)return
+      setLoadedDataOwner(userId)
       setDataLoading(false)
-      loadOpenSession(userId)
-      const {data:adminFlag}=await adminCheck
-      if(!cancelled)setIsAdmin(Boolean(adminFlag))
+      void loadOpenSession(userId).catch(()=>{})
+      void adminCheck.then(({data:adminFlag})=>{if(!cancelled&&workoutReadOwnerRef.current===userId)setIsAdmin(Boolean(adminFlag))})
+      const obsolete=new Map([...emptyStandalone,...staleAutoRows].filter(row=>row.id!==resolvedTodayPlan?.id&&row.updated_at&&row.user_id===userId).map(row=>[row.id,row]))
+      for(const row of obsolete.values()){
+        if(cancelled||workoutReadOwnerRef.current!==userId)break
+        void Promise.resolve(supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',row.id).eq('user_id',userId).eq('status',row.status).eq('updated_at',row.updated_at)).catch(()=>{})
+      }
+      }catch(error){
+        if(cancelled||workoutReadOwnerRef.current!==userId)return
+        if(!restoreCached())setStartupError('Could not load your workouts. Check your connection and try again.')
+      }
     }
 
-    load()
+    void load().catch(()=>{if(!cancelled)setStartupError('Could not load your workouts. Try again.')})
     return () => { cancelled = true }
-  },[session?.user?.id])
+  },[session?.user?.id,startupRetry])
 
   useEffect(()=>{
     if(!session?.user||dataLoading)return
@@ -3780,6 +3793,8 @@ function App() {
   if (authLoading) return <div className="loading-screen">Loading Workset…</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
   if (!session) return <AuthScreen />
+  if(startupError&&dataLoading)return <main className="workset-crash-screen" role="alert"><h1>WorkSet couldn’t open your workouts</h1><p>{startupError}</p><button type="button" onClick={()=>{setStartupError('');setStartupRetry(v=>v+1)}}>Try again</button><small>Your saved workouts have not been deleted.</small></main>
+  if(loadedDataOwner!==session.user.id)return <div className="loading-screen" role="status">Loading your workouts…</div>
 
   return (
     <>

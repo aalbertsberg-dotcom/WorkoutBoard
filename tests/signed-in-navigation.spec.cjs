@@ -1933,3 +1933,22 @@ test('iPhone regression: offline set progress recovers from durable queue withou
  await expect(page.getByRole('button',{name:'FINISH WORKOUT',exact:true})).toHaveCount(0)
  expect(workoutWrites).toHaveLength(1)
 })
+
+test('Startup network failure offers retry without overwriting cached workout data',async({page})=>{
+ let fail=true
+ await signedIn(page)
+ await page.route(/\/rest\/v1\/planned_workouts\?/,async route=>{
+  if(fail&&route.request().method()==='GET'){
+   await route.abort('failed')
+  }else await route.fallback()
+ })
+ await page.reload()
+ // A returning account can use its last good snapshot instead of a blank screen.
+ await expect(page.getByRole('heading',{name:'Today',exact:true})).toBeVisible({timeout:15000})
+ await page.evaluate(id=>localStorage.removeItem('workset-offline-state-v1:'+id+':app-core'),userId)
+ await page.reload()
+ await expect(page.getByRole('heading',{name:'WorkSet couldn’t open your workouts'})).toBeVisible({timeout:15000})
+ fail=false
+ await page.getByRole('button',{name:'Try again',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Today',exact:true})).toBeVisible({timeout:15000})
+})
