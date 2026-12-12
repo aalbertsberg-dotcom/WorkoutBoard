@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createNativeGpsWatcher,checkNativeGpsFix,nativeGpsError} from '../src/nativeGpsLifecycle.js'
+import {createNativeGpsWatcher,checkNativeGpsFix,nativeGpsError,createNativeGpsRecovery} from '../src/nativeGpsLifecycle.js'
 const tick=()=>new Promise(resolve=>setImmediate(resolve))
 test('native permission failure before watcher ID arrives closes failed watch and permits retry',async()=>{
   const removed=[],errors=[],positions=[]
@@ -35,4 +35,22 @@ test('native preflight times out without leaking a watcher',async()=>{
   const removed=[]
   await assert.rejects(checkNativeGpsFix({start:async()=> 'check',stop:async id=>removed.push(id),timeoutMs:5}),e=>e.code===3)
   await tick();assert.deepEqual(removed,['check'])
+})
+
+test('foreground native watchdog restarts a stalled registered watcher only once until a fresh fix',()=>{
+ let time=100000;const guard=createNativeGpsRecovery({now:()=>time})
+ const visible={running:true,visible:true}
+ guard.begin();time+=29000;assert.equal(guard.shouldRestart(visible),false)
+ time+=2000;assert.equal(guard.shouldRestart({running:true,visible:false}),false)
+ assert.equal(guard.shouldRestart(visible),true)
+ time+=60000;assert.equal(guard.shouldRestart(visible),false)
+ guard.received(time-40000);assert.equal(guard.shouldRestart(visible),false)
+ guard.received(time);time+=31000;assert.equal(guard.shouldRestart(visible),true)
+ guard.end();assert.equal(guard.shouldRestart(visible),false)
+})
+test('native permission denial never loops automatic requests and manual retry re-arms guard',()=>{
+ let time=100000;const guard=createNativeGpsRecovery({now:()=>time});const visible={running:true,visible:true}
+ guard.begin();guard.failed(1);time+=60000;assert.equal(guard.shouldRestart(visible),false)
+ guard.begin();time+=31000;assert.equal(guard.shouldRestart({running:false,visible:true}),false)
+ assert.equal(guard.shouldRestart(visible),true)
 })
