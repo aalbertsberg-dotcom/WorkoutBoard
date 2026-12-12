@@ -1,3 +1,4 @@
+import {createVisiblePoll,createRefreshGuard} from './visiblePoll.js'
 import {setRecoveryOwner} from './localRecovery.js'
 import ExerciseFeedback from './ExerciseFeedback.jsx'
 import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
@@ -1188,7 +1189,19 @@ function App() {
 
   const [inboxRequest,setInboxRequest] = useState({id:0,view:'notifications',chatId:null,groupId:null})
   const [togetherReady,setTogetherReady] = useState(null)
-  const [activeSession,setActiveSession] = useState(null)
+  const [activeSession,setActiveSessionState] = useState(null)
+  const selectedSharedSessionRef=useRef(null)
+  const sharedRefreshGuard=useRef(null)
+  const lobbyRefreshGuard=useRef(null)
+  const friendsRefreshGuard=useRef(null)
+  if(!sharedRefreshGuard.current)sharedRefreshGuard.current=createRefreshGuard()
+  if(!lobbyRefreshGuard.current)lobbyRefreshGuard.current=createRefreshGuard()
+  if(!friendsRefreshGuard.current)friendsRefreshGuard.current=createRefreshGuard()
+  const setActiveSession=row=>{
+    if(selectedSharedSessionRef.current?.id!==row?.id)sharedRefreshGuard.current.invalidate()
+    selectedSharedSessionRef.current=row
+    setActiveSessionState(row)
+  }
   const [participants,setParticipants] = useState([])
   const [sessionResults,setSessionResults] = useState([])
   const [sessionOneRms,setSessionOneRms] = useState({})
@@ -1238,6 +1251,10 @@ function App() {
   const [trackedTodayInfo,setTrackedTodayInfo] = useState(null)
   const [trackedProgramsInfo,setTrackedProgramsInfo] = useState([])
   const [togetherView,setTogetherView] = useState('live')
+  useEffect(()=>{
+    sharedRefreshGuard.current.invalidate();lobbyRefreshGuard.current.invalidate();friendsRefreshGuard.current.invalidate()
+    setActiveSession(null);setParticipants([]);setSessionResults([]);setSessionOneRms({});setFriends([]);setIncomingFriendRequests([]);setOutgoingFriendRequests([]);setSelectedFriendIds([]);setIncomingTogetherInvites([]);setRecentTogetherSessions([]);setTogetherReady(false);setSharedWorkoutActive(false)
+  },[session?.user?.id])
   const [conditioningOpen,setConditioningOpen] = useState(false)
   const [completionSummary,setCompletionSummary] = useState(null)
   useEffect(()=>{if(completionSummary&&activeTab==='today')window.scrollTo({top:0,behavior:'auto'})},[completionSummary,activeTab])
@@ -1699,7 +1716,7 @@ function App() {
   useEffect(()=>{
     const userId=session?.user?.id
     let cancelled=false
-    const refreshStatus=()=>setOfflineStatus(v=>({...v,online:navigator.onLine!==false,pending:getPendingOfflineCount(userId),ready:true}))
+    const refreshStatus=()=>setOfflineStatus(v=>({...v,online:navigator.onLine!==false,pending:userId?getPendingOfflineCount(userId):0,ready:true}))
     const sync=async()=>{
       await hydrateOfflineQueue()
       if(cancelled)return
@@ -1724,7 +1741,7 @@ function App() {
     window.addEventListener('workset:offline-change',onQueue)
     window.addEventListener('focus',onVisible)
     document.addEventListener('visibilitychange',onVisible)
-    const retry=setInterval(()=>{if(navigator.onLine!==false&&getPendingOfflineCount(userId)>0)sync()},45000)
+    const retry=setInterval(()=>{if(userId&&navigator.onLine!==false&&getPendingOfflineCount(userId)>0)sync()},45000)
     sync()
     return()=>{
       cancelled=true
@@ -1761,6 +1778,7 @@ function App() {
       .order('joined_at',{ascending:false})
       .limit(10)
 
+    if(workoutReadOwnerRef.current!==userId)return
     if (error) {
       setTogetherReady(false)
       return
@@ -1778,7 +1796,8 @@ function App() {
       .order('created_at',{ascending:false})
       .limit(1)
 
-    if (sessions?.[0]) setActiveSession(sessions[0])
+    if(workoutReadOwnerRef.current!==userId)return
+    if (sessions?.[0]&&!selectedSharedSessionRef.current) setActiveSession(sessions[0])
   }
 
   useEffect(() => {
@@ -2789,13 +2808,16 @@ function App() {
   }
 
   const refreshTogether = async sessionId => {
-    if (!sessionId) return
+    const owner=session?.user?.id
+    if (!owner||!sessionId||selectedSharedSessionRef.current?.id!==sessionId||workoutReadOwnerRef.current!==owner) return
+    const current=sharedRefreshGuard.current.begin(owner,sessionId)
     const [{data:sessionData},{data:people},{data:results},{data:maxRows}] = await Promise.all([
       supabase.from('shared_sessions').select('*').eq('id',sessionId).single(),
       supabase.from('session_participants').select('*').eq('session_id',sessionId).order('joined_at'),
       supabase.from('session_results').select('*').eq('session_id',sessionId).order('updated_at',{ascending:false}),
       supabase.rpc('shared_session_one_rep_maxes',{target_session:sessionId}),
     ])
+    if(!current(workoutReadOwnerRef.current,selectedSharedSessionRef.current?.id))return
     if (sessionData) setActiveSession(sessionData)
     setParticipants(people || [])
     setSessionResults(results || [])
@@ -2809,22 +2831,23 @@ function App() {
   }
 
   useEffect(() => {
-    if (!activeSession?.id || togetherReady !== true) return
-    refreshTogether(activeSession.id)
-    const timer = setInterval(() => refreshTogether(activeSession.id),5000)
-    return () => clearInterval(timer)
-  },[activeSession?.id,togetherReady])
+    if (!session?.user?.id||!activeSession?.id || togetherReady !== true || (activeTab!=='together'&&!sharedWorkoutActive)) return
+    return createVisiblePoll(()=>refreshTogether(activeSession.id),{intervalMs:5000})
+  },[session?.user?.id,activeSession?.id,togetherReady,activeTab,sharedWorkoutActive])
 
   const refreshFriends = async () => {
     if(!session?.user)return
     const userId=session.user.id
+    if(workoutReadOwnerRef.current!==userId)return
+    const current=friendsRefreshGuard.current.begin(userId,'friends')
     const {data,error}=await supabase.from('workset_friendships')
       .select('*')
       .or(`requester_user_id.eq.${userId},addressee_user_id.eq.${userId}`)
       .order('created_at',{ascending:false})
+    if(!current(workoutReadOwnerRef.current,'friends'))return
     if(error)return
 
-    const rows=data||[]
+    const rows=(data||[]).filter(row=>row.requester_user_id===userId||row.addressee_user_id===userId)
     const accepted=[]
     const incoming=[]
     const outgoing=[]
@@ -2897,8 +2920,9 @@ function App() {
   }
 
   const refreshTogetherLobby = async () => {
-    if(!session?.user)return
-    await refreshFriends()
+    const userId=session?.user?.id
+    if(!userId||workoutReadOwnerRef.current!==userId)return
+    const current=lobbyRefreshGuard.current.begin(userId,'lobby')
     const [{data:invites},{data:memberships}]=await Promise.all([
       supabase.from('together_invites').select('*')
         .eq('recipient_user_id',session.user.id)
@@ -2909,23 +2933,24 @@ function App() {
         .eq('user_id',session.user.id)
         .order('joined_at',{ascending:false})
         .limit(8),
+      refreshFriends(),
     ])
+    if(!current(workoutReadOwnerRef.current,'lobby'))return
     setIncomingTogetherInvites(invites||[])
     const ids=[...new Set((memberships||[]).map(row=>row.session_id).filter(Boolean))]
     if(!ids.length){setRecentTogetherSessions([]);return}
     const {data:sessions}=await supabase.from('shared_sessions').select('*').in('id',ids)
+    if(!current(workoutReadOwnerRef.current,'lobby'))return
     const order=new Map(ids.map((id,index)=>[id,index]))
     setRecentTogetherSessions((sessions||[])
-      .filter(row=>row.id!==activeSession?.id)
+      .filter(row=>row.id!==selectedSharedSessionRef.current?.id)
       .sort((a,b)=>(order.get(a.id)??99)-(order.get(b.id)??99))
       .slice(0,4))
   }
 
   useEffect(()=>{
     if(!session?.user)return
-    refreshTogetherLobby()
-    const timer=setInterval(refreshTogetherLobby,activeTab==='together'?10000:30000)
-    return()=>clearInterval(timer)
+    return createVisiblePoll(refreshTogetherLobby,{intervalMs:activeTab==='together'?10000:30000})
   },[session?.user?.id,activeTab,activeSession?.id])
 
   const sendTogetherInvite = async () => {
