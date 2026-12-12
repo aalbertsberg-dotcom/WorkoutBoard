@@ -44,19 +44,9 @@ function AccountInbox({
   const selectionVersion=useRef(0)
   const sending=useRef(false)
   const composerRef=useRef(null)
+  const panelRef=useRef(null)
+  const messageListRef=useRef(null)
   const [sendStatus,setSendStatus]=useState('')
-  // Keep the focused composer above a resized mobile keyboard.
-  useEffect(()=>{
-    const viewport=window.visualViewport
-    let frame=0
-    const reveal=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{
-      const form=composerRef.current
-      if(form?.contains(document.activeElement))form.scrollIntoView({block:'nearest',behavior:'instant'})
-    })}
-    viewport?.addEventListener('resize',reveal)
-    window.addEventListener('resize',reveal)
-    return()=>{cancelAnimationFrame(frame);viewport?.removeEventListener('resize',reveal);window.removeEventListener('resize',reveal)}
-  },[])
   useEffect(()=>setSendStatus(''),[activeChat])
   const viewRef=useRef(view)
   viewRef.current=view
@@ -68,15 +58,47 @@ function AccountInbox({
       ++messagesVersion.current; ++selectionVersion.current
     }
   },[])
-  const messagesEndRef=useRef(null)
   const followLatest=useRef(true)
   const [awayFromLatest,setAwayFromLatest]=useState(false)
   const unread=notifications.filter(n=>!n.read_at).length
-  const scrollLatest=()=>{
-    const container=messagesEndRef.current?.parentElement
-    if(container){container.scrollTop=container.scrollHeight;followLatest.current=true;setAwayFromLatest(false)}
-  }
-  useLayoutEffect(()=>{if(followLatest.current)scrollLatest()},[activeChat,view,messages.at(-1)?.id])
+  const scrollLatest=useCallback(()=>{
+    const container=messageListRef.current
+    if(container){followLatest.current=true;container.scrollTop=container.scrollHeight;setAwayFromLatest(false)}
+  },[])
+  // Only the message list scrolls inside a conversation. Resizing the keyboard
+  // keeps the composer in view without repeatedly moving the outer page.
+  useLayoutEffect(()=>{
+    if(view!=='messages'||!activeChat)return
+    const panel=panelRef.current,list=messageListRef.current
+    if(!panel||!list)return
+    const viewport=window.visualViewport
+    let frame=0
+    const fit=()=>{
+      const top=viewport?.offsetTop||0
+      const bottom=top+(viewport?.height||window.innerHeight)
+      const nav=document.querySelector('.app-level-mobile-nav')
+      const navRect=nav?.getBoundingClientRect()
+      const visibleBottom=navRect&&navRect.height>0&&getComputedStyle(nav).display!=='none'&&navRect.top>top?Math.min(bottom,navRect.top):bottom
+      const available=visibleBottom-Math.max(top,panel.getBoundingClientRect().top)-8
+      const focused=composerRef.current?.contains(document.activeElement)
+      // On a very short keyboard viewport, let the document move only when
+      // necessary to make room for typing; never move it during message polling.
+      const height=Math.max(220,Math.floor(available))
+      panel.style.setProperty('--ws-chat-height',height+'px')
+      if(focused&&composerRef.current.getBoundingClientRect().bottom>visibleBottom+2){
+        composerRef.current.scrollIntoView({block:'nearest',behavior:'instant'})
+      }
+      if(followLatest.current)scrollLatest()
+    }
+    const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(fit)}
+    fit()
+    const observer=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(followLatest.current)scrollLatest()}):null
+    observer?.observe(list)
+    viewport?.addEventListener('resize',schedule)
+    window.addEventListener('resize',schedule)
+    return()=>{cancelAnimationFrame(frame);observer?.disconnect();viewport?.removeEventListener('resize',schedule);window.removeEventListener('resize',schedule);panel.style.removeProperty('--ws-chat-height')}
+  },[activeChat,view,scrollLatest])
+  useLayoutEffect(()=>{if(followLatest.current)scrollLatest()},[activeChat,view,messages,scrollLatest])
   const trackMessageScroll=e=>{
     const el=e.currentTarget
     const nearBottom=el.scrollHeight-el.scrollTop-el.clientHeight<=48
@@ -135,7 +157,9 @@ function AccountInbox({
       .order('created_at',{ascending:false}).limit(100)
     if(!mounted.current||version!==messagesVersion.current||activeChatRef.current!==id)return false
     if(loadError){setError('Messages: '+loadError.message);return false}
-    setMessages(Array.isArray(data)?data.filter(row=>row&&typeof row.id==='string'&&typeof row.body==='string').slice().reverse():[])
+    const next=Array.isArray(data)?data.filter(row=>row&&row.chat_id===id&&typeof row.id==='string'&&typeof row.body==='string').slice().reverse():[]
+    // Polls with identical content must not repaint or reset the reading position.
+    setMessages(current=>current.length===next.length&&current.every((row,i)=>row.id===next[i].id&&row.body===next[i].body&&row.created_at===next[i].created_at&&row.sender_user_id===next[i].sender_user_id)?current:next)
     setMessagesLoaded(true)
     return true
   },[userId])
@@ -374,7 +398,7 @@ function AccountInbox({
   }
 
   return <section className="ws-inbox-page" aria-label="WorkSet inbox">
-    <div className="ws-inbox-panel ws-inbox-inline">
+    <div ref={panelRef} className={'ws-inbox-panel ws-inbox-inline'+(view==='messages'&&activeChat?' ws-inbox-conversation':'')}>
       <div className="ws-inbox-top"><strong>Inbox &amp; messages</strong></div>
       <div className="ws-inbox-tabs">
         <button type="button" className={view==='notifications'?'selected':''} onClick={()=>{setView('notifications');onNavigation?.('notifications')}}>Notifications{unread>0?' ('+unread+')':''}</button>
@@ -409,18 +433,19 @@ function AccountInbox({
       </>:<>
         {activeChat?<div className="ws-chat-thread">
           <div className="ws-chat-thread-head"><button type="button" onClick={()=>{++selectionVersion.current;++messagesVersion.current;activeChatRef.current='';onNavigation?.('messages');setActiveChat('');setMessages([]);setMessagesLoaded(false);setGroupNames({})}}>←</button><strong>{chatLabel(current)}</strong></div>
-          <div className="ws-chat-messages" aria-live="polite" onScroll={trackMessageScroll}>
+          <div className="ws-chat-reading-area">
+          <div ref={messageListRef} className="ws-chat-messages" aria-live="polite" aria-label="Conversation messages" tabIndex={0} onScroll={trackMessageScroll}>
             {!messages.length&&<p className="ws-inbox-empty" role="status">{messagesLoaded?'Start the conversation.':error?'Messages could not load.':'Loading messages…'}</p>}
             {messages.map(m=><div className={'ws-chat-bubble '+(m.sender_user_id===userId?'mine':'theirs')} key={m.id}>
               <small>{displaySender(m.sender_user_id)} · {formatTime(m.created_at)}</small>
               <div>{m.body}</div>
             </div>)}
-            <div ref={messagesEndRef}/>
           </div>
           {awayFromLatest&&<button type="button" className="ws-chat-latest" onClick={scrollLatest}>↓ Latest messages</button>}
+          </div>
           {sendStatus&&<p className="ws-chat-send-status" role="status">{sendStatus}</p>}
           <form ref={composerRef} className="ws-chat-composer" onSubmit={send}>
-            <textarea aria-label="Write a message" value={draft} onFocus={()=>requestAnimationFrame(()=>composerRef.current?.scrollIntoView({block:'nearest',behavior:'instant'}))} onChange={e=>{setDraft(e.target.value);if(!sending.current)setSendStatus('')}} maxLength={2000} rows={2} placeholder="Write a message…"/>
+            <textarea aria-label="Write a message" value={draft} onChange={e=>{setDraft(e.target.value);if(!sending.current)setSendStatus('')}} maxLength={2000} rows={2} placeholder="Write a message…"/>
             <button type="submit" disabled={busy||!draft.trim()}>Send</button>
           </form>
         </div>:<div className="ws-inbox-scroll">
