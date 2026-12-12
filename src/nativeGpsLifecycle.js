@@ -53,3 +53,24 @@ export function checkNativeGpsFix({start,stop,signal,timeoutMs=15000}){
     }).catch(error=>finish(error))
   })
 }
+
+// Android can retain a registered watcher even after its callbacks stop.
+// Restart once per uninterrupted outage, only while the workout is visible.
+// A fresh callback re-arms recovery; permission denial requires user action.
+export function createNativeGpsRecovery({staleMs=30000,now=Date.now}={}){
+  let since=null,attempted=false,blocked=false
+  return {
+    begin(){since=now();attempted=false;blocked=false},
+    end(){since=null;attempted=false;blocked=false},
+    received(timestamp){
+      const time=Number(timestamp),current=now()
+      if(!Number.isFinite(time)||time<current-staleMs||time>current+5000)return
+      since=current;attempted=false;blocked=false
+    },
+    failed(code){if(code===1)blocked=true},
+    shouldRestart({running,visible}={}){
+      if(!running||!visible||blocked||attempted||since===null||now()-since<staleMs)return false
+      attempted=true;return true
+    }
+  }
+}

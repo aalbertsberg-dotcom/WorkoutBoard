@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { MIN_MOVING_SPEED_MPS,paceIsMeaningful,hasReliableOutdoorRoute,hasRecordingGaps,hasLiveGpsFix,gpsJitterFloorMeters,shouldSplitGpsTrack,gpsMovementAssessment,isNewGpsFix } from './trackingRules'
+import { MIN_MOVING_SPEED_MPS,paceIsMeaningful,hasReliableOutdoorRoute,hasRecordingGaps,hasLiveGpsFix,gpsJitterFloorMeters,shouldSplitGpsTrack,gpsMovementAssessment,retainGpsMovementCandidate,isNewGpsFix } from './trackingRules'
 import { createMotionStepCounter,effectiveSteps,readMotionMagnitude,initialMotionAccess,gpsMarkerCount } from './stepTracking'
 import { canTrackInBackground,nativeGpsDeviceName,startNativeLocationWatch,stopNativeLocationWatch,checkNativeLocation,openNativeLocationSettings } from './nativeLocation'
 import PocketMode from './PocketMode'
-import {createNativeGpsWatcher,nativeGpsError} from './nativeGpsLifecycle.js'
+import {createNativeGpsWatcher,createNativeGpsRecovery,nativeGpsError} from './nativeGpsLifecycle.js'
 import {describeOutdoorGps} from './gpsStatus.js'
 
 export const METERS_PER_MILE=1609.344
@@ -117,11 +117,14 @@ function pointFromPosition(position){
   }
 }
 
-export function RouteMap({points=[],compact=false,provisional=false}){
+export function RouteMap({points=[],compact=false,provisional=false,livePosition=null}){
   const elementRef=useRef(null)
   const mapRef=useRef(null)
   const routeRef=useRef(null)
   const markersRef=useRef([])
+  const liveMarkerRef=useRef(null)
+  const livePositionRef=useRef(livePosition)
+  livePositionRef.current=livePosition
   const [interactive,setInteractive]=useState(false)
 
   useEffect(()=>{
@@ -159,16 +162,34 @@ export function RouteMap({points=[],compact=false,provisional=false}){
       if(!interactive||!map._loaded)map.fitBounds(L.latLngBounds(coords),{padding:[22,22],maxZoom:17})
     }
     const markerCount=gpsMarkerCount(coords.length,provisional)
-    if(markerCount===1){
+    if(markerCount===1&&!livePositionRef.current){
       const current=L.circleMarker(coords.at(-1),{radius:6,weight:3,fillOpacity:1}).addTo(map).bindTooltip('Current location')
       markersRef.current.push(current)
     }else if(markerCount===2){
       const start=L.circleMarker(coords[0],{radius:6,weight:3,fillOpacity:1}).addTo(map).bindTooltip('Start')
-      const finish=L.circleMarker(coords.at(-1),{radius:6,weight:3,fillOpacity:1}).addTo(map).bindTooltip('Current location')
-      markersRef.current.push(start,finish)
+      markersRef.current.push(start)
+      if(!livePositionRef.current){
+        const finish=L.circleMarker(coords.at(-1),{radius:6,weight:3,fillOpacity:1}).addTo(map).bindTooltip('Current location')
+        markersRef.current.push(finish)
+      }
     }
     requestAnimationFrame(()=>map.invalidateSize())
-  },[points,compact,provisional,interactive])
+  },[points,compact,provisional,interactive,Boolean(livePosition)])
+
+  // Display the most recent usable fix independently of confirmed distance.
+  // Never append this preview point to the recorded polyline or saved route.
+  useEffect(()=>{
+    const map=mapRef.current
+    if(!map)return
+    if(!livePosition){liveMarkerRef.current?.remove();liveMarkerRef.current=null;return}
+    const coords=[livePosition.lat,livePosition.lng]
+    if(!liveMarkerRef.current)liveMarkerRef.current=L.circleMarker(coords,{radius:7,weight:2,color:'#ffffff',fillColor:'#2489ff',fillOpacity:1}).addTo(map).bindTooltip('Live GPS position (distance confirmed separately)')
+    else liveMarkerRef.current.setLatLng(coords)
+    if(!interactive){
+      if(points.length<2)map.setView(coords,16,{animate:false})
+      else if(!map.getBounds().pad(-0.1).contains(coords))map.panTo(coords,{animate:false})
+    }
+  },[livePosition,points,interactive])
 
   useEffect(()=>{
     const map=mapRef.current
@@ -179,11 +200,11 @@ export function RouteMap({points=[],compact=false,provisional=false}){
     map.scrollWheelZoom.disable()
   },[interactive])
 
-  useEffect(()=>()=>{mapRef.current?.remove();mapRef.current=null},[])
+  useEffect(()=>()=>{mapRef.current?.remove();mapRef.current=null;liveMarkerRef.current=null},[])
 
   return <div className="outdoor-map-frame">
     <div className="outdoor-map-controls"><small>{interactive?'Drag or pinch to explore':'Scroll normally · route follows GPS'}</small><button type="button" aria-pressed={interactive} onClick={()=>setInteractive(value=>!value)}>{interactive?'Done exploring':'Explore map'}</button></div>
-    <div className={'outdoor-route-map'+(compact?' compact':'')+(interactive?' map-interactive':' map-scroll-safe')} ref={elementRef}/>
+    <div className={'outdoor-route-map'+(compact?' compact':'')+(interactive?' map-interactive':' map-scroll-safe')} ref={elementRef} data-live-lat={livePosition?.lat} data-live-lng={livePosition?.lng}/>
   </div>
 }
 
@@ -194,8 +215,11 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
   const watchRef=useRef(null)
   const lastGpsFixAtRef=useRef(null)
   const candidateMovementRef=useRef(null)
+  const [livePosition,setLivePosition]=useState(null)
   const nativeWatcherRef=useRef(null)
   if(!nativeWatcherRef.current)nativeWatcherRef.current=createNativeGpsWatcher({start:startNativeLocationWatch,stop:stopNativeLocationWatch})
+  const nativeRecoveryRef=useRef(null)
+  if(!nativeRecoveryRef.current)nativeRecoveryRef.current=createNativeGpsRecovery()
   const nativeCheckRef=useRef(null)
   useEffect(()=>()=>nativeCheckRef.current?.abort(),[])
   const wakeLockRef=useRef(null)
@@ -277,6 +301,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
     // A cached/out-of-order browser fix is not a GPS outage. Ignore it rather
     // than falsely marking the saved route partial after a page resumes.
     if(!isNewGpsFix(last,nextPoint)||!isNewGpsFix(lastGpsFixAtRef.current==null?null:{t:lastGpsFixAtRef.current},nextPoint))return
+    if(canTrackInBackground())nativeRecoveryRef.current.received(nextPoint.t)
     const health=recordGpsHeartbeat({
       received:gpsHeartbeatRef.current.received+1,
       last_received_at:new Date(nextPoint.t).toISOString(),
@@ -288,6 +313,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
       setMessage('GPS fix is too inaccurate (±'+Math.round(nextPoint.a)+' m). Waiting for a better signal…')
       return
     }
+    setLivePosition(nextPoint)
     // GPS heartbeat: a stationary fix is not a lost signal.
     const precedingFixTime=lastGpsFixAtRef.current??last?.t??null
     const missingUpdates=precedingFixTime!=null&&
@@ -324,11 +350,10 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
         const decision=gpsMovementAssessment({
           distanceMeters:segment,currentAccuracy:nextPoint.a,
           previousAccuracy:last.a,reportedSpeed:nextPoint.s,
-          priorCandidateDistance:candidateDistance,
+          priorCandidateDistance:candidateDistance,activity,
         })
         if(!decision.accept){
-          candidateMovementRef.current=decision.pending
-            ?{anchorTime:last.t,distance:segment}:null
+          candidateMovementRef.current=retainGpsMovementCandidate(prior,{anchorTime:last.t,distance:segment,decision})
           // Once a route exists, individual noisy fixes are normal. Do not
           // replace the active "Recording route" message with "GPS acquired".
           const recording=points.length>=2&&Number(prev.distance_m||0)>0
@@ -389,17 +414,17 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
     onChangeRef.current?.(next)
     lastGpsHeartbeatSaveRef.current=Date.now()
     setMessage(nextPoint.gap_reason==='no_updates'
-      ? 'GPS paused while screen was locked · gap marked'
+      ? 'GPS updates were interrupted · gap marked'
       : 'GPS locked')
   }
 
-  const stopWatch=()=>{
+  const stopWatch=(preserveFix=false)=>{
     if(watchRef.current!=null&&navigator.geolocation){
       navigator.geolocation.clearWatch(watchRef.current)
       watchRef.current=null
     }
     candidateMovementRef.current=null
-    lastGpsFixAtRef.current=null
+    if(!preserveFix)lastGpsFixAtRef.current=null
     nativeWatcherRef.current.stop()
   }
 
@@ -464,6 +489,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
       setMessage('Waiting for '+nativeGpsDeviceName()+' GPS location…')
       await nativeWatcherRef.current.start(pushPosition,error=>{
         const code=nativeGpsError(error)
+        nativeRecoveryRef.current.failed(code)
         recordGpsHeartbeat({error_code:code,error_at:new Date().toISOString()},true)
         if(code===1)setPermission('denied')
         setMessage(code===1?'Location blocked. Allow precise location in WorkSet app settings and retry.':'Native GPS unavailable. Try Retry GPS before continuing.')
@@ -501,8 +527,10 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
   }
 
   useEffect(()=>{
-    if(running)startWatch()
+    if(running){nativeRecoveryRef.current.begin();startWatch()}
     else{
+      nativeRecoveryRef.current.end()
+      setLivePosition(null)
       setPocketLocked(false)
       stopWatch()
       releaseWakeLock()
@@ -512,20 +540,36 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
         onChange?.(next)
       }
     }
-    return()=>{stopWatch();releaseWakeLock()}
+    return()=>{nativeRecoveryRef.current.end();stopWatch();releaseWakeLock()}
   },[running,activity])
 
   useEffect(()=>{
+    if(!running)return
+    const native=canTrackInBackground()
+    const recover=()=>{
+      if(!native||!nativeRecoveryRef.current.shouldRestart({
+        running:runningRef.current,visible:document.visibilityState==='visible'
+      }))return
+      // Do not restart healthy watches or fabricate the missing route segment.
+      stopWatch(true)
+      startWatch()
+      setMessage('GPS updates stopped · reconnecting once. If needed, tap Retry GPS.')
+    }
     const onVisible=()=>{
-      if(document.visibilityState==='visible'&&running){
+      if(document.visibilityState==='visible'&&runningRef.current){
         requestWakeLock()
-        if(watchRef.current==null&&!nativeWatcherRef.current.busy)startWatch()
-      }else if(document.visibilityState!=='visible'&&running){
+        if(native)recover()
+        else if(watchRef.current==null)startWatch()
+      }else if(document.visibilityState!=='visible'&&runningRef.current){
         setWakeStatus('hidden')
       }
     }
+    // Watchdog is foreground-only; never start a location foreground service
+    // from a hidden app. A suspended WebView is recovered when visible again.
+    const timer=native?setInterval(recover,5000):null
     document.addEventListener('visibilitychange',onVisible)
-    return()=>document.removeEventListener('visibilitychange',onVisible)
+    window.addEventListener('focus',onVisible)
+    return()=>{if(timer!=null)clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('focus',onVisible)}
   },[running,activity])
 
   // Motion sensors are an optional, approximate step counter in supporting browsers.
@@ -645,7 +689,8 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
   }
   const retryGps=()=>{
     if(!running)return
-    stopWatch()
+    nativeRecoveryRef.current.begin()
+    stopWatch(true)
     setMessage('Restarting GPS watch…')
     startWatch()
   }
@@ -678,7 +723,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
       {canTrackInBackground()&&permission==='denied'&&<button type="button" className="secondary-action" onClick={()=>openNativeLocationSettings().catch(()=>setMessage('Open WorkSet location permissions in phone Settings.'))}>Open location settings</button>}
       {running&&(gpsStale||permission==='denied'||!gpsReady)&&
         <button type="button" className="secondary-action" onClick={retryGps}>Retry GPS</button>}
-      {running&&gpsReady&&<small>GPS updates are arriving. Distance counts only confirmed movement.</small>}
+      {running&&gpsReady&&<small>Live position follows GPS. Distance is added once movement is confirmed.</small>}
       {!running&&gpsCheckResult&&<small role="status">{gpsCheckResult}</small>}
     </div>
     {running&&<div className="outdoor-pocket-control">
@@ -698,7 +743,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
     />}
 
     {liveFix
-      ? <><RouteMap points={current.points} provisional={!credibleRoute}/>
+      ? <><RouteMap points={current.points} provisional={!credibleRoute} livePosition={running?livePosition:null}/>
           {partialRoute&&<p className="outdoor-route-preview-note">GPS gap detected: unrecorded distance was not counted. No distance is invented across missing fixes.</p>}
            {!credibleRoute&&!partialRoute&&<p className="outdoor-route-preview-note">Live GPS preview · short distances are approximate. A longer, reliable route is needed to save the map.</p>}
         </>

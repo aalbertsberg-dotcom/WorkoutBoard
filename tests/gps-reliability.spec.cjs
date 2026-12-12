@@ -179,3 +179,18 @@ test('Route map permits page scrolling until Explore map is explicitly selected'
  await page.getByRole('button',{name:'Done exploring'}).click()
  await expect(map).toHaveCSS('touch-action','pan-y')
 })
+
+
+test('Live map follows frequent walking fixes before confirmed distance starts',async({page})=>{
+ await openGps(page)
+ await page.getByRole('button',{name:'Start mock walk'}).click()
+ await expect.poll(()=>page.evaluate(()=>window.__gps.startCount)).toBe(1)
+ const t=Date.now()-25000
+ await page.evaluate(t=>{window.__gps.emit(30.4,12,0,t);window.__gps.emit(30.40002,12,0,t+1000)},t)
+ const map=page.locator('.outdoor-route-map')
+ await expect(map).toHaveAttribute('data-live-lat','30.40002')
+ await expect(page.locator('#gps-distance')).toHaveText('0')
+ await page.evaluate(t=>{for(let i=3;i<=24;i++)window.__gps.emit(30.4+i*0.0000108,12,0,t+i*1000)},t)
+ await expect.poll(async()=>Number(await page.locator('#gps-distance').innerText())).toBeGreaterThan(20)
+ await expect(page.locator('.outdoor-gps-status b')).toContainText('Recording route')
+})

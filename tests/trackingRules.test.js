@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   quickSetWeight,validWeightDraft,validRepsDraft,displayedSetWeight,recordedWeightValue,
   canFinishQuickCardio,hasReliableOutdoorRoute,paceIsMeaningful,withoutUnreliableRoute,
-  hasLiveGpsFix,gpsJitterFloorMeters,outdoorDistancePresentation,shouldSplitGpsTrack,hasRecordingGaps,hasVerifiedOutdoorRoute,gpsMovementAssessment,autosaveDelayMs,isNewGpsFix,parseManualCardioDurationSeconds,effectiveCardioDurationSeconds,quickCardioElapsedSeconds,parseManualCardioDistance,workoutDistancePresentation
+  hasLiveGpsFix,gpsJitterFloorMeters,outdoorDistancePresentation,shouldSplitGpsTrack,hasRecordingGaps,hasVerifiedOutdoorRoute,gpsMovementAssessment,retainGpsMovementCandidate,autosaveDelayMs,isNewGpsFix,parseManualCardioDurationSeconds,effectiveCardioDurationSeconds,quickCardioElapsedSeconds,parseManualCardioDistance,workoutDistancePresentation
 } from '../src/trackingRules.js'
 
 test('erasing 135 stays erased even when a previous set offers 135',()=>{
@@ -313,4 +313,28 @@ test('manual quick adjustment respects cleared values, zero and bounds',()=>{
  for(const current of ['',null,undefined,'.','NaN','-1','2000'])assert.equal(quickSetWeight(current,5),null)
  assert.equal(quickSetWeight('0',-5),null)
  assert.equal(quickSetWeight('100',10),null)
+})
+
+
+test('one-second walking fixes accumulate confirmation instead of resetting the baseline',()=>{
+ for(const [accuracy,speed] of [[5,0],[12,0],[15,1.2],[40,0]]){
+  let candidate=null,firstAccepted=null
+  for(let second=1;second<=60;second++){
+   const distance=second*1.2
+   const decision=gpsMovementAssessment({distanceMeters:distance,currentAccuracy:accuracy,previousAccuracy:accuracy,reportedSpeed:speed,priorCandidateDistance:candidate?.distance,activity:'walk'})
+   if(decision.accept){firstAccepted=second;break}
+   candidate=retainGpsMovementCandidate(candidate,{anchorTime:1,distance,decision})
+  }
+  assert.ok(firstAccepted!==null,'walk never confirmed at '+accuracy+'m')
+  assert.ok(firstAccepted<=(accuracy===40?42:20),'walking confirmation too slow: '+firstAccepted+'s')
+ }
+})
+test('stationary oscillation does not turn into distance with retained candidates',()=>{
+ let candidate=null
+ for(let i=0;i<50;i++){
+  const distance=[0,5,9,8,6,10,7,3][i%8]
+  const decision=gpsMovementAssessment({distanceMeters:distance,currentAccuracy:5,previousAccuracy:5,reportedSpeed:0,priorCandidateDistance:candidate?.distance,activity:'walk'})
+  assert.equal(decision.accept,false)
+  candidate=retainGpsMovementCandidate(candidate,{anchorTime:1,distance,decision})
+ }
 })

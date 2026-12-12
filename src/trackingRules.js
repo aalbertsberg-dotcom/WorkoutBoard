@@ -38,7 +38,7 @@ export function gpsJitterFloorMeters(currentAccuracy,lastAccuracy) {
 // A single wandering GPS fix must not turn a stationary indoor session into a walk.
 export function gpsMovementAssessment({
   distanceMeters=0,currentAccuracy=12,previousAccuracy=12,
-  reportedSpeed=null,priorCandidateDistance=null
+  reportedSpeed=null,priorCandidateDistance=null,activity=''
 }={}){
   const distance=Math.max(0,Number(distanceMeters)||0)
   const validAccuracy=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))
@@ -55,7 +55,10 @@ export function gpsMovementAssessment({
   const lowSpeed=knownSpeed&&speed<0.45
   const strongMotion=knownSpeed&&speed>=0.65
   const goodFix=quality<=8
-  const minimumMeters=Math.max(5,Math.min(40,quality*(strongMotion&&goodFix?0.85:1.65)))
+  // A credible walking speed with usable accuracy can reduce the gate, but
+  // still requires progressive confirmation unless accuracy is excellent.
+  const walkingSpeed=activity==='walk'&&strongMotion&&speed<=3&&quality<=20&&validAccuracy(currentAccuracy)&&validAccuracy(previousAccuracy)
+  const minimumMeters=Math.max(5,Math.min(40,quality*(strongMotion&&goodFix?0.85:walkingSpeed?1:1.65)))
   if(lowSpeed&&distance<minimumMeters)
     return {accept:false,pending:false,reason:'stationary',minimumMeters}
   if(distance<minimumMeters)return {accept:false,pending:false,reason:'noise',minimumMeters}
@@ -67,6 +70,19 @@ export function gpsMovementAssessment({
       return {accept:false,pending:true,reason:lowSpeed&&Number.isFinite(previous)?'stationary':'awaiting-consistency',minimumMeters}
   }
   return {accept:true,pending:false,reason:'movement',minimumMeters}
+}
+
+// Keep the first eligible candidate as the confirmation baseline. At 1 Hz,
+// a slow walk advances only 1–2 m per fix, so replacing the baseline every
+// time would require an impossible 3–8 m jump between consecutive samples.
+// Reset the baseline on meaningful retreat, a new anchor or rejected noise.
+export function retainGpsMovementCandidate(prior,{anchorTime,distance,decision}){
+  if(!decision?.pending||!Number.isFinite(distance))return null
+  if(!prior||prior.anchorTime!==anchorTime)return {anchorTime,distance,peak:distance}
+  const peak=Math.max(prior.peak??prior.distance,distance)
+  const retreat=Math.max(3,decision.minimumMeters*0.15)
+  if(peak-distance>=retreat)return {anchorTime,distance,peak:distance}
+  return {...prior,peak}
 }
 
 export function validWeightDraft(value) {

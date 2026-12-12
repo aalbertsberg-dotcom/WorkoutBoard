@@ -3,6 +3,11 @@ name: WorkSet native compatibility validation
 # Compile both native wrappers without signing or publishing an APK/IPA.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - '.github/android-release-request.txt'
   pull_request:
     branches: [main]
     paths:
