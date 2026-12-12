@@ -22,3 +22,17 @@ Before making FatSecret records loggable, obtain appropriate provider rights or 
 Deploy nutrition-search with verify_jwt false because its handler explicitly verifies every caller through Supabase Auth getUser. The function validates CORS origins, limits searches per caller per running isolate, and never exposes provider credentials.
 
 Test USDA search, FatSecret preview, existing packaged-food lookups, calorie totals, and Android/iPhone layouts. Missing secrets result in unconfigured providers and leave Open Food Facts available.
+
+## Operator troubleshooting (sanitized diagnostics)
+After the diagnostics candidate is deployed, inspect Edge Function logs for `workset-fatsecret-diagnostic` and `workset-nutrition-provider`. The first distinguishes OAuth token exchange from food search; only the stage, HTTP status, documented numeric code and generic category are logged. Do not print access tokens, credentials, provider error descriptions, food queries or user identifiers.
+
+| Category/code | Action |
+| --- | --- |
+| Token authentication failure | Check current client credentials in provider settings and Supabase secrets; do not paste them into chat or logs. |
+| Search code 13 | Token invalid. One bounded refresh/retry is automatic. |
+| Search code 14 | Verify the configured OAuth scope and endpoint entitlement. |
+| Search code 21 | Verify the provider IP allowlist requirements and the supported deployment egress arrangement. Do not bypass provider access restrictions. |
+| 11/12 or HTTP 429 | Quota/rate limit; avoid repeated searches. |
+| 24 or HTTP 408/504 | Provider timeout; retry later. |
+
+Reference: https://platform.fatsecret.com/docs/guides/error-codes. Confirm a signed-in search returns actual relevant results before marking restaurant search restored. Preview-only licensing and retention restrictions remain unchanged.

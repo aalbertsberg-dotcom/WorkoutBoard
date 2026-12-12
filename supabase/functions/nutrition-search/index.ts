@@ -4,7 +4,7 @@
 // FatSecret's storable-data terms permit only food_id / serving_id retention. The
 // results returned here are live SEARCH PREVIEWS only and must not be saved to the diary.
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
-import { fatSecretFailure, fatSecretErrorCode } from "./fatSecretDiagnostics.js";
+import { fatSecretFailure, fatSecretErrorCode, fatSecretTokenFailure } from "./fatSecretDiagnostics.js";
 import { normalizeUsdaSearchFood } from "./usdaNutrition.js";
 import { planFoodSearch, rankFoodMatch, restaurantItemMatches, fatSecretSearchUrl } from "./foodSearchPlan.js";
 
@@ -133,9 +133,16 @@ const accessToken = async () => {
     body: "grant_type=client_credentials&scope=basic",
     signal: AbortSignal.timeout(8000),
   });
-  if (!response.ok) throw Error("FatSecret authentication unavailable (" + response.status + ")");
-  const data = await response.json();
-  if (!data?.access_token) throw Error("FatSecret token response invalid");
+  const data = await response.json().catch(()=>null);
+  if (!response.ok || data?.error) {
+    const status = fatSecretTokenFailure(data?.error,response.status);
+    console.warn("workset-fatsecret-diagnostic",JSON.stringify({stage:"token",http:response.status,status}));
+    throw Error("workset-provider:"+status);
+  }
+  if (typeof data?.access_token !== "string" || !data.access_token.trim()) {
+    console.warn("workset-fatsecret-diagnostic",JSON.stringify({stage:"token",http:response.status,status:"invalid_response"}));
+    throw Error("workset-provider:unavailable");
+  }
   tokenState.token = String(data.access_token);
   tokenState.expiresAt = Date.now() + Math.max(300, Math.min(86400, Number(data.expires_in) || 3600)) * 1000;
   return tokenState.token;
@@ -163,11 +170,11 @@ const queryFatSecret = async (term: string) => {
         token=await accessToken();
         if(token)return request(query,page,false);
       }
-      console.warn("workset-fatsecret-diagnostic",JSON.stringify({code,http:response.status,status}));
+      console.warn("workset-fatsecret-diagnostic",JSON.stringify({stage:"search",code,http:response.status,status}));
       throw Error("workset-provider:"+status);
     }
     if(!data||typeof data!=="object"||!("foods" in data)){
-      console.warn("workset-fatsecret-diagnostic",JSON.stringify({status:"invalid_response",http:response.status}));
+      console.warn("workset-fatsecret-diagnostic",JSON.stringify({stage:"search",status:"invalid_response",http:response.status}));
       throw Error("workset-provider:unavailable");
     }
     let items=data?.foods?.food||[];
