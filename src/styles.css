@@ -9989,5 +9989,5 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .ws-notification-actions{flex-wrap:wrap}
 @media(max-width:700px){
  html:not(.workset-native-android) .app-level-mobile-nav{padding-bottom:max(7px,env(safe-area-inset-bottom,0px))!important}
- html:not(.workset-native-android) .app{padding-bottom:max(112px,calc(100px + env(safe-area-inset-bottom,0px)))!important}
+ html:not(.workset-native-android):not(.workset-chat-keyboard) .app{padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))!important}
 }
