@@ -1257,6 +1257,8 @@ function App() {
   const [plannedBackCancelRequest,setPlannedBackCancelRequest] = useState(0)
   const plannedTodayRef=useRef(null)
   plannedTodayRef.current=plannedToday
+  const visibleWorkoutRef=useRef(false)
+  visibleWorkoutRef.current=Boolean(activeTab==='today'&&!dataLoading&&!showRegularToday&&!completionSummary&&plannedToday)
   const [pendingWorkoutStart,setPendingWorkoutStart] = useState(null)
   const [freeBuilderOpen,setFreeBuilderOpen]=useState(false)
   const smartStarting=useRef(false)
@@ -1325,7 +1327,7 @@ function App() {
     const nestedBack=new Event('workset-native-back',{cancelable:true})
     if(!window.dispatchEvent(nestedBack))return
     const action=androidBackAction({
-      activeWorkout:Boolean(plannedTodayRef.current&&!showRegularToday),
+      activeWorkout:visibleWorkoutRef.current,
       deleteDialog:Boolean(completedDeletePrompt),
       completion:Boolean(completionSummary),
       overlay:Boolean(extraWorkoutOpen),
@@ -1449,7 +1451,7 @@ function App() {
         setExtraWorkoutOpen(false)
         return
       }
-      if(plannedTodayRef.current && !next?.worksetWorkout){
+      if(visibleWorkoutRef.current&&plannedTodayRef.current&&(!next?.worksetWorkout||next.workoutId!==plannedTodayRef.current.id)){
         const url=new URL(window.location.href)
         url.hash='workout-'+plannedTodayRef.current.id
         const current={...(next||{}),worksetApp:true,tab:'today',progressSection:'Overview',worksetDepth:Number(next?.worksetDepth||0),worksetWorkout:true,workoutId:plannedTodayRef.current.id}
@@ -2533,12 +2535,13 @@ function App() {
     window.scrollTo({top:0,behavior:'smooth'})
   }
 
-  const openToday = async () => {
+  const openToday = () => {
     setNextDayPreviewOpen(false)
     setExtraWorkoutOpen(false)
-    await refreshTrackedProgramsInfo()
-    await refreshPlannedToday()
+    // Navigate immediately using the current known state. Refresh in the
+    // existing order; a slow connection must not trap the user on another tab.
     navigateTo('today')
+    void refreshTrackedProgramsInfo().then(()=>refreshPlannedToday()).catch(()=>{})
   }
 
   useEffect(() => {

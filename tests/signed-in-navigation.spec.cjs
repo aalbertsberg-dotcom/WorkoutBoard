@@ -1952,3 +1952,29 @@ test('Startup network failure offers retry without overwriting cached workout da
  await page.getByRole('button',{name:'Try again',exact:true}).click()
  await expect(page.getByRole('heading',{name:'Today',exact:true})).toBeVisible({timeout:15000})
 })
+
+test('Back in Settings returns to Me instead of cancelling a background workout',async({page})=>{
+ await signedIn(page,{withStartedStrength:true})
+ await expect(page.locator('.current-set-panel').first().getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ await expect(page.locator('.me-view-settings')).toBeVisible()
+ await page.goBack()
+ await expect(page.locator('.me-view-home')).toBeVisible()
+ await page.getByRole('button',{name:'Today',exact:true}).click()
+ await expect(page.locator('.current-set-panel').first().getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+})
+test('Today opens immediately even when tracking refresh is slow',async({page})=>{
+ await signedIn(page)
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ let release
+ const delay=new Promise(resolve=>release=resolve)
+ await page.route(/\/rest\/v1\/user_program_tracking\?/,async route=>{
+  if(route.request().method()==='GET')await delay
+  await route.fallback()
+ })
+ try{
+  await page.getByRole('button',{name:'Today',exact:true}).click()
+  await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:2500})
+ }finally{release()}
+})
