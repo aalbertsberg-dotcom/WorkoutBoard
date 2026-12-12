@@ -1,0 +1,2 @@
+android-v100027
+2026-12-12 — Owner requested current iOS TestFlight build. Use verified WorkSet 2.16.8 Android release source, not an arbitrary branch. Internal TestFlight upload only; no external beta review or App Store submission.
