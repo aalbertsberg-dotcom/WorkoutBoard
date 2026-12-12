@@ -7,6 +7,7 @@ import {teamStatusSnapshot,teamStatusMatches} from './teamProgress.js'
 export function useTeamProgressPublisher({userId,ready,tracks,planned}){
   const current=useRef(userId);current.current=userId
   const state=useRef({tracks,planned});state.current={tracks,planned}
+  const refresh=useRef(null)
   useEffect(()=>{
     if(!ready||!userId)return
     let stopped=false,busy=false,again=false
@@ -34,9 +35,13 @@ export function useTeamProgressPublisher({userId,ready,tracks,planned}){
       }catch{/* Group status must never prevent saving a workout. */}
       finally{busy=false;if(again){again=false;void sync()}}
     }
+    refresh.current=sync
     sync()
     window.addEventListener('online',sync);window.addEventListener('focus',sync)
     window.addEventListener('workset:team-sharing-updated',sync)
-    return()=>{stopped=true;window.removeEventListener('online',sync);window.removeEventListener('focus',sync);window.removeEventListener('workset:team-sharing-updated',sync)}
-  },[userId,ready,tracks,planned])
+    return()=>{stopped=true;refresh.current=null;window.removeEventListener('online',sync);window.removeEventListener('focus',sync);window.removeEventListener('workset:team-sharing-updated',sync)}
+  },[userId,ready])
+  // Changes during a read coalesce into one follow-up instead of creating
+  // overlapping publisher lifecycles on every workout state update.
+  useEffect(()=>{refresh.current?.()},[tracks,planned])
 }

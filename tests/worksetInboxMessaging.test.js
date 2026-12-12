@@ -80,3 +80,12 @@ test('email endpoint requires caller JWT, matching invitation and recipient opt-
   assert.match(email,/Date\.now\(\)-new Date\(notif\.created_at\)/)
   assert.match(app,/attemptWorksetInviteEmail/)
 })
+
+
+test('automatic chat and team refresh use serialized visible/online polling',()=>{
+ assert.match(inbox,/return createVisiblePoll\(async\(\)=>/)
+ assert.match(groups,/const stop=createVisiblePoll\(async\(\)=>/)
+ const publisher=read('src/useTeamProgressPublisher.js')
+ assert.match(publisher,/\},\[userId,ready\]\)/)
+ assert.match(publisher,/refresh.current\?\.\(\)/)
+})

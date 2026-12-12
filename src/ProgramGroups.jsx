@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
+import {createVisiblePoll} from './visiblePoll.js'
 import {supabase} from './supabase'
 import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import {confirmWorkset} from './worksetDialogs'
@@ -120,13 +121,12 @@ function AccountProgramGroups({session,profile,friends=[],programOptions=[],trac
     setLoadedGroup('');setStatuses([]);setStatusAvailable(false)
     setMembers([]);setPosts([]);setResults([])
     setLoading(true)
-    loadRecaps().finally(()=>{if(activeUserRef.current===userId&&activeGroupRef.current===selectedId)setLoading(false)})
-    const interval=setInterval(()=>{if(document.visibilityState!=='hidden')loadRecaps()},12000)
-    const onFocus=()=>{if(!document.hidden)loadRecaps()}
-    window.addEventListener('focus',onFocus)
-    window.addEventListener('online',onFocus)
-    document.addEventListener('visibilitychange',onFocus)
-    return()=>{++recapRequestVersion.current;clearInterval(interval);window.removeEventListener('focus',onFocus);window.removeEventListener('online',onFocus);document.removeEventListener('visibilitychange',onFocus)}
+    let stopped=false
+    const stop=createVisiblePoll(async()=>{
+      try{await loadRecaps()}finally{if(!stopped&&activeUserRef.current===userId&&activeGroupRef.current===selectedId)setLoading(false)}
+    },{intervalMs:12000})
+    if(navigator.onLine===false)setLoading(false)
+    return()=>{stopped=true;++recapRequestVersion.current;stop()}
   },[userId,selectedId,loadRecaps])
 
   const execute=async(action,success,preferId='')=>{

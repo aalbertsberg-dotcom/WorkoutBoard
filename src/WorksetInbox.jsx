@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
+import {createVisiblePoll} from './visiblePoll.js'
 import {readMessageDrafts,writeMessageDrafts,chatHasUnread,formatMessageTime} from './messagePresentation.js'
 
 // Web-first inbox. The badge polls while the tab is open; browser alerts are
@@ -185,17 +186,12 @@ function AccountInbox({
 
   useEffect(()=>{
     if(!userId||view!=='messages')return
-    loadChats()
-    const interval=setInterval(()=>{
-      if(document.visibilityState==='hidden')return
-      if(view==='messages'){
-        loadChats()
-        if(activeChatRef.current)loadMessages(activeChatRef.current)
-      }
-    },10000)
-    const refresh=()=>{if(document.visibilityState==='hidden')return;loadChats();if(activeChatRef.current)loadMessages(activeChatRef.current)}
-    window.addEventListener('focus',refresh);window.addEventListener('online',refresh);document.addEventListener('visibilitychange',refresh)
-    return()=>{clearInterval(interval);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh);document.removeEventListener('visibilitychange',refresh)}
+    // Explicit chat selection/read confirmation still run immediately. Only
+    // automatic refreshes are serialized and suspended offline/in background.
+    return createVisiblePoll(async()=>{
+      const id=activeChatRef.current
+      await Promise.all([loadChats(),id?loadMessages(id):Promise.resolve()])
+    },{intervalMs:10000})
   },[userId,view,loadNotifications,loadChats,loadMessages])
 
   // Refresh the header only after the server confirms a read action.
