@@ -41,6 +41,8 @@ test('Native preparation registers APK update plugin and supplies Android system
    assert.ok(fs.existsSync(path.join(fixture.root,'android/app/src/main/java/com/workset/mobile/WorksetSecureSessionPlugin.java')));
    assert.match(main,/registerPlugin\(WorksetStepsPlugin.class\)/);
    assert.match(manifest,/ACTIVITY_RECOGNITION/);
+   assert.match(manifest,/android\.permission\.CAMERA/);
+   assert.match(manifest,/android:name="android\.hardware\.camera" android:required="false"/);
    assert.ok(fs.existsSync(path.join(fixture.root,'android/app/src/main/java/com/workset/mobile/WorksetStepsPlugin.java')));
    assert.match(main,/setNavigationBarColor/);
    assert.match(manifest,/REQUEST_INSTALL_PACKAGES/);

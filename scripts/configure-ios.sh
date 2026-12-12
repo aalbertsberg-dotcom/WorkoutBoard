@@ -25,7 +25,7 @@ fi
 upsert_string NSLocationWhenInUseUsageDescription "WorkSet uses your location to map walks, runs and rides while tracking is active."
 upsert_string NSLocationAlwaysAndWhenInUseUsageDescription "WorkSet records your route while the screen is locked during an active workout. Recording stops when the workout ends."
 upsert_string NSMotionUsageDescription "WorkSet uses motion data to estimate steps during an active walk or run."
-upsert_string NSCameraUsageDescription "WorkSet uses the camera only when you choose to scan a workout invitation QR code."
+upsert_string NSCameraUsageDescription "WorkSet uses the camera only when you choose to scan a food barcode or a workout invitation QR code."
 if ! "$PB" -c 'Print :UIBackgroundModes' "$PLIST" >/dev/null 2>&1; then
   "$PB" -c 'Add :UIBackgroundModes array' "$PLIST"
 fi

@@ -54,6 +54,9 @@ const permission='<uses-permission android:name="android.permission.REQUEST_INST
 if(!manifest.includes(permission))manifest=manifest.replace('<application',permission+'\n    <application');
 const activityPermission='<uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />';
 if(!manifest.includes('android.permission.ACTIVITY_RECOGNITION'))manifest=manifest.replace('<application',activityPermission+'\n    <application');
+const cameraPermission='<uses-permission android:name="android.permission.CAMERA" />';
+if(!manifest.includes('android.permission.CAMERA'))manifest=manifest.replace('<application',cameraPermission+'\n    <application');
+if(!manifest.includes('android.hardware.camera'))manifest=manifest.replace('<application','<uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application');
 const provider=[
  '<provider android:name="androidx.core.content.FileProvider"',
  '    android:authorities="$'+'{applicationId}.worksetupdates"',

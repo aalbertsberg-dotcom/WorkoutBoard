@@ -15,6 +15,21 @@ export const foodSourceLabel=food=>{
   }
 };
 export const foodRelevance=(food,query)=>rankFoodMatch(food,query);
+// Personal records are searched independently of public providers. Keep their
+// original portions and do not turn unavailable or invalid data into a match.
+export function matchingPersonalFoods(saved,recent,query){
+ const plan=planFoodSearch(query),seen=new Set(),matches=[];
+ if(plan.normalized.length<2)return [];
+ for(const food of [...(saved||[]),...(recent||[])]){
+  if(!food?.name||food.deleted_at||food.source==='fatsecret'||food.can_log===false||needsNutritionReview(food))continue;
+  const rank=rankFoodMatch(food,plan);
+  if(rank<0)continue;
+  const key=normalizeFoodText(food.name)+'|'+normalizeFoodText(food.brand)+'|'+String(food.serving_label||'');
+  if(seen.has(key))continue;seen.add(key);matches.push({food,rank});
+ }
+ return matches.sort((a,b)=>b.rank-a.rank).slice(0,12).map(x=>x.food);
+}
+
 export function mergeFoodResults(groups,query=''){
   const seen=new Map(),found=[];
   const plan=planFoodSearch(query);

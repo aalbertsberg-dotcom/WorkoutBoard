@@ -122,11 +122,12 @@ export function RouteMap({points=[],compact=false,provisional=false}){
   const mapRef=useRef(null)
   const routeRef=useRef(null)
   const markersRef=useRef([])
+  const [interactive,setInteractive]=useState(false)
 
   useEffect(()=>{
     if(!elementRef.current)return
     if(!mapRef.current){
-      const map=L.map(elementRef.current,{zoomControl:!compact,attributionControl:true,preferCanvas:true})
+      const map=L.map(elementRef.current,{zoomControl:!compact,attributionControl:true,preferCanvas:true,dragging:false,touchZoom:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,tapHold:false})
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
         maxZoom:19,
         attribution:'© OpenStreetMap'
@@ -145,7 +146,7 @@ export function RouteMap({points=[],compact=false,provisional=false}){
       return
     }
     if(coords.length===1){
-      map.setView(coords[0],16)
+      if(!interactive||!map._loaded)map.setView(coords[0],16)
     }else{
       const sections=[]
       for(const point of validPoints){
@@ -155,7 +156,7 @@ export function RouteMap({points=[],compact=false,provisional=false}){
       routeRef.current=L.layerGroup(sections.filter(section=>section.length>1).map(section=>
         L.polyline(section,{weight:provisional?3:5,opacity:provisional?0.6:0.9,lineJoin:'round',...(provisional?{dashArray:'5, 8'}:{})})
       )).addTo(map)
-      map.fitBounds(L.latLngBounds(coords),{padding:[22,22],maxZoom:17})
+      if(!interactive||!map._loaded)map.fitBounds(L.latLngBounds(coords),{padding:[22,22],maxZoom:17})
     }
     const markerCount=gpsMarkerCount(coords.length,provisional)
     if(markerCount===1){
@@ -167,11 +168,23 @@ export function RouteMap({points=[],compact=false,provisional=false}){
       markersRef.current.push(start,finish)
     }
     requestAnimationFrame(()=>map.invalidateSize())
-  },[points,compact,provisional])
+  },[points,compact,provisional,interactive])
+
+  useEffect(()=>{
+    const map=mapRef.current
+    if(!map)return
+    for(const handler of [map.dragging,map.touchZoom,map.doubleClickZoom,map.boxZoom,map.keyboard]){
+      if(interactive)handler?.enable();else handler?.disable()
+    }
+    map.scrollWheelZoom.disable()
+  },[interactive])
 
   useEffect(()=>()=>{mapRef.current?.remove();mapRef.current=null},[])
 
-  return <div className={compact?'outdoor-route-map compact':'outdoor-route-map'} ref={elementRef}/>
+  return <div className="outdoor-map-frame">
+    <div className="outdoor-map-controls"><small>{interactive?'Drag or pinch to explore':'Scroll normally · route follows GPS'}</small><button type="button" aria-pressed={interactive} onClick={()=>setInteractive(value=>!value)}>{interactive?'Done exploring':'Explore map'}</button></div>
+    <div className={'outdoor-route-map'+(compact?' compact':'')+(interactive?' map-interactive':' map-scroll-safe')} ref={elementRef}/>
+  </div>
 }
 
 export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,elapsedSeconds=0,nativeSteps=null}){

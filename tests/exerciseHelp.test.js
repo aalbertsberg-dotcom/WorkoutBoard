@@ -20,7 +20,7 @@ test('all curated guides have distinct identity, complete text and two to four i
   for(const frame of frames){assert.ok(frame.cue&&frame.label);for(const key of ['h','s','p','k','a','e','w'])assert.ok(frame.pose[key]?.length===2&&frame.pose[key].every(Number.isFinite),g.id+' '+key)}
   for(const alias of g.aliases){const key=exerciseHelpKey(alias);assert.ok(!aliases.has(key)||aliases.get(key)===g.id,'duplicate alias '+key);aliases.set(key,g.id);assert.equal(getExerciseHelp(alias)?.id,g.id)}
  }
- assert.ok(ids.size>=222)
+ assert.ok(ids.size>=226)
 })
 test('unknown and compound movements do not silently receive another exercise demonstration',()=>{
  for(const name of ['Snatch + Front Squat','Unknown machine row','DB Bench Press Variation','Kipping Pullup','Leg Press','Throws','Jumps','Source step 2'])assert.equal(getExerciseHelp(name),null,name)
@@ -229,3 +229,11 @@ test('additional unique archive exercises and explicit aliases are resolved with
 })
 
 test('diamond push-up shows a separate close-grip hand detail',()=>{assert.equal(EXERCISE_DIAGRAMS['diamond-pushup'][0].gear,'diamond-hands');assert.equal(EXERCISE_DIAGRAMS['diamond-pushup'][0].topView,true)})
+
+test('missing archive single-leg and bench variants use distinct equipment and supports',()=>{
+ const rows=[['1 Leg Deadlift with Kettlebell','kb-single-leg-rdl','kb-single'],['Kettlebell Bulgarian Split Squats','kb-bulgarian','kb-goblet'],['Flat Bench Lying Leg Raise','bench-legraise','none'],['Foot Elevated Single Leg Glute Bridge','elevated-single-bridge','none']]
+ for(const [name,id,gear] of rows){assert.equal(getExerciseHelp(name)?.id,id);assert.equal(EXERCISE_DIAGRAMS[id].length,3);for(const frame of EXERCISE_DIAGRAMS[id])assert.equal(frame.gear,gear)}
+ assert.deepEqual(exerciseHelpChoices('Flat Bench Lying Leg Raise'),[])
+ for(const f of EXERCISE_DIAGRAMS['elevated-single-bridge']){assert.deepEqual(f.pose.a,[120,109]);assert.equal(f.support,'bridge-step');assert.ok(f.pose.a2[1]<f.pose.a[1])}
+ for(const f of EXERCISE_DIAGRAMS['bench-legraise'])assert.equal(f.support,'bench')
+})

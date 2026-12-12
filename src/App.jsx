@@ -1,3 +1,4 @@
+import {createVisiblePoll,createRefreshGuard} from './visiblePoll.js'
 import {setRecoveryOwner} from './localRecovery.js'
 import ExerciseFeedback from './ExerciseFeedback.jsx'
 import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
@@ -27,7 +28,7 @@ import { archiveProgramById, makePlannedFromArchive } from './archivePrograms'
 import {importedProgramFromLibrary,makePlannedFromImported} from './importedPrograms.js'
 import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalChallengeCycle.js'
 import {classic531TrainingMaxOffset} from './classic531Cycles.js'
-import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts, capturePendingWorkoutReads, mergePendingWorkoutReads } from './offline'
+import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts, capturePendingWorkoutReads, mergePendingWorkoutReads, setOfflineSyncOwner } from './offline'
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
 import WorkoutExport from './WorkoutExport.jsx'
@@ -46,6 +47,9 @@ import { emailRedirectUrl } from './nativeAuth'
 import {validFriendEmail,friendInviteMailto} from './inviteLinks'
 import { getActiveWorkoutId,setActiveWorkoutId,clearActiveWorkoutId,cancelledWorkoutIds,getWorkoutCancellationBarrier,rememberWorkoutCancellation,isOpenWorkout,selectWorkoutToRestore,isOvernightCardioToResume } from './workoutLifecycle'
 import './androidDownload.css'
+
+// Update both crash recovery and the offline replay guard synchronously with auth.
+const setWorksetAccountOwner=userId=>{setOfflineSyncOwner(userId);setRecoveryOwner(userId)}
 
 const MePage=lazy(()=>import('./MePage.jsx'))
 const NutritionPage=lazy(()=>import('./NutritionPage.jsx'))
@@ -1162,7 +1166,12 @@ function App() {
   const [authLoading,setAuthLoading] = useState(true)
   const [tourReplayFor,setTourReplayFor]=useState(null)
   const [passwordRecovery,setPasswordRecovery] = useState(false)
-  const [dataLoading,setDataLoading] = useState(true)
+  const [dataLoadingState,setDataLoading] = useState(true)
+  const [loadedDataOwner,setLoadedDataOwner]=useState(null)
+  const [startupError,setStartupError]=useState('')
+  const [startupRetry,setStartupRetry]=useState(0)
+  // React effects run after render. Never expose or cache the previous owner's state.
+  const dataLoading=dataLoadingState||loadedDataOwner!==session?.user?.id
   const [activeTab,setActiveTab] = useState(() => {
     const params=new URLSearchParams(window.location.search)
     return params.has('join') ? 'together' : params.has('program') ? 'program' : 'today'
@@ -1188,7 +1197,19 @@ function App() {
 
   const [inboxRequest,setInboxRequest] = useState({id:0,view:'notifications',chatId:null,groupId:null})
   const [togetherReady,setTogetherReady] = useState(null)
-  const [activeSession,setActiveSession] = useState(null)
+  const [activeSession,setActiveSessionState] = useState(null)
+  const selectedSharedSessionRef=useRef(null)
+  const sharedRefreshGuard=useRef(null)
+  const lobbyRefreshGuard=useRef(null)
+  const friendsRefreshGuard=useRef(null)
+  if(!sharedRefreshGuard.current)sharedRefreshGuard.current=createRefreshGuard()
+  if(!lobbyRefreshGuard.current)lobbyRefreshGuard.current=createRefreshGuard()
+  if(!friendsRefreshGuard.current)friendsRefreshGuard.current=createRefreshGuard()
+  const setActiveSession=row=>{
+    if(selectedSharedSessionRef.current?.id!==row?.id)sharedRefreshGuard.current.invalidate()
+    selectedSharedSessionRef.current=row
+    setActiveSessionState(row)
+  }
   const [participants,setParticipants] = useState([])
   const [sessionResults,setSessionResults] = useState([])
   const [sessionOneRms,setSessionOneRms] = useState({})
@@ -1238,6 +1259,10 @@ function App() {
   const [trackedTodayInfo,setTrackedTodayInfo] = useState(null)
   const [trackedProgramsInfo,setTrackedProgramsInfo] = useState([])
   const [togetherView,setTogetherView] = useState('live')
+  useEffect(()=>{
+    sharedRefreshGuard.current.invalidate();lobbyRefreshGuard.current.invalidate();friendsRefreshGuard.current.invalidate()
+    setActiveSession(null);setParticipants([]);setSessionResults([]);setSessionOneRms({});setFriends([]);setIncomingFriendRequests([]);setOutgoingFriendRequests([]);setSelectedFriendIds([]);setIncomingTogetherInvites([]);setRecentTogetherSessions([]);setTogetherReady(false);setSharedWorkoutActive(false)
+  },[session?.user?.id])
   const [conditioningOpen,setConditioningOpen] = useState(false)
   const [completionSummary,setCompletionSummary] = useState(null)
   useEffect(()=>{if(completionSummary&&activeTab==='today')window.scrollTo({top:0,behavior:'auto'})},[completionSummary,activeTab])
@@ -1252,6 +1277,8 @@ function App() {
   const [plannedBackCancelRequest,setPlannedBackCancelRequest] = useState(0)
   const plannedTodayRef=useRef(null)
   plannedTodayRef.current=plannedToday
+  const visibleWorkoutRef=useRef(false)
+  visibleWorkoutRef.current=Boolean(activeTab==='today'&&!dataLoading&&!showRegularToday&&!completionSummary&&plannedToday)
   const [pendingWorkoutStart,setPendingWorkoutStart] = useState(null)
   const [freeBuilderOpen,setFreeBuilderOpen]=useState(false)
   const smartStarting=useRef(false)
@@ -1320,7 +1347,7 @@ function App() {
     const nestedBack=new Event('workset-native-back',{cancelable:true})
     if(!window.dispatchEvent(nestedBack))return
     const action=androidBackAction({
-      activeWorkout:Boolean(plannedTodayRef.current&&!showRegularToday),
+      activeWorkout:visibleWorkoutRef.current,
       deleteDialog:Boolean(completedDeletePrompt),
       completion:Boolean(completionSummary),
       overlay:Boolean(extraWorkoutOpen),
@@ -1444,7 +1471,7 @@ function App() {
         setExtraWorkoutOpen(false)
         return
       }
-      if(plannedTodayRef.current && !next?.worksetWorkout){
+      if(visibleWorkoutRef.current&&plannedTodayRef.current&&(!next?.worksetWorkout||next.workoutId!==plannedTodayRef.current.id)){
         const url=new URL(window.location.href)
         url.hash='workout-'+plannedTodayRef.current.id
         const current={...(next||{}),worksetApp:true,tab:'today',progressSection:'Overview',worksetDepth:Number(next?.worksetDepth||0),worksetWorkout:true,workoutId:plannedTodayRef.current.id}
@@ -1659,13 +1686,13 @@ function App() {
       let nextSession=data?.session||null
       if(nextSession)saveOfflineSession(nextSession)
       else if(navigator.onLine===false||isOfflineError(error))nextSession=readOfflineSession()
-      setRecoveryOwner(nextSession?.user?.id)
+      setWorksetAccountOwner(nextSession?.user?.id)
       setSession(nextSession)
       setAuthLoading(false)
     }).catch(error=>{
       if(!mounted||authRevision!==0)return
       const recoveredSession=navigator.onLine===false||isOfflineError(error)?readOfflineSession():null
-      setRecoveryOwner(recoveredSession?.user?.id)
+      setWorksetAccountOwner(recoveredSession?.user?.id)
       setSession(recoveredSession)
       setAuthLoading(false)
     })
@@ -1679,14 +1706,14 @@ function App() {
         writeMessageDrafts(readOfflineSession()?.user?.id,{})
         clearNavigationMirror()
         clearOfflineSession()
-        setRecoveryOwner(null)
+        setWorksetAccountOwner(null)
         setSession(null)
         setAuthLoading(false)
         return
       }
       if(nextSession)saveOfflineSession(nextSession)
       const resolvedSession=nextSession || (navigator.onLine===false?readOfflineSession():null)
-      setRecoveryOwner(resolvedSession?.user?.id)
+      setWorksetAccountOwner(resolvedSession?.user?.id)
       setSession(resolvedSession)
       setAuthLoading(false)
     })
@@ -1699,7 +1726,7 @@ function App() {
   useEffect(()=>{
     const userId=session?.user?.id
     let cancelled=false
-    const refreshStatus=()=>setOfflineStatus(v=>({...v,online:navigator.onLine!==false,pending:getPendingOfflineCount(userId),ready:true}))
+    const refreshStatus=()=>setOfflineStatus(v=>({...v,online:navigator.onLine!==false,pending:userId?getPendingOfflineCount(userId):0,ready:true}))
     const sync=async()=>{
       await hydrateOfflineQueue()
       if(cancelled)return
@@ -1724,7 +1751,7 @@ function App() {
     window.addEventListener('workset:offline-change',onQueue)
     window.addEventListener('focus',onVisible)
     document.addEventListener('visibilitychange',onVisible)
-    const retry=setInterval(()=>{if(navigator.onLine!==false&&getPendingOfflineCount(userId)>0)sync()},45000)
+    const retry=setInterval(()=>{if(userId&&navigator.onLine!==false&&getPendingOfflineCount(userId)>0)sync()},45000)
     sync()
     return()=>{
       cancelled=true
@@ -1761,6 +1788,7 @@ function App() {
       .order('joined_at',{ascending:false})
       .limit(10)
 
+    if(workoutReadOwnerRef.current!==userId)return
     if (error) {
       setTogetherReady(false)
       return
@@ -1778,16 +1806,19 @@ function App() {
       .order('created_at',{ascending:false})
       .limit(1)
 
-    if (sessions?.[0]) setActiveSession(sessions[0])
+    if(workoutReadOwnerRef.current!==userId)return
+    if (sessions?.[0]&&!selectedSharedSessionRef.current) setActiveSession(sessions[0])
   }
 
   useEffect(() => {
     if (!session?.user) return
     let cancelled = false
 
+    const userId = session.user.id
     const load = async () => {
       setDataLoading(true)
-      const userId = session.user.id
+      setStartupError('')
+      setIsAdmin(false)
       const today = localDateKey()
       const previousDay=previousLocalDateKey()
       const storedCache=readOfflineState(userId,'app-core',null)
@@ -1817,18 +1848,20 @@ function App() {
         latestOneRmsRef.current=cached.oneRepMaxes||defaultOneRms
         oneRmSaveCoordinatorsRef.current.get(userId)?.rebase(latestOneRmsRef.current)
         setOneRepMaxes(latestOneRmsRef.current)
-        setIsAdmin(Boolean(cached.isAdmin))
+        // Cached training data is usable offline, cached admin privileges are not.
+        setIsAdmin(false)
         setShowRegularToday(false)
+        setLoadedDataOwner(userId)
         setDataLoading(false)
         return true
       }
       if(navigator.onLine===false){
         await capturePendingWorkoutReads(userId).catch(()=>{})
         if(cancelled)return
-        restoreCached()
-        setDataLoading(false)
+        if(!restoreCached())setStartupError('No saved workout data is available offline. Reconnect and try again.')
         return
       }
+      try{
       // Start the admin permission check alongside the core reads, not afterward.
       const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const before=await capturePendingWorkoutReads(userId)
@@ -1848,7 +1881,12 @@ function App() {
       // Captive portals and interrupted connections can report navigator.onLine=true.
       // Never replace a usable recovery snapshot with empty failed network reads.
       if(cancelled)return
-      if([profileError,plansError,historyError].some(isOfflineError)&&restoreCached())return
+      // A failed core workout read is not an empty workout history. Keep the last
+      // usable snapshot on HTTP/server failures as well as network exceptions.
+      if(plansError||historyError||isOfflineError(profileError)){
+        if(!restoreCached())setStartupError('Could not load your workouts. Check your connection and try again.')
+        return
+      }
 
       const savedMetaOneRms=session.user.user_metadata?.one_rep_maxes
       const loadedOneRms=oneRmData ? {
@@ -1914,11 +1952,7 @@ function App() {
       const emptyStandalone=standaloneRows.filter(row=>
         row.id!==resolvedTodayPlan?.id&&!merged.pendingPlanIds.has(row.id)&&!standaloneWorkoutHasUserProgress(row)
       )
-      if(emptyStandalone.length){
-        await Promise.all(emptyStandalone.map(row=>supabase.from('planned_workouts').update({
-          status:'skipped',updated_at:new Date().toISOString(),
-        }).eq('id',row.id)))
-      }
+      // Obsolete rows are excluded from the selected workout. Do not block startup on cleanup.
       if(resolvedTodayPlan?.status==='started')setActiveWorkoutId(userId,resolvedTodayPlan.id)
 
       const trackInfos=activeSupportedTracks
@@ -1933,12 +1967,8 @@ function App() {
         !plannedWorkoutHasProgress(row) &&
         (row.status==='planned'||row.status==='started')
       )
-      if(staleAutoRows.length){
-        await Promise.all(staleAutoRows.map(row=>supabase.from('planned_workouts').update({
-          status:'skipped',
-          updated_at:new Date().toISOString(),
-        }).eq('id',row.id)))
-      }
+      // Maintenance is best-effort and guarded by the row's original revision.
+      // Never skip a workout that another device has started or edited.
 
       setPlannedToday(resolvedTodayPlan)
       setTrackedProgramsInfo(trackInfos)
@@ -1955,15 +1985,24 @@ function App() {
       const completed = new Set(rows.filter(r => r.program === chosen.dbName && r.week === currentWeek && r.completed_at).map(r => r.lift))
       setLift(lifts.find(x => !completed.has(x)) || 'Press')
       if(cancelled)return
+      setLoadedDataOwner(userId)
       setDataLoading(false)
-      loadOpenSession(userId)
-      const {data:adminFlag}=await adminCheck
-      if(!cancelled)setIsAdmin(Boolean(adminFlag))
+      void loadOpenSession(userId).catch(()=>{})
+      void adminCheck.then(({data:adminFlag})=>{if(!cancelled&&workoutReadOwnerRef.current===userId)setIsAdmin(Boolean(adminFlag))})
+      const obsolete=new Map([...emptyStandalone,...staleAutoRows].filter(row=>row.id!==resolvedTodayPlan?.id&&row.updated_at&&row.user_id===userId).map(row=>[row.id,row]))
+      for(const row of obsolete.values()){
+        if(cancelled||workoutReadOwnerRef.current!==userId)break
+        void Promise.resolve(supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',row.id).eq('user_id',userId).eq('status',row.status).eq('updated_at',row.updated_at)).catch(()=>{})
+      }
+      }catch(error){
+        if(cancelled||workoutReadOwnerRef.current!==userId)return
+        if(!restoreCached())setStartupError('Could not load your workouts. Check your connection and try again.')
+      }
     }
 
-    load()
+    void load().catch(()=>{if(!cancelled)setStartupError('Could not load your workouts. Try again.')})
     return () => { cancelled = true }
-  },[session?.user?.id])
+  },[session?.user?.id,startupRetry])
 
   useEffect(()=>{
     if(!session?.user||dataLoading)return
@@ -2520,12 +2559,13 @@ function App() {
     window.scrollTo({top:0,behavior:'smooth'})
   }
 
-  const openToday = async () => {
+  const openToday = () => {
     setNextDayPreviewOpen(false)
     setExtraWorkoutOpen(false)
-    await refreshTrackedProgramsInfo()
-    await refreshPlannedToday()
+    // Navigate immediately using the current known state. Refresh in the
+    // existing order; a slow connection must not trap the user on another tab.
     navigateTo('today')
+    void refreshTrackedProgramsInfo().then(()=>refreshPlannedToday()).catch(()=>{})
   }
 
   useEffect(() => {
@@ -2789,13 +2829,16 @@ function App() {
   }
 
   const refreshTogether = async sessionId => {
-    if (!sessionId) return
+    const owner=session?.user?.id
+    if (!owner||!sessionId||selectedSharedSessionRef.current?.id!==sessionId||workoutReadOwnerRef.current!==owner) return
+    const current=sharedRefreshGuard.current.begin(owner,sessionId)
     const [{data:sessionData},{data:people},{data:results},{data:maxRows}] = await Promise.all([
       supabase.from('shared_sessions').select('*').eq('id',sessionId).single(),
       supabase.from('session_participants').select('*').eq('session_id',sessionId).order('joined_at'),
       supabase.from('session_results').select('*').eq('session_id',sessionId).order('updated_at',{ascending:false}),
       supabase.rpc('shared_session_one_rep_maxes',{target_session:sessionId}),
     ])
+    if(!current(workoutReadOwnerRef.current,selectedSharedSessionRef.current?.id))return
     if (sessionData) setActiveSession(sessionData)
     setParticipants(people || [])
     setSessionResults(results || [])
@@ -2809,22 +2852,23 @@ function App() {
   }
 
   useEffect(() => {
-    if (!activeSession?.id || togetherReady !== true) return
-    refreshTogether(activeSession.id)
-    const timer = setInterval(() => refreshTogether(activeSession.id),5000)
-    return () => clearInterval(timer)
-  },[activeSession?.id,togetherReady])
+    if (!session?.user?.id||!activeSession?.id || togetherReady !== true || (activeTab!=='together'&&!sharedWorkoutActive)) return
+    return createVisiblePoll(()=>refreshTogether(activeSession.id),{intervalMs:5000})
+  },[session?.user?.id,activeSession?.id,togetherReady,activeTab,sharedWorkoutActive])
 
   const refreshFriends = async () => {
     if(!session?.user)return
     const userId=session.user.id
+    if(workoutReadOwnerRef.current!==userId)return
+    const current=friendsRefreshGuard.current.begin(userId,'friends')
     const {data,error}=await supabase.from('workset_friendships')
       .select('*')
       .or(`requester_user_id.eq.${userId},addressee_user_id.eq.${userId}`)
       .order('created_at',{ascending:false})
+    if(!current(workoutReadOwnerRef.current,'friends'))return
     if(error)return
 
-    const rows=data||[]
+    const rows=(data||[]).filter(row=>row.requester_user_id===userId||row.addressee_user_id===userId)
     const accepted=[]
     const incoming=[]
     const outgoing=[]
@@ -2897,8 +2941,9 @@ function App() {
   }
 
   const refreshTogetherLobby = async () => {
-    if(!session?.user)return
-    await refreshFriends()
+    const userId=session?.user?.id
+    if(!userId||workoutReadOwnerRef.current!==userId)return
+    const current=lobbyRefreshGuard.current.begin(userId,'lobby')
     const [{data:invites},{data:memberships}]=await Promise.all([
       supabase.from('together_invites').select('*')
         .eq('recipient_user_id',session.user.id)
@@ -2909,23 +2954,24 @@ function App() {
         .eq('user_id',session.user.id)
         .order('joined_at',{ascending:false})
         .limit(8),
+      refreshFriends(),
     ])
+    if(!current(workoutReadOwnerRef.current,'lobby'))return
     setIncomingTogetherInvites(invites||[])
     const ids=[...new Set((memberships||[]).map(row=>row.session_id).filter(Boolean))]
     if(!ids.length){setRecentTogetherSessions([]);return}
     const {data:sessions}=await supabase.from('shared_sessions').select('*').in('id',ids)
+    if(!current(workoutReadOwnerRef.current,'lobby'))return
     const order=new Map(ids.map((id,index)=>[id,index]))
     setRecentTogetherSessions((sessions||[])
-      .filter(row=>row.id!==activeSession?.id)
+      .filter(row=>row.id!==selectedSharedSessionRef.current?.id)
       .sort((a,b)=>(order.get(a.id)??99)-(order.get(b.id)??99))
       .slice(0,4))
   }
 
   useEffect(()=>{
     if(!session?.user)return
-    refreshTogetherLobby()
-    const timer=setInterval(refreshTogetherLobby,activeTab==='together'?10000:30000)
-    return()=>clearInterval(timer)
+    return createVisiblePoll(refreshTogetherLobby,{intervalMs:activeTab==='together'?10000:30000})
   },[session?.user?.id,activeTab,activeSession?.id])
 
   const sendTogetherInvite = async () => {
@@ -3780,6 +3826,8 @@ function App() {
   if (authLoading) return <div className="loading-screen">Loading Workset…</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
   if (!session) return <AuthScreen />
+  if(startupError&&dataLoading)return <main className="workset-crash-screen" role="alert"><h1>WorkSet couldn’t open your workouts</h1><p>{startupError}</p><button type="button" onClick={()=>{setStartupError('');setStartupRetry(v=>v+1)}}>Try again</button><small>Your saved workouts have not been deleted.</small></main>
+  if(loadedDataOwner!==session.user.id)return <div className="loading-screen" role="status">Loading your workouts…</div>
 
   return (
     <>
@@ -4782,6 +4830,8 @@ function App() {
             isAdmin={isAdmin} feedbackUnread={feedbackUnread}
             onOpenAdmin={()=>{setFeedbackUnread(0);navigateTo('admin')}}
             onSignOut={async()=>{
+              const pending=getPendingOfflineCount(session.user.id)
+              if(!await confirmWorkset(pending?'You have '+pending+' pending updates. They will remain on this device for this account. Sign out anyway?':'Sign out of WorkSet on this device?',{title:'Sign out?',confirmLabel:'Sign out',cancelLabel:'Stay'}))return
               try{
                 // Sign out this device, not every other device's session.
                 const {error}=await supabase.auth.signOut({scope:'local'})
@@ -4789,7 +4839,7 @@ function App() {
                 writeMessageDrafts(session.user.id,{})
                 clearNavigationMirror()
                 clearOfflineSession()
-                setRecoveryOwner(null)
+                setWorksetAccountOwner(null)
                 setSession(null)
               }catch(error){
                 void noticeWorkset('Sign out could not finish. '+(error?.message||'Try again after reconnecting.'))

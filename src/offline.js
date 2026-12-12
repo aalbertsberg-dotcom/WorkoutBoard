@@ -23,6 +23,13 @@ let current=null
 let ready=null
 let mutationChain=Promise.resolve()
 const syncInFlight=new Map()
+// The root auth lifecycle establishes the active account before mounting account screens.
+// Undefined is the pre-auth state; explicit null is signed out. A replay started
+// by an old screen must never continue using the new account's credentials.
+let activeSyncOwner=undefined
+export function setOfflineSyncOwner(userId){activeSyncOwner=userId||null}
+const maySyncOwner=userId=>activeSyncOwner===undefined||activeSyncOwner===userId
+const ownerChangedError=()=>new Error('Account changed. Pending edits remain saved for the original account.')
 const emitOfflineChange=detail=>{
   try{window.dispatchEvent(new CustomEvent('workset:offline-change',{detail}))}catch{}
 }
@@ -170,13 +177,14 @@ const queueNetworkFailure=async opts=>{
 export async function upsertOfflineFirst(supabase,{userId,table,payload,onConflict='id',dedupeKey=null,select=false,single=false}){
   const opts={userId,table,payload,onConflict,dedupeKey}
   try{assertQueueOwner(userId,payload);await hydrateOfflineQueue();await exclusive(refreshQueue)}catch(error){return {data:null,error,offline:false}}
-  if(!isOnline())return queueNetworkFailure(opts)
+  if(!isOnline()||!maySyncOwner(userId))return queueNetworkFailure(opts)
   // Drain previous offline edits before sending a newer online edit. Otherwise
   // reconnects could write an old queued set over the latest set.
   if(getPendingOfflineCount(userId)>0){
     const flushed=await syncOfflineQueue(supabase,userId)
     if(flushed.pending>0)return queueNetworkFailure(opts)
   }
+  if(!maySyncOwner(userId))return queueNetworkFailure(opts)
   try{
     let query=supabase.from(table).upsert(payload,{onConflict})
     if(select)query=query.select('*')
@@ -195,10 +203,12 @@ export function syncOfflineQueue(supabase,userId){
   const run=browserLock('workset-offline-sync-v2:'+userId,async()=>{
     await hydrateOfflineQueue()
     await exclusive(refreshQueue)
+    if(!maySyncOwner(userId))return {synced:0,pending:getPendingOfflineCount(userId),error:ownerChangedError()}
     if(!isOnline())return {synced:0,pending:getPendingOfflineCount(userId),offline:true}
     let synced=0,lastError=null
     for(const op of queueRead().filter(item=>item.userId===userId)){
       if(!isOnline())break
+      if(!maySyncOwner(userId)){lastError=ownerChangedError();break}
       // Another tab may have replaced this operation while a request was in flight.
       if(!queueRead().some(item=>item.id===op.id))continue
       try{
