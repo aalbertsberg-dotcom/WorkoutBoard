@@ -117,3 +117,20 @@ export async function clearWorkoutDraft(userId,plannedId){
   const key=draftKey(userId,plannedId)
   await enqueueDraftWrite(key,()=>durableDelete(key))
 }
+
+// Enumerate only keys explicitly scoped to the requested workout account.
+export async function readOwnedDurableDrafts(userId){
+ if(!userId)return []
+ const db=await openDatabase()
+ if(!db)return []
+ const prefix='draft:'+userId+':'
+ try{return await new Promise(resolve=>{
+  const rows=[]
+  const tx=db.transaction(STORE,'readonly')
+  const request=tx.objectStore(STORE).openCursor(IDBKeyRange.bound(prefix,prefix+'\uffff'))
+  request.onsuccess=()=>{const cursor=request.result;if(cursor){if(typeof cursor.key==='string'&&cursor.key.startsWith(prefix))rows.push({key:cursor.key,value:cursor.value});cursor.continue()}}
+  tx.oncomplete=()=>resolve(rows)
+  tx.onerror=()=>resolve([])
+  tx.onabort=()=>resolve([])
+ })}catch{return []}
+}

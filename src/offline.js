@@ -67,6 +67,11 @@ export async function hydrateOfflineQueue(){
 }
 // Refresh the durable snapshot even after initial hydration, for another tab's edits.
 export async function refreshOfflineQueue(){await hydrateOfflineQueue();await exclusive(refreshQueue)}
+export async function readOwnedRecoveryQueue(userId){
+ if(!userId)return []
+ await refreshOfflineQueue()
+ return queueRead().filter(op=>op.userId===userId&&op.payload?.user_id===userId)
+}
 const writeQueue=async ops=>{
   const next={rev:Math.max(Date.now(),Number(current?.rev||0)+1),ops}
   const [durableOK,localOK]=await Promise.all([
