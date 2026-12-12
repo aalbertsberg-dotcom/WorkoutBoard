@@ -471,9 +471,10 @@ test('Primary destinations do not accumulate browser history',async({page})=>{
   await signedIn(page)
   const bottom=page.getByRole('navigation',{name:'Workset mobile navigation'})
   for(const name of ['Together','Plan','Board','Today','Together']){
-    const button=bottom.getByRole('button',{name})
-    if(await bottom.isVisible())await button.click()
-    else await page.locator('.primary-nav').getByRole('button',{name}).click()
+    const visibleNav=bottom.or(page.locator('.primary-nav')).filter({visible:true})
+    const button=visibleNav.getByRole('button',{name,exact:true})
+    await expect(button).toBeVisible()
+    await button.click()
     expect(await page.evaluate(()=>window.history.state?.worksetDepth)).toBe(0)
   }
   expect(errors).toEqual([])
@@ -1935,8 +1936,15 @@ test('iPhone regression: offline set progress recovers from durable queue withou
 })
 
 test('Startup network failure offers retry without overwriting cached workout data',async({page})=>{
+ test.setTimeout(60000)
  let fail=true
- await signedIn(page)
+ await signedIn(page,{withStrengthSession:true})
+ const key='workset-offline-state-v1:'+userId+':app-core'
+ // A navigation promise does not mean React has completed its first load.
+ // Require a real successful snapshot before simulating a returning user.
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ const cachedHistory=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)||'null')?.value?.completedTrainingSessions||[],key)
+ await expect.poll(async()=> (await cachedHistory()).some(row=>row.title==='Bench workout')).toBe(true)
  await page.route(/\/rest\/v1\/planned_workouts\?/,async route=>{
   if(fail&&route.request().method()==='GET'){
    await route.abort('failed')
@@ -1944,13 +1952,15 @@ test('Startup network failure offers retry without overwriting cached workout da
  })
  await page.reload()
  // A returning account can use its last good snapshot instead of a blank screen.
- await expect(page.getByRole('heading',{name:'Today',exact:true})).toBeVisible({timeout:15000})
- await page.evaluate(id=>localStorage.removeItem('workset-offline-state-v1:'+id+':app-core'),userId)
+ await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:15000})
+ await expect.poll(async()=> (await cachedHistory()).some(row=>row.title==='Bench workout')).toBe(true)
+ await page.evaluate(key=>localStorage.removeItem(key),key)
  await page.reload()
  await expect(page.getByRole('heading',{name:'WorkSet couldn’t open your workouts'})).toBeVisible({timeout:15000})
  fail=false
  await page.getByRole('button',{name:'Try again',exact:true}).click()
- await expect(page.getByRole('heading',{name:'Today',exact:true})).toBeVisible({timeout:15000})
+ await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:15000})
+ await expect.poll(async()=> (await cachedHistory()).some(row=>row.title==='Bench workout')).toBe(true)
 })
 
 test('Back in Settings returns to Me instead of cancelling a background workout',async({page})=>{

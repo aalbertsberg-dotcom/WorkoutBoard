@@ -1859,7 +1859,9 @@ function App() {
       // Captive portals and interrupted connections can report navigator.onLine=true.
       // Never replace a usable recovery snapshot with empty failed network reads.
       if(cancelled)return
-      if([profileError,plansError,historyError].some(isOfflineError)){
+      // A failed core workout read is not an empty workout history. Keep the last
+      // usable snapshot on HTTP/server failures as well as network exceptions.
+      if(plansError||historyError||isOfflineError(profileError)){
         if(!restoreCached())setStartupError('Could not load your workouts. Check your connection and try again.')
         return
       }
