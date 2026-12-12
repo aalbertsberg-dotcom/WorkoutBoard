@@ -4,6 +4,7 @@
 // FatSecret's storable-data terms permit only food_id / serving_id retention. The
 // results returned here are live SEARCH PREVIEWS only and must not be saved to the diary.
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
+import { fatSecretFailure, fatSecretErrorCode } from "./fatSecretDiagnostics.js";
 import { normalizeUsdaSearchFood } from "./usdaNutrition.js";
 import { planFoodSearch, rankFoodMatch, restaurantItemMatches, fatSecretSearchUrl } from "./foodSearchPlan.js";
 
@@ -140,10 +141,10 @@ const accessToken = async () => {
   return tokenState.token;
 };
 const queryFatSecret = async (term: string) => {
-  const token = await accessToken();
+  let token = await accessToken();
   if (!token) return { status: "not_configured", foods: [] };
   const plan = planFoodSearch(term);
-  const request = async (query: string,page=0) => {
+  const request = async (query: string,page=0,retry=true): Promise<{total:number;foods:any[]}> => {
     // Official Basic-tier v1 GET endpoint; optional page search supports
     // restaurant items buried behind unrelated first-page provider results.
     const url = fatSecretSearchUrl(query,page);
@@ -152,12 +153,22 @@ const queryFatSecret = async (term: string) => {
       headers: { "Authorization": "Bearer " + token, "Accept": "application/json" },
       signal:AbortSignal.timeout(8500),
     });
-    if(!response.ok)throw Error("FatSecret HTTP "+response.status);
-    const data=await response.json();
-    if(data?.error){
-      const code=Number(data.error?.code||0);
-      if(code===13||code===14)throw Error("FatSecret authentication/access "+code);
-      throw Error("FatSecret API unavailable");
+    // Read only numeric provider codes, never raw provider error messages.
+    const data=await response.json().catch(()=>null);
+    if(!response.ok||data?.error){
+      const code=fatSecretErrorCode(data?.error?.code);
+      const status=fatSecretFailure(code,response.status);
+      if(retry&&status==="authentication_failed"){
+        if(tokenState.token===token){tokenState.token="";tokenState.expiresAt=0;}
+        token=await accessToken();
+        if(token)return request(query,page,false);
+      }
+      console.warn("workset-fatsecret-diagnostic",JSON.stringify({code,http:response.status,status}));
+      throw Error("workset-provider:"+status);
+    }
+    if(!data||typeof data!=="object"||!("foods" in data)){
+      console.warn("workset-fatsecret-diagnostic",JSON.stringify({status:"invalid_response",http:response.status}));
+      throw Error("workset-provider:unavailable");
     }
     let items=data?.foods?.food||[];
     if(!Array.isArray(items))items=[items];
@@ -203,6 +214,8 @@ const queryFatSecret = async (term: string) => {
 const providerFailure = (error: unknown): "authentication_failed" | "access_denied" |
     "rate_limited" | "network_error" | "unavailable" => {
   const message = String(error instanceof Error ? error.message : error);
+  const typed=message.match(/^workset-provider:(authentication_failed|access_denied|rate_limited|network_error|unavailable)$/);
+  if(typed)return typed[1] as ReturnType<typeof providerFailure>;
   if (/403|scope|permission|authentication\/access 14/i.test(message)) return "access_denied";
   if (/401|auth|invalid token/i.test(message)) return "authentication_failed";
   if (/429|rate|limit/i.test(message)) return "rate_limited";
