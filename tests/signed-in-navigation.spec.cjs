@@ -471,9 +471,10 @@ test('Primary destinations do not accumulate browser history',async({page})=>{
   await signedIn(page)
   const bottom=page.getByRole('navigation',{name:'Workset mobile navigation'})
   for(const name of ['Together','Plan','Board','Today','Together']){
-    const button=bottom.getByRole('button',{name})
-    if(await bottom.isVisible())await button.click()
-    else await page.locator('.primary-nav').getByRole('button',{name}).click()
+    const visibleNav=bottom.or(page.locator('.primary-nav')).filter({visible:true})
+    const button=visibleNav.getByRole('button',{name,exact:true})
+    await expect(button).toBeVisible()
+    await button.click()
     expect(await page.evaluate(()=>window.history.state?.worksetDepth)).toBe(0)
   }
   expect(errors).toEqual([])
@@ -1932,4 +1933,58 @@ test('iPhone regression: offline set progress recovers from durable queue withou
  await expect(page.locator('.today-completed-entry').filter({hasText:'Strength set test'})).toContainText('1,180 lb')
  await expect(page.getByRole('button',{name:'FINISH WORKOUT',exact:true})).toHaveCount(0)
  expect(workoutWrites).toHaveLength(1)
+})
+
+test('Startup network failure offers retry without overwriting cached workout data',async({page})=>{
+ test.setTimeout(60000)
+ let fail=true
+ await signedIn(page,{withStrengthSession:true})
+ const key='workset-offline-state-v1:'+userId+':app-core'
+ // A navigation promise does not mean React has completed its first load.
+ // Require a real successful snapshot before simulating a returning user.
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ const cachedHistory=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)||'null')?.value?.completedTrainingSessions||[],key)
+ await expect.poll(async()=> (await cachedHistory()).some(row=>row.title==='Bench workout')).toBe(true)
+ await page.route(/\/rest\/v1\/planned_workouts\?/,async route=>{
+  if(fail&&route.request().method()==='GET'){
+   await route.abort('failed')
+  }else await route.fallback()
+ })
+ await page.reload()
+ // A returning account can use its last good snapshot instead of a blank screen.
+ await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:15000})
+ await expect.poll(async()=> (await cachedHistory()).some(row=>row.title==='Bench workout')).toBe(true)
+ await page.evaluate(key=>localStorage.removeItem(key),key)
+ await page.reload()
+ await expect(page.getByRole('heading',{name:'WorkSet couldn’t open your workouts'})).toBeVisible({timeout:15000})
+ fail=false
+ await page.getByRole('button',{name:'Try again',exact:true}).click()
+ await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:15000})
+ await expect.poll(async()=> (await cachedHistory()).some(row=>row.title==='Bench workout')).toBe(true)
+})
+
+test('Back in Settings returns to Me instead of cancelling a background workout',async({page})=>{
+ await signedIn(page,{withStartedStrength:true})
+ await expect(page.locator('.current-set-panel').first().getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ await expect(page.locator('.me-view-settings')).toBeVisible()
+ await page.goBack()
+ await expect(page.locator('.me-view-home')).toBeVisible()
+ await page.getByRole('button',{name:'Today',exact:true}).click()
+ await expect(page.locator('.current-set-panel').first().getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+})
+test('Today opens immediately even when tracking refresh is slow',async({page})=>{
+ await signedIn(page)
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ let release
+ const delay=new Promise(resolve=>release=resolve)
+ await page.route(/\/rest\/v1\/user_program_tracking\?/,async route=>{
+  if(route.request().method()==='GET')await delay
+  await route.fallback()
+ })
+ try{
+  await page.getByRole('button',{name:'Today',exact:true}).click()
+  await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:2500})
+ }finally{release()}
 })

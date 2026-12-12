@@ -557,7 +557,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
           timer=setTimeout(scan,220);
         };
         scan();
-      }catch(error){setNotice(error?.message||'Camera could not open.');setScanning(false)}
+      }catch(error){if(cancelled)return;setNotice(error?.name==='NotAllowedError'||error?.name==='PermissionDeniedError'?'Camera permission is required. Allow Camera in your device or browser settings, or enter the barcode manually.':error?.message||'Camera could not open. Enter the barcode manually.');setScanning(false)}
     };
     start();
     return ()=>{cancelled=true;clearTimeout(timer);
@@ -668,7 +668,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
       <div className="nutrition-barcode"><input inputMode="numeric" value={barcode} onChange={e=>setBarcode(e.target.value)}
         placeholder="8–14 digit barcode" aria-label="Product barcode"/>
         <button type="button" disabled={searching} onClick={()=>lookup('barcode')}>Look up</button>
-        <button type="button" onClick={()=>setScanning(s=>!s)}>{scanning?'Stop camera':'Scan camera'}</button></div></details>
+        <button type="button" disabled={searching} onClick={()=>{setNotice('');setScanning(s=>!s)}}>{scanning?'Stop camera':'Scan camera'}</button></div></details>
       {scanning&&<div className="nutrition-camera"><video ref={videoRef} autoPlay playsInline muted/><small>Center a product barcode in the camera. No photos are saved.</small></div>}
       {selectedFood&&<div className="nutrition-selection-panel" ref={selectionRef}>
         {verifyingFood&&<small className="nutrition-checking">Checking USDA serving details…</small>}
@@ -769,11 +769,11 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         <button type="button" key={i} onClick={()=>selectFood(food)}>{food.name}<small> · {fmt(food.last_quantity||1)} × {food.serving_label}</small></button>)}</div></div>}
       {!selectedFood&&results.length===0&&favoriteFoods.length>0&&<div className="nutrition-suggestions"><span>Saved foods</span><div>{favoriteFoods.slice(0,12).map(food=>
         <button type="button" key={food.id} onClick={()=>selectFood(food)}>{food.name}</button>)}</div></div>}
-      <details className="nutrition-custom" open={false}><summary>+ Create custom food</summary>
+      <details className="nutrition-custom"><summary>+ Create custom food</summary>
         <div className="nutrition-custom-fields">
           {Object.keys(custom).map(key=><label key={key}>{({name:'Food name',brand:'Brand (optional)',serving_label:'Serving description',
             calories:'Calories',protein_g:'Protein (g)',carbs_g:'Carbs (g)',fat_g:'Fat (g)'})[key]}
-            <input type={['name','brand','serving_label'].includes(key)?'text':'number'} min="0" step="0.1" inputMode="decimal"
+            <input type={['name','brand','serving_label'].includes(key)?'text':'number'} min="0" step="0.1" inputMode={['name','brand','serving_label'].includes(key)?'text':'decimal'}
               value={custom[key]} onChange={e=>setCustom(old=>({...old,[key]:e.target.value}))}/></label>)}
           <button type="button" className="primary-action" onClick={saveCustom}>Save custom food</button>
         </div>

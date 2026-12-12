@@ -601,3 +601,16 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'butterfly-stretch':[F('Set','Sit tall; soles together',butterflySit),F('Hold','Let knees relax; breathe',butterflySit,'none',{hold:true})],
  'v-up':[F('Start','Brace on mat',vStart),F('Lift','Torso and legs together',vFinish,'none',{arrow:'up'}),F('Lower','Control',vStart)]
 })
+
+const kbSplitTop={...splitTop,e:[92,57],w:[82,48],e2:[68,57],w2:[82,48]}
+const kbSplitLow={...splitDown,e:[98,78],w:[88,69],e2:[76,78],w2:[88,69]}
+const benchRaiseLow=P([21,95],[37,103],[90,103],[117,103],[146,103],[58,106],[76,106])
+const benchRaiseHigh={...benchRaiseLow,k:[93,67],a:[97,35]}
+const elevatedBridgeLow=P([21,129],[37,136],[78,136],[103,96],[120,109],[59,137],[78,138],{k2:[80,91],a2:[100,81]})
+const elevatedBridgeHigh={...elevatedBridgeLow,p:[77,112],k:[101,91],k2:[79,70],a2:[100,61]}
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'kb-single-leg-rdl':[F('Stand','Soft knee; bell in one hand',freeRdlStart,'kb-single'),F('Hinge','Reach free leg back; hips level',freeRdlEnd,'kb-single',{arrow:'down'}),F('Return','Balance',freeRdlStart,'kb-single')],
+ 'kb-bulgarian':[F('Setup','Secure rear support; goblet hold',kbSplitTop,'kb-goblet',{support:'rear-bench'}),F('Lower','Front foot flat',kbSplitLow,'kb-goblet',{support:'rear-bench',arrow:'down'}),F('Rise','Drive through front foot',kbSplitTop,'kb-goblet',{support:'rear-bench'})],
+ 'bench-legraise':[F('Setup','Back supported',benchRaiseLow,'none',{support:'bench'}),F('Lift','Control pelvis',benchRaiseHigh,'none',{support:'bench',arrow:'up'}),F('Lower','Stop before back arches',benchRaiseLow,'none',{support:'bench'})],
+ 'elevated-single-bridge':[F('Setup','One heel supported',elevatedBridgeLow,'none',{support:'bridge-step'}),F('Lift','Hips level; free foot clear',elevatedBridgeHigh,'none',{support:'bridge-step',arrow:'up'}),F('Lower','Control',elevatedBridgeLow,'none',{support:'bridge-step'})]
+})

@@ -79,5 +79,6 @@ test('Confirmed notification reads refresh the account bell immediately and reco
  await expect(composer).toHaveValue('See you at training')
  await page.getByRole('button',{name:'Send',exact:true}).click()
  await expect(composer).toHaveValue('')
+ await expect(page.locator('.ws-chat-send-status')).toHaveText('Sent')
  expect(sendCalls).toBe(1)
 })

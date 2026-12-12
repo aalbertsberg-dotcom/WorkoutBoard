@@ -9928,3 +9928,30 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .workout-export-menu-formats{display:grid;gap:8px}
 .workout-export-menu-formats>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .workout-export-menu-formats button{width:100%;min-width:0;min-height:44px;white-space:normal;overflow-wrap:anywhere;font-size:13px}
+
+/* Scroll-safe map and reachable account controls. */
+.outdoor-map-frame{min-width:0;width:100%}
+.outdoor-map-controls{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:0 0 6px}
+.outdoor-map-controls small{font-size:11px;color:#b5c5d7;min-width:0}
+.outdoor-map-controls button{flex:0 0 auto;min-height:44px;border:1px solid #415774;border-radius:8px;padding:6px 10px;background:#15263c;color:#e2f1ff;font-size:12px;font-weight:700}
+.outdoor-route-map.map-scroll-safe,.outdoor-route-map.map-scroll-safe .leaflet-pane{touch-action:pan-y!important}
+.outdoor-route-map.map-interactive{touch-action:none}
+.me-identity-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.me-identity-actions .me-edit-name{min-height:44px}
+.me-identity-actions .me-profile-signout{color:#e7c9c9}
+
+/* Keep send feedback and the composer in view on small screens. */
+.ws-chat-composer{flex-shrink:0;scroll-margin-bottom:100px;align-items:flex-end}
+.ws-chat-composer textarea{resize:none}
+.ws-chat-send-status{flex-shrink:0;margin:0;padding:6px 12px;font-size:12px;overflow-wrap:anywhere;color:#e5d8be}
+@media(max-width:640px){.me-view-inbox .ws-inbox-panel.ws-inbox-inline:focus-within{min-height:240px}.ws-inbox-inline .ws-chat-composer{flex-wrap:nowrap;padding:8px}.ws-inbox-inline .ws-chat-composer textarea{flex:1 1 0;min-width:0}.ws-inbox-inline .ws-chat-composer button{flex:0 0 auto;min-height:44px}}
+
+/* Keep map controls inside the actual mobile viewport, including long GPS status text. */
+.outdoor-tracker{grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%}
+.outdoor-tracker>*{min-width:0;box-sizing:border-box}
+.outdoor-map-frame{display:grid;grid-template-columns:minmax(0,1fr);box-sizing:border-box}
+.outdoor-map-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;min-width:0;max-width:100%;box-sizing:border-box}
+.outdoor-map-controls small{overflow-wrap:anywhere}
+.outdoor-map-controls button{position:relative;z-index:1;max-width:100%;box-sizing:border-box;white-space:normal;touch-action:manipulation}
+.outdoor-route-map{box-sizing:border-box;min-width:0;max-width:100%}
+.outdoor-gps-status small{min-width:0;overflow-wrap:anywhere}
