@@ -1,7 +1,10 @@
 name: Upload WorkSet to TestFlight (Apple signing required)
 
-# Never auto-upload untested builds to an external group.
+# Intentional TestFlight requests only. No external beta review or App Store submission.
 on:
+  push:
+    branches: [main]
+    paths: ['.github/ios-release-request.txt']
   workflow_dispatch:
     inputs:
       runner:
@@ -17,15 +20,51 @@ on:
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: workset-testflight-upload
+  cancel-in-progress: false
 
 jobs:
   testflight:
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+      - name: Require matching verified web and signed Android release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::TestFlight requests must originate on main"; exit 1; }
+          RELEASE=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest")
+          TAG=$(jq -r .tag_name <<< "$RELEASE")
+          [[ "$TAG" =~ ^android-v[0-9]+$ ]] || { echo "::error::Latest release is not signed Android"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            REQUEST=$(head -n 1 .github/ios-release-request.txt | tr -d '\r')
+            test "$REQUEST" = "$TAG" || { echo "::error::Requested release is not current"; exit 1; }
+          fi
+          jq -e '.draft==false and .prerelease==false and any(.assets[]; .name=="WorkSet.apk" and .size>0 and (.digest|startswith("sha256:")))' <<< "$RELEASE" >/dev/null
+          git fetch --tags origin
+          RELEASE_SHA=$(git rev-list -n 1 "$TAG")
+          VERSION=$(git show "$RELEASE_SHA:package.json" | python3 -c 'import sys,json;print(json.load(sys.stdin)["version"])')
+          MAIN_VERSION=$(python3 -c 'import json;print(json.load(open("package.json"))["version"])')
+          test "$VERSION" = "$MAIN_VERSION" || { echo "::error::New client version is not fully released"; exit 1; }
+          test "$(jq -r .name <<< "$RELEASE")" = "WorkSet Android v$VERSION"
+          # Backend-only/docs/workflow changes are allowed, but no client code drift.
+          git diff --quiet "$RELEASE_SHA" HEAD -- src public package.json vite.config.js capacitor.config.json native scripts supabase/functions/nutrition-search/foodSearchPlan.js supabase/functions/nutrition-search/usdaNutrition.js
+          RUNS=$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs" -f head_sha="$RELEASE_SHA" -f per_page=100)
+          for name in "Deploy WorkoutBoard to GitHub Pages" "Workset Build Check" "WorkSet Mobile Browser Smoke" "WorkSet native compatibility validation" "Publish WorkSet Android (signed release)"; do
+            jq -e --arg name "$name" 'any(.workflow_runs[]; .name==$name and .head_branch=="main" and .status=="completed" and .conclusion=="success")' <<< "$RUNS" >/dev/null || { echo "::error::Missing successful release check: $name"; exit 1; }
+          done
+          LIVE=$(curl -fsSL --retry 2 "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/version.json?verify=${GITHUB_RUN_ID}")
+          test "$(jq -r .appVersion <<< "$LIVE")" = "$VERSION" || { echo "::error::Web version does not match signed APK"; exit 1; }
+          git checkout --detach "$RELEASE_SHA"
+          echo "Verified TestFlight source $RELEASE_SHA (version $VERSION, Android $TAG)"
+          echo "WORKSET_TESTFLIGHT_VERSION=$VERSION" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -178,6 +217,8 @@ jobs:
             *) echo "Archive uses an unsupported iOS SDK"; exit 1 ;;
           esac
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")" = "com.workset.mobile"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" = "$WORKSET_TESTFLIGHT_VERSION"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")" = "$GITHUB_RUN_NUMBER"
           APP_DIR="$(dirname "$PLIST")"
           test -s "$APP_DIR/Assets.car"
           ICON_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$PLIST")
