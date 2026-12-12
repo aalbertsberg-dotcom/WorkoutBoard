@@ -9939,3 +9939,9 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .me-identity-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
 .me-identity-actions .me-edit-name{min-height:44px}
 .me-identity-actions .me-profile-signout{color:#e7c9c9}
+
+/* Keep send feedback and the composer in view on small screens. */
+.ws-chat-composer{flex-shrink:0;scroll-margin-bottom:100px;align-items:flex-end}
+.ws-chat-composer textarea{resize:none}
+.ws-chat-send-status{flex-shrink:0;margin:0;padding:6px 12px;font-size:12px;overflow-wrap:anywhere;color:#e5d8be}
+@media(max-width:640px){.me-view-inbox .ws-inbox-panel.ws-inbox-inline:focus-within{min-height:240px}.ws-inbox-inline .ws-chat-composer{flex-wrap:nowrap;padding:8px}.ws-inbox-inline .ws-chat-composer textarea{flex:1 1 0;min-width:0}.ws-inbox-inline .ws-chat-composer button{flex:0 0 auto;min-height:44px}}

@@ -43,6 +43,21 @@ function AccountInbox({
   const messagesVersion=useRef(0)
   const selectionVersion=useRef(0)
   const sending=useRef(false)
+  const composerRef=useRef(null)
+  const [sendStatus,setSendStatus]=useState('')
+  // Keep the focused composer above a resized mobile keyboard.
+  useEffect(()=>{
+    const viewport=window.visualViewport
+    let frame=0
+    const reveal=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{
+      const form=composerRef.current
+      if(form?.contains(document.activeElement))form.scrollIntoView({block:'nearest',behavior:'instant'})
+    })}
+    viewport?.addEventListener('resize',reveal)
+    window.addEventListener('resize',reveal)
+    return()=>{cancelAnimationFrame(frame);viewport?.removeEventListener('resize',reveal);window.removeEventListener('resize',reveal)}
+  },[])
+  useEffect(()=>setSendStatus(''),[activeChat])
   const viewRef=useRef(view)
   viewRef.current=view
   useLayoutEffect(()=>{
@@ -276,8 +291,8 @@ function AccountInbox({
   const send=async event=>{
     event?.preventDefault()
     if(sending.current||busy||!activeChat||!draft.trim())return
-    if(navigator.onLine===false){setStatus('Offline — your draft is saved. Reconnect to send.');return}
-    setStatus('')
+    if(navigator.onLine===false){setSendStatus('Offline — your draft is saved. Reconnect to send.');return}
+    setStatus('');setSendStatus('Sending…')
     const id=activeChat
     const original=draft
     sending.current=true
@@ -287,13 +302,13 @@ function AccountInbox({
         target_chat:id,message_body:original.trim()
       })
       if(!mounted.current)return
-      if(sendError){setError(sendError.message);return}
+      if(sendError){if(activeChatRef.current===id)setSendStatus('Message not confirmed. Your draft is saved. Check the conversation before retrying.');return}
       // Preserve edits made while the message was in flight and drafts in
       // other conversations. A delayed send must never clear another draft.
       setDrafts(current=>current[id]===original?({...current,[id]:''}):current)
-      if(activeChatRef.current===id){followLatest.current=true;setAwayFromLatest(false)}
+      if(activeChatRef.current===id){followLatest.current=true;setAwayFromLatest(false);setSendStatus('Sent')}
       await Promise.all([activeChatRef.current===id?loadMessages(id):null,loadChats()])
-    }catch(e){if(mounted.current)setError(e?.message||'Could not send message.')}
+    }catch(e){if(mounted.current&&activeChatRef.current===id)setSendStatus('Message not confirmed. Your draft is saved. Check the conversation before retrying.')}
     finally{sending.current=false;if(mounted.current)setBusy(false)}
   }
 
@@ -403,9 +418,10 @@ function AccountInbox({
             <div ref={messagesEndRef}/>
           </div>
           {awayFromLatest&&<button type="button" className="ws-chat-latest" onClick={scrollLatest}>↓ Latest messages</button>}
-          <form className="ws-chat-composer" onSubmit={send}>
-            <textarea aria-label="Write a message" value={draft} onChange={e=>setDraft(e.target.value)} maxLength={2000} rows={2} placeholder="Write a message…"/>
-            <button type="button" onClick={send} disabled={busy||!draft.trim()}>Send</button>
+          {sendStatus&&<p className="ws-chat-send-status" role="status">{sendStatus}</p>}
+          <form ref={composerRef} className="ws-chat-composer" onSubmit={send}>
+            <textarea aria-label="Write a message" value={draft} onFocus={()=>requestAnimationFrame(()=>composerRef.current?.scrollIntoView({block:'nearest',behavior:'instant'}))} onChange={e=>{setDraft(e.target.value);if(!sending.current)setSendStatus('')}} maxLength={2000} rows={2} placeholder="Write a message…"/>
+            <button type="submit" disabled={busy||!draft.trim()}>Send</button>
           </form>
         </div>:<div className="ws-inbox-scroll">
           <div className="ws-inbox-toolbar"><strong>Conversations</strong><button type="button" onClick={()=>setNewChat(v=>v?'':'choose')}>+ New</button></div>
