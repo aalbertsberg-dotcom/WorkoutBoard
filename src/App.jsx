@@ -27,7 +27,7 @@ import { archiveProgramById, makePlannedFromArchive } from './archivePrograms'
 import {importedProgramFromLibrary,makePlannedFromImported} from './importedPrograms.js'
 import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalChallengeCycle.js'
 import {classic531TrainingMaxOffset} from './classic531Cycles.js'
-import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts, capturePendingWorkoutReads, mergePendingWorkoutReads } from './offline'
+import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts, capturePendingWorkoutReads, mergePendingWorkoutReads, setOfflineSyncOwner } from './offline'
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
 import WorkoutExport from './WorkoutExport.jsx'
@@ -46,6 +46,9 @@ import { emailRedirectUrl } from './nativeAuth'
 import {validFriendEmail,friendInviteMailto} from './inviteLinks'
 import { getActiveWorkoutId,setActiveWorkoutId,clearActiveWorkoutId,cancelledWorkoutIds,getWorkoutCancellationBarrier,rememberWorkoutCancellation,isOpenWorkout,selectWorkoutToRestore,isOvernightCardioToResume } from './workoutLifecycle'
 import './androidDownload.css'
+
+// Update both crash recovery and the offline replay guard synchronously with auth.
+const setWorksetAccountOwner=userId=>{setOfflineSyncOwner(userId);setRecoveryOwner(userId)}
 
 const MePage=lazy(()=>import('./MePage.jsx'))
 const NutritionPage=lazy(()=>import('./NutritionPage.jsx'))
@@ -1659,13 +1662,13 @@ function App() {
       let nextSession=data?.session||null
       if(nextSession)saveOfflineSession(nextSession)
       else if(navigator.onLine===false||isOfflineError(error))nextSession=readOfflineSession()
-      setRecoveryOwner(nextSession?.user?.id)
+      setWorksetAccountOwner(nextSession?.user?.id)
       setSession(nextSession)
       setAuthLoading(false)
     }).catch(error=>{
       if(!mounted||authRevision!==0)return
       const recoveredSession=navigator.onLine===false||isOfflineError(error)?readOfflineSession():null
-      setRecoveryOwner(recoveredSession?.user?.id)
+      setWorksetAccountOwner(recoveredSession?.user?.id)
       setSession(recoveredSession)
       setAuthLoading(false)
     })
@@ -1679,14 +1682,14 @@ function App() {
         writeMessageDrafts(readOfflineSession()?.user?.id,{})
         clearNavigationMirror()
         clearOfflineSession()
-        setRecoveryOwner(null)
+        setWorksetAccountOwner(null)
         setSession(null)
         setAuthLoading(false)
         return
       }
       if(nextSession)saveOfflineSession(nextSession)
       const resolvedSession=nextSession || (navigator.onLine===false?readOfflineSession():null)
-      setRecoveryOwner(resolvedSession?.user?.id)
+      setWorksetAccountOwner(resolvedSession?.user?.id)
       setSession(resolvedSession)
       setAuthLoading(false)
     })
@@ -4789,7 +4792,7 @@ function App() {
                 writeMessageDrafts(session.user.id,{})
                 clearNavigationMirror()
                 clearOfflineSession()
-                setRecoveryOwner(null)
+                setWorksetAccountOwner(null)
                 setSession(null)
               }catch(error){
                 void noticeWorkset('Sign out could not finish. '+(error?.message||'Try again after reconnecting.'))
