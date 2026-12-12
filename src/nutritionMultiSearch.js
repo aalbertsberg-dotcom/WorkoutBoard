@@ -55,8 +55,19 @@ export function mergeFoodResults(groups,query=''){
     ||a.food.name.localeCompare(b.food.name));
   return found.slice(0,70).map(x=>x.food);
 }
+// Keep the final ranked list stable, but do not let a stalled provider
+// prevent another provider's useful results from appearing indefinitely.
+function withSearchDeadline(run,ms){
+ const controller=new AbortController();
+ let timer;
+ const expired=new Promise((_,reject)=>{
+  timer=setTimeout(()=>{controller.abort();reject(Error('Food source took too long to respond.'));},ms);
+ });
+ return Promise.race([Promise.resolve().then(()=>run(controller.signal)),expired])
+  .finally(()=>clearTimeout(timer));
+}
 export async function searchAllFoodCatalog(query,{
-  supabaseClient,searchPackaged=searchFoodCatalog,onResults,onDiagnostics
+  supabaseClient,searchPackaged=searchFoodCatalog,onResults,onDiagnostics,backendTimeoutMs=18000,packagedTimeoutMs=12000
 }={}){
   const value=String(query||'').trim();
   if(value.length<2)throw new Error('Enter at least two characters.');
@@ -64,9 +75,10 @@ export async function searchAllFoodCatalog(query,{
   const states={usda:'not_configured',fatsecret:'not_configured',packaged:'unavailable'};
   let successes=0;
   const errors=[];
-  const backend=async()=>{
+  const backend=async signal=>{
     if(!supabaseClient||typeof navigator!=='undefined'&&navigator.onLine===false)return;
-    const {data,error}=await supabaseClient.functions.invoke('nutrition-search',{body:{query:value}});
+    const {data,error}=await supabaseClient.functions.invoke('nutrition-search',{body:{query:value},signal});
+    if(signal.aborted)return;
     if(error)throw error;
     if(!data||typeof data!=='object'||!data.providers)throw Error('Nutrition search service response invalid.');
     groups.usda=Array.isArray(data.usda)?data.usda.filter(food=>food?.source==='usda'&&typeof food.can_log==='boolean'):[];
@@ -77,14 +89,15 @@ export async function searchAllFoodCatalog(query,{
     states.fatsecret=String(data.providers.fatsecret||'unavailable');
     if(states.usda==='ok'||states.fatsecret==='ok')successes++;
   };
-  const packaged=async()=>{
-    groups.openfoodfacts=await searchPackaged(planFoodSearch(value).providerQuery);
-    if(!Array.isArray(groups.openfoodfacts))groups.openfoodfacts=[];
+  const packaged=async signal=>{
+    const foods=await searchPackaged(planFoodSearch(value).providerQuery,{signal});
+    if(signal.aborted)return;
+    groups.openfoodfacts=Array.isArray(foods)?foods:[];
     states.packaged='ok';
     successes++;
   };
   // A single sorted batch protects users from moving cards under their finger.
-  const settled=await Promise.allSettled([backend(),packaged()]);
+  const settled=await Promise.allSettled([withSearchDeadline(backend,backendTimeoutMs),withSearchDeadline(packaged,packagedTimeoutMs)]);
   if(settled[0].status==='rejected'){errors.push(settled[0].reason);states.usda='unavailable';states.fatsecret='unavailable';}
   if(settled[1].status==='rejected'){errors.push(settled[1].reason);states.packaged='unavailable';}
   const foods=mergeFoodResults(groups,value);

@@ -446,9 +446,12 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         if(token!==searchRequest.current)return; // ignore stale responses
         setResults(found);setResultsQuery(term);
         if(found.length&&found[0].cached)setNotice('Showing previously found foods saved on this device. Verify package labels before logging.');
+        else if(found.length&&diagnostics&&planFoodSearch(term).restaurant&&diagnostics.fatsecret!=='ok'){
+          setNotice('Showing available matching foods. Some food sources are unavailable; restaurant results may be incomplete.');
+        }
         else if(!found.length){
           const plan=planFoodSearch(term);
-          const limited=diagnostics&&(diagnostics.usda!=='ok'||(plan.restaurant&&diagnostics.fatsecret!=='ok'));
+          const limited=diagnostics&&(diagnostics.usda!=='ok'||diagnostics.packaged!=='ok'||(plan.restaurant&&diagnostics.fatsecret!=='ok'));
           setNotice((plan.restaurant&&plan.itemTerms.length
             ?'No matching '+plan.itemTerms.join(' ')+' item found for '+plan.restaurant+'. You can search the restaurant menu more broadly or enter a custom food.'
             :'No closely matching foods found for "'+term+'". Try a simpler food name or enter a custom food.')+(limited?' Some food sources are unavailable; results may be incomplete.':''));

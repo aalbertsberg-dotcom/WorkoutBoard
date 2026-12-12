@@ -120,3 +120,12 @@ test('Packaged food ranking uses complete words, plurals, and excludes misleadin
  assert.equal(rankFoodProducts(products,'egg')[0].name,'Eggs large');
  assert.ok(rankFoodProducts(products,'eggs').every(x=>!x.name.includes('Eggplant')));
 });
+
+
+test('aborting packaged lookup prevents new fallback network requests',async t=>{
+ const old=globalThis.fetch;let calls=0;const controller=new AbortController();
+ globalThis.fetch=async(url,{signal})=>{calls++;controller.abort();assert.equal(signal.aborted,true);throw Object.assign(Error('aborted'),{name:'AbortError'})};
+ t.after(()=>{globalThis.fetch=old});
+ await assert.rejects(searchFoodCatalog('unique cancelled cereal',{signal:controller.signal}),/cancelled/);
+ assert.equal(calls,1);
+});
