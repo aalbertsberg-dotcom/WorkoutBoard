@@ -2,14 +2,15 @@ name: Publish WorkSet Android (signed release)
 
 on:
   workflow_dispatch:
-  # A single intentional request file change triggers a signed APK update.
-  # Routine web commits do not release new Android builds.
+  # A versioned release automatically coordinates web and signed Android.
+  # The request file remains an explicit recovery/rebuild mechanism.
   push:
     branches: [main]
-    paths: ['.github/android-release-request.txt']
+    paths: ['package.json', '.github/android-release-request.txt']
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: workset-signed-android-release
@@ -18,7 +19,7 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,6 +31,32 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Require matching main web and release checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Signed releases must originate on main"; exit 1; }
+          # On a manual recovery run, the same commit must already have passed
+          # every required check. Versioned pushes start these checks together.
+          required=("Deploy WorkoutBoard to GitHub Pages" "Workset Build Check" "WorkSet Mobile Browser Smoke" "WorkSet Dependency Security Audit" "WorkSet native compatibility validation" "WorkSet Android Keystore Build Check")
+          for attempt in $(seq 1 100); do
+            CURRENT=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')
+            test "$CURRENT" = "$GITHUB_SHA" || { echo "::error::Release superseded by newer main"; exit 1; }
+            RUNS=$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs" -f head_sha="$GITHUB_SHA" -f per_page=100)
+            READY=true
+            for name in "${required[@]}"; do
+              STATE=$(jq -r --arg name "$name" '[.workflow_runs[]|select(.name==$name and .head_branch=="main")]|sort_by(.created_at)|last|if .==null then "missing" elif .status!="completed" then "pending" else .conclusion end' <<< "$RUNS")
+              case "$STATE" in
+                success) ;;
+                failure|cancelled|timed_out|action_required|startup_failure|stale|skipped) echo "::error::$name: $STATE"; exit 1 ;;
+                *) READY=false ;;
+              esac
+            done
+            if [ "$READY" = true ]; then echo "Matching web deployment and all release gates passed for $GITHUB_SHA"; exit 0; fi
+            sleep 15
+          done
+          echo "::error::Matching release validation incomplete"; exit 1
       - name: Verify Android signing secrets
         env:
           KEYSTORE_B64: ${{ secrets.WORKSET_ANDROID_KEYSTORE_BASE64 }}
@@ -115,7 +142,9 @@ jobs:
         run: |
           VERSION_NAME=$(node -p "require('./package.json').version")
           TAG="android-v${WORKSET_ANDROID_VERSION_CODE}"
-          gh release create "$TAG" WorkSet.apk --latest \
+          CURRENT=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')
+          test "$CURRENT" = "$GITHUB_SHA" || { echo "::error::Release superseded before publication"; exit 1; }
+          gh release create "$TAG" WorkSet.apk --latest --target "$GITHUB_SHA" \
             --title "WorkSet Android v${VERSION_NAME}" \
             --notes "Signed WorkSet.apk (Android build ${WORKSET_ANDROID_VERSION_CODE}). Existing signing key required for in-place upgrades. Android asks for installation approval."
       - name: Verify published public release checksum
