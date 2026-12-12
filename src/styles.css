@@ -9978,3 +9978,16 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
  html.workset-chat-keyboard .app{padding-bottom:12px!important}
  html.workset-chat-keyboard{scroll-padding-bottom:12px!important}
 }
+
+
+/* Shared compact action rows: preserve readable labels and tap targets rather
+   than forcing long team or message text outside a narrow phone viewport. */
+.program-group-feed-head,.program-group-post-head,.program-group-privacy,.ws-inbox-toolbar{flex-wrap:wrap;min-width:0}
+.program-group-feed-head>strong,.program-group-post-head>div,.program-group-privacy>div,.ws-chat-thread-head>strong{flex:1 1 130px;min-width:0;overflow-wrap:anywhere}
+.program-group-feed-head button,.program-group-invite-row button,.ws-inbox-toolbar button,.ws-notification-actions button,.ws-mark-read{min-height:44px;max-width:100%;white-space:normal}
+.program-group-invite-row select{min-width:0;max-width:100%}
+.ws-notification-actions{flex-wrap:wrap}
+@media(max-width:700px){
+ html:not(.workset-native-android) .app-level-mobile-nav{padding-bottom:max(7px,env(safe-area-inset-bottom,0px))!important}
+ html:not(.workset-native-android) .app{padding-bottom:max(112px,calc(100px + env(safe-area-inset-bottom,0px)))!important}
+}

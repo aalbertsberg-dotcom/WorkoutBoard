@@ -614,3 +614,15 @@ Object.assign(EXERCISE_DIAGRAMS,{
  'bench-legraise':[F('Setup','Back supported',benchRaiseLow,'none',{support:'bench'}),F('Lift','Control pelvis',benchRaiseHigh,'none',{support:'bench',arrow:'up'}),F('Lower','Stop before back arches',benchRaiseLow,'none',{support:'bench'})],
  'elevated-single-bridge':[F('Setup','One heel supported',elevatedBridgeLow,'none',{support:'bridge-step'}),F('Lift','Hips level; free foot clear',elevatedBridgeHigh,'none',{support:'bridge-step',arrow:'up'}),F('Lower','Control',elevatedBridgeLow,'none',{support:'bridge-step'})]
 })
+
+
+// Separate archive movement records; side-view EZ-bar drawings intentionally
+// show the bar end, not an invented front-view grip geometry.
+const reverseCrunchStart=P([24,129],[41,137],[82,137],[82,92],[121,94],[61,137],[85,138])
+const reverseCrunchLift={...reverseCrunchStart,p:[73,124],k:[60,83],a:[99,87]}
+Object.assign(EXERCISE_DIAGRAMS,{
+ 'ez-preacher':[F('Setup','Upper arms supported; angled grip',preacherStart,'side-bar',{support:'preacher-pad'}),F('Curl','Keep elbows on pad',preacherEnd,'side-bar',{support:'preacher-pad',arrow:'up'}),F('Lower','Control',preacherStart,'side-bar',{support:'preacher-pad'})],
+ 'ez-pullover':[F('Setup','EZ bar above chest',pulloverStart,'side-bar',{support:'bench'}),F('Lower','Soft elbows; comfortable range',pulloverEnd,'side-bar',{support:'bench'}),F('Return','Ribs controlled',pulloverStart,'side-bar',{support:'bench'})],
+ 'close-ez-curl':[F('Setup','Inner angled grips', {...ezStart,w:[70,88],w2:[90,88]},'front-bar'),F('Curl','Elbows close', {...ezEnd,w:[70,40],w2:[90,40]},'front-bar',{arrow:'up'}),F('Lower','Control', {...ezStart,w:[70,88],w2:[90,88]},'front-bar')],
+ 'reverse-crunch':[F('Setup','Knees above hips',reverseCrunchStart),F('Curl','Lift tailbone gently',reverseCrunchLift,'none',{arrow:'up'}),F('Lower','No leg swing',reverseCrunchStart)]
+})
