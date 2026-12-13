@@ -9968,3 +9968,26 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .ws-chat-reading-area .ws-chat-messages{flex:1 1 0;min-height:0;max-height:none;min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;scrollbar-gutter:stable;overflow-anchor:auto}
 .ws-chat-reading-area .ws-chat-latest{position:absolute;bottom:6px;right:12px;z-index:2;margin:0;box-shadow:0 2px 8px #0008;min-height:44px}
 .ws-inbox-conversation .ws-chat-composer{flex:0 0 auto;min-width:0;scroll-margin-bottom:8px}
+
+
+/* Avoid Safari's focus zoom for message composition without disabling user zoom.
+   Hide only the bottom destinations while the chat keyboard is covering them. */
+.ws-chat-composer textarea{font-size:16px!important}
+@media(max-width:700px){
+ html.workset-chat-keyboard .app-level-mobile-nav{display:none!important}
+ html.workset-chat-keyboard .app{padding-bottom:12px!important}
+ html.workset-chat-keyboard{scroll-padding-bottom:12px!important}
+}
+
+
+/* Shared compact action rows: preserve readable labels and tap targets rather
+   than forcing long team or message text outside a narrow phone viewport. */
+.program-group-feed-head,.program-group-post-head,.program-group-privacy,.ws-inbox-toolbar{flex-wrap:wrap;min-width:0}
+.program-group-feed-head>strong,.program-group-post-head>div,.program-group-privacy>div,.ws-chat-thread-head>strong{flex:1 1 130px;min-width:0;overflow-wrap:anywhere}
+.program-group-feed-head button,.program-group-invite-row button,.ws-inbox-toolbar button,.ws-notification-actions button,.ws-mark-read{min-height:44px;max-width:100%;white-space:normal}
+.program-group-invite-row select{min-width:0;max-width:100%}
+.ws-notification-actions{flex-wrap:wrap}
+@media(max-width:700px){
+ html:not(.workset-native-android) .app-level-mobile-nav{padding-bottom:max(7px,env(safe-area-inset-bottom,0px))!important}
+ html:not(.workset-native-android):not(.workset-chat-keyboard) .app{padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))!important}
+}

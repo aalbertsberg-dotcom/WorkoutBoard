@@ -85,8 +85,11 @@ function remember(query,foods){
   while(memoryCache.size>CACHE_LIMIT)memoryCache.delete(memoryCache.keys().next().value);
   try{localStorage.setItem(CACHE_KEY,JSON.stringify([...memoryCache.values()]));}catch{}
 }
-async function request(url){
+async function request(url,{signal}={}){
+  if(signal?.aborted)throw Error('Food search cancelled.');
   const controller=new AbortController();
+  const cancel=()=>controller.abort();
+  signal?.addEventListener('abort',cancel,{once:true});
   const timer=setTimeout(()=>controller.abort(),9000);
   try{
     const response=await fetch(url,{signal:controller.signal,headers:{Accept:'application/json'},credentials:'omit'});
@@ -98,7 +101,7 @@ async function request(url){
   }catch(error){
     if(error?.name==='AbortError')throw new Error('Food service took too long to respond.');
     throw error;
-  }finally{clearTimeout(timer);}
+  }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }
 function toSearchError(error){
   if(error instanceof TypeError||/Failed to fetch|NetworkError|Load failed/i.test(String(error?.message||'')))
@@ -106,9 +109,10 @@ function toSearchError(error){
   return error;
 }
 
-export async function searchFoodCatalog(terms){
+export async function searchFoodCatalog(terms,{signal}={}){
   const value=String(terms||'').trim();
   if(value.length<2)throw new Error('Enter at least two characters.');
+  if(signal?.aborted)throw Error('Food search cancelled.');
   const previous=cached(value);
   if(isOffline()){
     if(previous)return previous;
@@ -132,12 +136,14 @@ export async function searchFoodCatalog(terms){
   ];
   for(const source of sources){
     try{
-      const result=await request(source.url);
+      const result=await request(source.url,{signal});
+      if(signal?.aborted)throw Error('Food search cancelled.');
       const foods=source.extract(result);
       receivedResponse=true;
       const matches=rankFoodProducts(foods,value);
       if(matches.length){remember(value,matches);return matches;}
     }catch(error){
+      if(signal?.aborted)throw Error('Food search cancelled.');
       lastError=toSearchError(error);
       // Never work around an explicit provider rate limit with more requests.
       if(/rate limit/i.test(String(lastError.message)))break;
@@ -147,14 +153,16 @@ export async function searchFoodCatalog(terms){
   // label form ("eggs", "berries"). It runs only when every primary lookup
   // returned zero valid matches, avoiding unnecessary requests/rate limits.
   const alternate=pluralFoodPhrase(preferred);
-  if(alternate && alternate!==preferred && !/rate limit/i.test(String(lastError?.message||''))){
+  if(!signal?.aborted && alternate && alternate!==preferred && !/rate limit/i.test(String(lastError?.message||''))){
     try{
-      const reply=await request(searchALiciousUrl(alternate));
+      const reply=await request(searchALiciousUrl(alternate),{signal});
+      if(signal?.aborted)throw Error('Food search cancelled.');
       receivedResponse=true;
       const foods=rankFoodProducts(searchALiciousProducts(reply),value);
       if(foods.length){remember(value,foods);return foods}
     }catch(error){lastError=toSearchError(error)}
   }
+  if(signal?.aborted)throw Error('Food search cancelled.');
   if(receivedResponse)return [];
   throw lastError||new Error('Food databases are currently unavailable. You can still add a custom food.');
 }

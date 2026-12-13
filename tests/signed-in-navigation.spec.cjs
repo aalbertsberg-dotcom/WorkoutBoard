@@ -1988,3 +1988,23 @@ test('Today opens immediately even when tracking refresh is slow',async({page})=
   await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:2500})
  }finally{release()}
 })
+
+
+test('Startup stalled read restores last known workout snapshot within a bounded interval',async({page})=>{
+ test.setTimeout(45000)
+ await signedIn(page,{withStrengthSession:true})
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ const key='workset-offline-state-v1:'+userId+':app-core'
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
+ let release
+ const blocked=new Promise(r=>release=r)
+ await page.route(/\/rest\/v1\/planned_workouts\?/,async route=>{
+  if(route.request().method()==='GET')await blocked
+  await route.fallback().catch(()=>{})
+ })
+ try{
+  await page.reload()
+  await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:12000})
+  await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
+ }finally{release()}
+})

@@ -137,7 +137,7 @@ test('Egg search falls back to product catalog and cached results remain availab
 
 
 test('USDA nutrition is loggable while FatSecret restaurant data remains preview-only',async({page})=>{
-  await page.route('https://example.supabase.co/functions/v1/nutrition-search**',async route=>{
+  await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>{
     await route.fulfill({status:200,contentType:'application/json',
       headers:{'access-control-allow-origin':'*','access-control-allow-headers':'authorization, apikey, content-type'},
       body:JSON.stringify({
@@ -181,7 +181,7 @@ test('Mobile results have one scroller, non-overlapping cards, and compact log s
     name:'Chicken breast '+(i+1),brand:'',source:'usda',source_id:'food-'+i,
     calories:165+i,protein_g:31,carbs_g:0,fat_g:4,serving_label:'100 g',can_log:true
   }));
-  await page.route('https://example.supabase.co/functions/v1/nutrition-search**',async route=>{
+  await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>{
     await route.fulfill({status:200,contentType:'application/json',
       headers:{'access-control-allow-origin':'*'},
       body:JSON.stringify({usda:foods,fatsecret:[],providers:{usda:'ok',fatsecret:'not_configured'}})});
@@ -218,7 +218,7 @@ test('Mobile results have one scroller, non-overlapping cards, and compact log s
   await expect(page.locator('.nutrition-food-diary')).toContainText('Chicken breast 1');
 });
 test('Marco’s Pizza only shows matching places and clears old results when query edited',async({page})=>{
-  await page.route('https://example.supabase.co/functions/v1/nutrition-search**',async route=>{
+  await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>{
     const query=route.request().postDataJSON()?.query||'';
     if(query==="Marco's Pizza")await new Promise(resolve=>setTimeout(resolve,700));
     const foods=query==="Marco's Pizza"?[
@@ -289,7 +289,7 @@ test('USDA verified serving sizes scale live calories and protect bad records',a
    calories:513,protein_g:12.6,carbs_g:.7,fat_g:9.5,can_log:false,
    validation_warning:'Calories conflict with other nutrients'}
  ];
- await page.route('https://example.supabase.co/functions/v1/nutrition-search**',async route=>
+ await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>
    route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},
    body:JSON.stringify({usda:foods,fatsecret:[],providers:{usda:'ok',fatsecret:'not_configured'}})}))
  await page.route('https://search.openfoodfacts.org/search**',async route=>
@@ -352,7 +352,7 @@ test('Egg results rank ordinary USDA eggs first and explain 100 g versus two egg
     serving_label:'100 g',serving_grams:100,calories:143,protein_g:12.6,carbs_g:.7,
     fat_g:9.5,can_log:true},
  ];
- await page.route('https://example.supabase.co/functions/v1/nutrition-search**',async route=>
+ await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>
    route.fulfill({status:200,contentType:'application/json',
      headers:{'access-control-allow-origin':'*'},
      body:JSON.stringify({usda:backend,fatsecret:[],providers:{usda:'ok',fatsecret:'ok'}})}));
@@ -378,7 +378,7 @@ test('Egg results rank ordinary USDA eggs first and explain 100 g versus two egg
  await expect(page.locator('.nutrition-status')).toHaveCount(0);
 });
 test('FatSecret provider failures are invisible to end users while zero results remain honest',async({page})=>{
- await page.route('https://example.supabase.co/functions/v1/nutrition-search**',async route=>
+ await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>
    route.fulfill({status:200,contentType:'application/json',
      headers:{'access-control-allow-origin':'*'},
      body:JSON.stringify({usda:[],fatsecret:[],providers:{
@@ -399,7 +399,7 @@ test('FatSecret provider failures are invisible to end users while zero results 
  await expect(page.locator('.nutrition-results')).toHaveCount(0);
 });
 test('Marcos is restaurant-specific, not San Marcos',async({page})=>{
- await page.route('https://example.supabase.co/functions/v1/nutrition-search**',async route=>
+ await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>
    route.fulfill({status:200,contentType:'application/json',
      headers:{'access-control-allow-origin':'*'},
      body:JSON.stringify({
@@ -437,7 +437,7 @@ test('Egg and Eggs show the same ordinary eggs first without public provider war
      can_log:true,serving_label:'100 g',serving_grams:100,calories:143,protein_g:12.6,carbs_g:.7,fat_g:9.5}
  ];
  const packaged=[];
- await page.route('https://example.supabase.co/functions/v1/nutrition-search**',async route=>
+ await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>
    route.fulfill({status:200,contentType:'application/json',
      headers:{'access-control-allow-origin':'*'},
      body:JSON.stringify({usda:backend,fatsecret:[],providers:{usda:'ok',fatsecret:'network_error'}})}));
@@ -479,7 +479,7 @@ test('Apple and Apples return exactly the same ranked fruit cards, not cider fir
    can_log:true,serving_label:'100 g',calories:46,protein_g:0.1,carbs_g:11,fat_g:0},
  ];
  const api=[];
- await page.route('https://example.supabase.co/functions/v1/nutrition-search**',async route=>{
+ await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>{
    api.push(route.request().postDataJSON().query);
    await route.fulfill({status:200,contentType:'application/json',
     headers:{'access-control-allow-origin':'*'},
@@ -508,7 +508,7 @@ test('Apple and Apples return exactly the same ranked fruit cards, not cider fir
 });
 test('Waffle House bowl excludes waffle mix and offers a precise broaden action',async({page})=>{
  const terms=[];
- await page.route('https://example.supabase.co/functions/v1/nutrition-search**',async route=>{
+ await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>{
    terms.push(route.request().postDataJSON().query);
    await route.fulfill({status:200,contentType:'application/json',
      headers:{'access-control-allow-origin':'*'},

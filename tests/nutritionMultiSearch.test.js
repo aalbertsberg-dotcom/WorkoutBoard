@@ -109,3 +109,23 @@ test('personal search finds the exact saved food even with unavailable public pr
  assert.deepEqual(matchingPersonalFoods([pizza,unrelated],[{...pizza,id:'recent'}],"Marco's Pizza pepperoni"),[pizza]);
  assert.deepEqual(matchingPersonalFoods([{...pizza,deleted_at:'2026-12-11'},{...pizza,can_log:false}],[],'pizza'),[]);
 });
+
+
+test('stalled packaged provider cannot hide successful USDA search; late results never reorder cards',async()=>{
+ let resolvePackaged,signal;const batches=[],diagnostics=[];
+ const foods=await searchAllFoodCatalog('chicken',{
+  supabaseClient:{functions:{invoke:async()=>({data:{usda:[usda],fatsecret:[],providers:{usda:'ok',fatsecret:'not_configured'}},error:null})}},
+  searchPackaged:(_,options)=>{signal=options.signal;return new Promise(r=>resolvePackaged=r)},
+  packagedTimeoutMs:10,onResults:r=>batches.push(r),onDiagnostics:r=>diagnostics.push(r)
+ });
+ assert.equal(signal.aborted,true);assert.deepEqual(foods,[usda]);assert.equal(diagnostics[0].packaged,'unavailable');
+ resolvePackaged([open]);await new Promise(r=>setImmediate(r));assert.equal(batches.length,1);assert.deepEqual(foods,[usda]);
+});
+test('stalled backend does not discard usable packaged results',async()=>{
+ let signal;
+ const foods=await searchAllFoodCatalog('chicken',{
+  supabaseClient:{functions:{invoke:(_,options)=>{signal=options.signal;return new Promise(()=>{})}}},
+  searchPackaged:async()=>[open],backendTimeoutMs:10
+ });
+ assert.equal(signal.aborted,true);assert.deepEqual(foods,[open]);
+});

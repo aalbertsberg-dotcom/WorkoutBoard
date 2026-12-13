@@ -574,7 +574,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
   const nativeStepKey=planned?.user_id&&planned?.id&&workout.quick_timer_started_at
     ?[planned.user_id,planned.id,workout.quick_timer_started_at].join(':'):null
   const nativeSteps=useAndroidWorkoutSteps({
-    key:nativeStepKey,enabled:quickOutdoorKind==='walk'||quickOutdoorKind==='run',
+    key:focusDraftReady?nativeStepKey:null,enabled:focusDraftReady&&(quickOutdoorKind==='walk'||quickOutdoorKind==='run'),
     initialSteps:workout.outdoor?.step_tracking?.sensor_steps,
     onSnapshot:(key,snapshot)=>{
       setWorkout(v=>{
@@ -1164,7 +1164,8 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         </div>
       </section>
 
-      {quickOutdoorKind&&<OutdoorTracker
+      {quickOutdoorKind&&focusDraftReady&&<OutdoorTracker
+        key={planned.id}
         activity={quickOutdoorKind}
         outdoor={workout.outdoor||emptyOutdoorTrack(quickOutdoorKind)}
         onChange={setQuickOutdoor}

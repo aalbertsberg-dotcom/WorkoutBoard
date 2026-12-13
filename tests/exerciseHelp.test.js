@@ -237,3 +237,16 @@ test('missing archive single-leg and bench variants use distinct equipment and s
  for(const f of EXERCISE_DIAGRAMS['elevated-single-bridge']){assert.deepEqual(f.pose.a,[120,109]);assert.equal(f.support,'bridge-step');assert.ok(f.pose.a2[1]<f.pose.a[1])}
  for(const f of EXERCISE_DIAGRAMS['bench-legraise'])assert.equal(f.support,'bench')
 })
+
+
+test('remaining unambiguous archive variants have their own guides; vague names remain choices',()=>{
+ const rows=[['EZ Bar Preacher Curls','ez-preacher'],['Bent-Arm Pullover w/ EZ Bar','ez-pullover'],['Close-Grip EZ Bar Curl','close-ez-curl'],['Reverse Crunch','reverse-crunch']]
+ for(const [name,id] of rows){assert.equal(getExerciseHelp(name)?.id,id);assert.equal(EXERCISE_DIAGRAMS[id].length,3)}
+ assert.equal(getExerciseHelp('Front BB Squat — 3x8-10')?.id,'front-squat')
+ assert.equal(getExerciseHelp('Lying Leg Curls — 3x8-10')?.id,'lyingcurl')
+ assert.equal(getExerciseHelp('Squat — 2 warmup sets')?.id,'squat')
+ assert.equal(getExerciseHelp('Bent-Arm Pullover'),null)
+ assert.deepEqual(exerciseHelpChoices('Bent-Arm Pullover'),['Bent-Arm EZ-Bar Pullover','Dumbbell Pullover'])
+ assert.equal(getExerciseHelp('Behind-Neck Pullup'),null)
+ for(const f of EXERCISE_DIAGRAMS['reverse-crunch'])assert.deepEqual(f.pose.s,[41,137])
+})

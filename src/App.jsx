@@ -1,4 +1,5 @@
 import {createVisiblePoll,createRefreshGuard} from './visiblePoll.js'
+import {readStartupBatch} from './startupDeadline.js'
 import {setRecoveryOwner} from './localRecovery.js'
 import ExerciseFeedback from './ExerciseFeedback.jsx'
 import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
@@ -1815,6 +1816,7 @@ function App() {
     let cancelled = false
 
     const userId = session.user.id
+    const startupController=new AbortController()
     const load = async () => {
       setDataLoading(true)
       setStartupError('')
@@ -1866,24 +1868,24 @@ function App() {
       const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const before=await capturePendingWorkoutReads(userId)
       if(cancelled)return
-      const [{data:profileData,error:profileError},{data:oneRmData},{data:tmData},{data:logsData},{data:todayPlans,error:plansError},{data:overnightPlans},{data:trackingData},{data:flexCompleted,error:historyError},{data:libraryRows}] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id',userId).single(),
-        supabase.from('one_rep_maxes').select('*').eq('user_id',userId).maybeSingle(),
-        supabase.from('training_maxes').select('*').eq('user_id',userId).single(),
-        supabase.from('workout_logs').select('*').eq('user_id',userId).order('updated_at',{ascending:false}),
-        supabase.from('planned_workouts').select('*').eq('user_id',userId).eq('scheduled_date',today).in('status',['planned','started']).order('created_at'),
-        supabase.from('planned_workouts').select('*').eq('user_id',userId).eq('scheduled_date',previousDay).eq('status','started').limit(20),
-        supabase.from('user_program_tracking').select('*').eq('user_id',userId).eq('status','tracking').order('updated_at',{ascending:false}),
-        supabase.from('training_sessions').select('id,planned_workout_id,title,program,week,primary_lift,workout,session_date,completed_at,total_volume,estimated_1rm,legacy_log_id').eq('user_id',userId).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000),
-        supabase.from('program_library').select('id,owner_user_id,name,description,status,weeks_count,plan').eq('owner_user_id',userId).eq('status','active'),
-      ])
+      const [{data:profileData,error:profileError},{data:oneRmData},{data:tmData},{data:logsData},{data:todayPlans,error:plansError},{data:overnightPlans,error:overnightError},{data:trackingData,error:trackingError},{data:flexCompleted,error:historyError},{data:libraryRows,error:libraryError}] = await readStartupBatch(signal=>Promise.all([
+        supabase.from('profiles').select('*').eq('id',userId).single().abortSignal(signal),
+        supabase.from('one_rep_maxes').select('*').eq('user_id',userId).maybeSingle().abortSignal(signal),
+        supabase.from('training_maxes').select('*').eq('user_id',userId).single().abortSignal(signal),
+        supabase.from('workout_logs').select('*').eq('user_id',userId).order('updated_at',{ascending:false}).abortSignal(signal),
+        supabase.from('planned_workouts').select('*').eq('user_id',userId).eq('scheduled_date',today).in('status',['planned','started']).order('created_at').abortSignal(signal),
+        supabase.from('planned_workouts').select('*').eq('user_id',userId).eq('scheduled_date',previousDay).eq('status','started').limit(20).abortSignal(signal),
+        supabase.from('user_program_tracking').select('*').eq('user_id',userId).eq('status','tracking').order('updated_at',{ascending:false}).abortSignal(signal),
+        supabase.from('training_sessions').select('id,planned_workout_id,title,program,week,primary_lift,workout,session_date,completed_at,total_volume,estimated_1rm,legacy_log_id').eq('user_id',userId).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000).abortSignal(signal),
+        supabase.from('program_library').select('id,owner_user_id,name,description,status,weeks_count,plan').eq('owner_user_id',userId).eq('status','active').abortSignal(signal),
+      ]),{signal:startupController.signal})
 
       // Captive portals and interrupted connections can report navigator.onLine=true.
       // Never replace a usable recovery snapshot with empty failed network reads.
       if(cancelled)return
       // A failed core workout read is not an empty workout history. Keep the last
       // usable snapshot on HTTP/server failures as well as network exceptions.
-      if(plansError||historyError||isOfflineError(profileError)){
+      if(plansError||overnightError||trackingError||historyError||libraryError||isOfflineError(profileError)){
         if(!restoreCached())setStartupError('Could not load your workouts. Check your connection and try again.')
         return
       }
@@ -2001,7 +2003,7 @@ function App() {
     }
 
     void load().catch(()=>{if(!cancelled)setStartupError('Could not load your workouts. Try again.')})
-    return () => { cancelled = true }
+    return () => { cancelled = true; startupController.abort() }
   },[session?.user?.id,startupRetry])
 
   useEffect(()=>{

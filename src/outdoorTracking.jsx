@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { App as NativeApp } from '@capacitor/app'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { MIN_MOVING_SPEED_MPS,paceIsMeaningful,hasReliableOutdoorRoute,hasRecordingGaps,hasLiveGpsFix,gpsJitterFloorMeters,shouldSplitGpsTrack,gpsMovementAssessment,retainGpsMovementCandidate,isNewGpsFix } from './trackingRules'
@@ -214,6 +215,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
   const elapsedRef=useRef(elapsedSeconds)
   const watchRef=useRef(null)
   const lastGpsFixAtRef=useRef(null)
+  const lastReceivedFixRef=useRef(null)
   const candidateMovementRef=useRef(null)
   const [livePosition,setLivePosition]=useState(null)
   const nativeWatcherRef=useRef(null)
@@ -300,7 +302,8 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
     const last=points.at(-1)
     // A cached/out-of-order browser fix is not a GPS outage. Ignore it rather
     // than falsely marking the saved route partial after a page resumes.
-    if(!isNewGpsFix(last,nextPoint)||!isNewGpsFix(lastGpsFixAtRef.current==null?null:{t:lastGpsFixAtRef.current},nextPoint))return
+    if(!isNewGpsFix(last,nextPoint)||!isNewGpsFix(lastReceivedFixRef.current==null?null:{t:lastReceivedFixRef.current},nextPoint))return
+    lastReceivedFixRef.current=nextPoint.t
     if(canTrackInBackground())nativeRecoveryRef.current.received(nextPoint.t)
     const health=recordGpsHeartbeat({
       received:gpsHeartbeatRef.current.received+1,
@@ -424,7 +427,7 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
       watchRef.current=null
     }
     candidateMovementRef.current=null
-    if(!preserveFix)lastGpsFixAtRef.current=null
+    if(!preserveFix){lastGpsFixAtRef.current=null;lastReceivedFixRef.current=null}
     nativeWatcherRef.current.stop()
   }
 
@@ -569,7 +572,13 @@ export function OutdoorTracker({activity='walk',outdoor,onChange,running=false,e
     const timer=native?setInterval(recover,5000):null
     document.addEventListener('visibilitychange',onVisible)
     window.addEventListener('focus',onVisible)
-    return()=>{if(timer!=null)clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('focus',onVisible)}
+    // Native resume can arrive before DOM visibility/focus on iOS or Android.
+    // Invoke the existing bounded recovery policy again after the WebView wakes.
+    let disposed=false,handle=null,resumeFrame=0
+    if(native)NativeApp.addListener('appStateChange',({isActive})=>{
+      if(isActive&&!disposed){cancelAnimationFrame(resumeFrame);resumeFrame=requestAnimationFrame(()=>{if(!disposed)onVisible()})}
+    }).then(value=>{if(disposed)value.remove();else handle=value}).catch(()=>{})
+    return()=>{disposed=true;cancelAnimationFrame(resumeFrame);handle?.remove();if(timer!=null)clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('focus',onVisible)}
   },[running,activity])
 
   // Motion sensors are an optional, approximate step counter in supporting browsers.
