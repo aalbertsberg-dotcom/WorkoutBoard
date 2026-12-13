@@ -104,8 +104,14 @@ export function restaurantMatches(food,plan){
     brand===alias||brand.startsWith(alias+' ')||
     name===alias||name.startsWith(alias+' '));
 }
+// A restaurant brand is not proof that a packaged retail product is a menu item.
+// Keep retail matches only if the user explicitly requests that kind of product.
+const retailTerms=new Set(['mix','powder','concentrate','kit','bottled','canned','packaged','uncooked']);
 export function restaurantItemMatches(food,plan){
   if(!restaurantMatches(food,plan))return false;
+  const itemWords=tokens(food?.name);
+  const retailRequested=plan.itemTerms.some(term=>retailTerms.has(term));
+  if(!retailRequested&&itemWords.some(word=>retailTerms.has(word)))return false;
   if(!plan.itemTerms.length)return true;
   // Only the item name counts. Never treat a matching restaurant brand as
   // evidence that a waffle mix is a hashbrown bowl.
@@ -145,7 +151,13 @@ export function rankFoodMatch(food,query){
     else if(food.source==='usda'&&type==='Branded')score-=35;
     else if(food.source==='openfoodfacts')score-=25;
     if(!brand)score+=18;
-    if(nameWords.includes('raw')||nameWords.includes('whole')||nameWords.includes('fresh'))score+=35;
+    const wholeForm=new Set(['raw','whole','fresh','unprocessed']);
+    const alteredForm=new Set(['frozen','pasteurized','pasteurised','powder','powdered','dried','dehydrated','liquid','concentrate','substitute','canned','puree','sweetened','reconstituted']);
+    // Unqualified ingredient searches favor ordinary fresh/whole food even
+    // when a processed form has a higher-priority USDA source classification.
+    // Explicit form queries (e.g. frozen berries, powdered milk) are respected.
+    if(nameWords.some(w=>wholeForm.has(w)))score+=45;
+    if(!queryWords.some(w=>alteredForm.has(w))&&nameWords.some(w=>alteredForm.has(w)))score-=155;
     // Prioritize an ingredient over a recipe or flavor containing that
     // ingredient. These are general categories, not query-specific hacks.
     const prepared=new Set(['candy','sweet','pie','cake','cookie','muffin','juice',
@@ -156,7 +168,7 @@ export function rankFoodMatch(food,query){
     score-=Math.min(65,Math.max(0,nameWords.length-queryWords.length)*6);
   }
   if(!inName&&brand)score-=30;
-  if(food.can_log===false)score-=6;
+  if(food.can_log===false)score-=30;
   return Math.max(1,score);
 }
 
