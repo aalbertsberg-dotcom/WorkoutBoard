@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {replayInsertClient} from './helpers/offlineReplayClient.js'
 import {persistWorkoutDraft,recoverWorkoutDraft,clearWorkoutDraft} from '../src/durableStore.js'
 import {queueUpsert,queueUpserts,pendingCompletedWorkouts,mergePendingHistory,getPendingOfflineCount,syncOfflineQueue,reconcileCachedWorkouts,capturePendingWorkoutReads,mergePendingWorkoutReads} from '../src/offline.js'
 
@@ -44,20 +45,20 @@ test('offline queue rejects another account owner in any pending operation',asyn
 test('offline deduplication preserves different tables and retries an interrupted sync',async()=>{
  const userId='user-a-400', key='same-id'
  await queueUpsert({userId,table:'nutrition_entries',dedupeKey:key,
-   payload:{id:'food',user_id:userId,calories:200}})
+   payload:{id:'food',user_id:userId,calories:200,updated_at:'2026-12-14T17:00:00Z'}})
  await queueUpsert({userId,table:'training_sessions',dedupeKey:key,
    payload:{id:'workout',user_id:userId,title:'Today'}})
  await queueUpsert({userId,table:'nutrition_entries',dedupeKey:key,
-   payload:{id:'food',user_id:userId,calories:250}})
+   payload:{id:'food',user_id:userId,calories:250,updated_at:'2026-12-14T18:00:00Z'}})
  assert.equal(getPendingOfflineCount(userId),2,
    'Updating food must not erase pending workout')
  let fail=true
  const sent=[]
- const client={from(table){return {upsert:async(payload)=>{
+ const client=replayInsertClient(async(table,payload)=>{
    sent.push({table,payload})
    if(fail){fail=false;return {error:new Error('Network temporarily unavailable')}}
    return {error:null}
- }}}}
+ })
  let result=await syncOfflineQueue(client,userId)
  assert.equal(result.synced,0)
  assert.equal(result.pending,2)

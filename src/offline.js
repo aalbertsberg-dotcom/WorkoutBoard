@@ -1,4 +1,5 @@
 import {durableRead,durableWrite} from './durableStore.js'
+import {isGuardedNutritionReplay,replayNutritionEdit} from './offlineNutritionReplay.js'
 
 // Every pending upsert is persisted before the UI reports "Saved offline".
 // The v1 localStorage queue is imported automatically on first 2.6.6 run.
@@ -213,8 +214,16 @@ export function syncOfflineQueue(supabase,userId){
       if(!queueRead().some(item=>item.id===op.id))continue
       try{
         assertQueueOwner(userId,op.payload)
-        const result=await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
-        if(result.error){lastError=result.error;break}
+        const result=isGuardedNutritionReplay(op)
+          ?await replayNutritionEdit(supabase,op,{canWrite:()=>maySyncOwner(userId)&&queueRead().some(item=>item.id===op.id)})
+          :await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
+        if(result.error){
+          lastError=result.error;
+          // Keep conflicted diary edits durable; do not let them block replay
+          // of independent records. Never acknowledge a failed write.
+          if(result.error.code==='WORKSET_REPLAY_CONFLICT')continue;
+          break;
+        }
         // Don't remove a newer edit that replaced the same dedupe key while
         // this network request was in flight.
         await exclusive(async()=>{
