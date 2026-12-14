@@ -257,3 +257,40 @@ test('restaurant exact dishes rank above longer matches while retaining relevant
  assert.equal(matches.length,3);
  assert.equal(matches[0].name,'Cheeseburger');
 });
+
+
+test('changing a food query cancels both providers, even if a provider ignores cancellation',async()=>{
+ const controller=new AbortController(),signals=[],callbacks=[];
+ const stall=signal=>{signals.push(signal);return new Promise(()=>{})};
+ const pending=searchAllFoodCatalog('egg',{
+  supabaseClient:{functions:{invoke:(_name,{signal})=>stall(signal)}},
+  searchPackaged:(_term,{signal})=>stall(signal),
+  signal:controller.signal,backendTimeoutMs:30000,packagedTimeoutMs:30000,
+  onResults:rows=>callbacks.push(rows),onDiagnostics:info=>callbacks.push(info)
+ });
+ await Promise.resolve();
+ assert.equal(signals.length,2);
+ controller.abort();
+ await assert.rejects(pending,/cancelled/i);
+ assert.ok(signals.every(signal=>signal.aborted));
+ assert.deepEqual(callbacks,[]);
+});
+test('a cancelled search cannot contact providers or publish late results',async()=>{
+ const controller=new AbortController();controller.abort();
+ let called=0;
+ await assert.rejects(searchAllFoodCatalog('egg',{
+  signal:controller.signal,
+  supabaseClient:{functions:{invoke:async()=>{called++;return {}}}},
+  searchPackaged:async()=>{called++;return []},
+  onResults:()=>called++,onDiagnostics:()=>called++
+ }),/cancelled/i);
+ assert.equal(called,0);
+});
+test('a new search succeeds after an earlier search is cancelled',async()=>{
+ const controller=new AbortController();
+ const old=searchAllFoodCatalog('egg',{signal:controller.signal,searchPackaged:()=>new Promise(()=>{})});
+ controller.abort();
+ await assert.rejects(old,/cancelled/i);
+ const fresh=await searchAllFoodCatalog('banana',{searchPackaged:async()=>[{name:'Banana',source:'openfoodfacts',source_id:'new',can_log:true}]});
+ assert.equal(fresh[0].name,'Banana');
+});
