@@ -165,7 +165,13 @@ test('USDA nutrition is loggable while FatSecret restaurant data remains preview
   await page.getByRole('button',{name:'Search',exact:true}).click();
   await expect(page.locator('.nutrition-results')).toContainText('Beef burger patty');
   await expect(page.locator('.nutrition-results')).toContainText('Example Restaurant');
-  await page.locator('.nutrition-results button').filter({hasText:'FatSecret'}).click();
+  const restaurantResult=page.locator('.nutrition-results button').filter({hasText:'Example Restaurant'});
+  await expect(restaurantResult.locator('.nutrition-result-brand')).toHaveText('Example Restaurant');
+  await expect(restaurantResult).not.toContainText('FatSecret');
+  await expect(page.locator('.nutrition-provider-attribution a')).toHaveText('Powered by fatsecret Platform API');
+  await restaurantResult.click();
+  await expect(page.locator('.nutrition-provider-preview .nutrition-result-brand')).toHaveText('Example Restaurant');
+  await expect(page.locator('.nutrition-provider-preview .nutrition-provider-attribution a')).toHaveText('Powered by fatsecret Platform API');
   await expect(page.locator('.nutrition-provider-preview')).toContainText('previews only');
   await expect(page.getByRole('button',{name:'Log food',exact:true})).toHaveCount(0);
   await page.locator('.nutrition-provider-preview').getByRole('button',{name:'Close preview'}).click();

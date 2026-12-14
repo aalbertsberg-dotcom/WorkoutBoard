@@ -688,12 +688,14 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
           <button type="button" onClick={()=>{setSelectedFood(null);setEditEntry(null)}}>← Back to results</button>
         </div>
         {selectedFood?.can_log===false?<div className="nutrition-selection nutrition-provider-preview">
-        <h4>{selectedFood.name}{selectedFood.brand?' · '+selectedFood.brand:''}</h4>
+        <h4>{selectedFood.name}</h4>
+         {selectedFood.brand&&<strong className="nutrition-result-brand">{selectedFood.brand}</strong>}
         <p>{selectedFood.description||selectedFood.validation_warning||'This entry cannot be logged without verified nutrition details.'}</p>
         <p className="nutrition-caution">{selectedFood.source==='fatsecret'
           ?'FatSecret entries are previews only under its storage license. Use a USDA match or add your own food.'
           :'Nutrition values need verification. Try a different result or enter a custom food using a trusted nutrition label.'}</p>
-        {selectedFood.source_url&&<a href={selectedFood.source_url} target="_blank" rel="noopener noreferrer">View on FatSecret</a>}
+        {selectedFood.source_url&&<a href={selectedFood.source_url} target="_blank" rel="noopener noreferrer">View nutrition source</a>}
+         {selectedFood.source==='fatsecret'&&<p className="nutrition-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p>}
         <button type="button" onClick={()=>setSelectedFood(null)}>Close preview</button>
       </div>:selectedFood&&<div className="nutrition-selection">
         <h4>{editEntry?'Edit food entry':'Log '+selectedFood.name}</h4>
@@ -762,7 +764,8 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
             <button type="button" key={(food.source||'')+':'+(food.source_id||food.name)+i}
               onClick={()=>selectFood(food)}>
               <strong>{food.name}</strong>
-              <small>{foodSourceLabel(food)}{food.brand?' · '+food.brand:''}{food.can_log===false?' · Preview only':' · '+fmt(food.calories)+' kcal / '+food.serving_label}{['usda','openfoodfacts'].includes(food.source)&&/^100\s*g$/i.test(food.serving_label?.trim()||'')?' (weight)':''}{food.incomplete?' · Check nutrition label':''}</small>
+              {food.brand&&<span className="nutrition-result-brand">{food.brand}</span>}
+               <small>{food.source==='fatsecret'?'Preview only':foodSourceLabel(food)+(food.can_log===false?' · Preview only':' · '+fmt(food.calories)+' kcal / '+food.serving_label)}{['usda','openfoodfacts'].includes(food.source)&&/^100\s*g$/i.test(food.serving_label?.trim()||'')?' (weight)':''}{food.incomplete?' · Check nutrition label':''}</small>
             </button>)}
         </div>
         {results.length>visibleResults&&<button type="button" className="nutrition-more-results"
