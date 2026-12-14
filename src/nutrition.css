@@ -274,3 +274,7 @@
 /* Match the History back action without stretching across the status text. */
 .nutrition-topline button{flex:0 0 auto;width:auto;min-height:44px;padding:8px 14px}
 .nutrition-topline span{min-width:0;text-align:right}
+
+/* Keep the actual restaurant visible, independent of provider and portion metadata. */
+.nutrition-result-brand{display:block;font-size:13px;font-weight:700;line-height:1.35;color:#c0d7ed;overflow-wrap:anywhere;white-space:normal}
+.nutrition-provider-preview .nutrition-result-brand{margin-top:-5px}
