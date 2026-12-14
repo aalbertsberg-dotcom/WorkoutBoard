@@ -2,6 +2,7 @@
 // Technical and administrator history stays in repository commits and checkpoints.
 // Only include features shipped in this build; label upcoming work separately if approved.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2.16.14',date:'2026-12-14',version:'2.16.14',title:'Safer serving sizes and barcode results',items:[['Improved','Conflicting package serving amounts require label verification before logging.'],['Fix','Barcode lookup checks that the returned product matches the requested code.']]},
   {id:'2.16.13',date:'2026-12-14',version:'2.16.13',title:'More dependable food searches',items:[['Improved','Changing a search cancels obsolete requests.'],['Fix','Leaving food search or dismissing a selection prevents late barcode and serving detail responses from reopening it.']]},
   {id:'2.16.12',date:'2026-12-14',version:'2.16.12',title:'Clearer restaurant food results',items:[['Improved','Restaurant names appear separately from food names and nutrition-source details, with shorter preview labels.']]},
   {id:'2.16.11',date:'2026-12-14',version:'2.16.11',title:'More accurate food and restaurant search',items:[['Improved','Common spelling and spacing variants find equivalent foods.'],['Improved','More restaurant names are recognized and exact dish names rank ahead of longer variants.']]},
