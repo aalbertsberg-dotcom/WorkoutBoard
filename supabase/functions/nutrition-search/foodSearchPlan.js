@@ -9,8 +9,13 @@ const IRREGULAR=new Map(Object.entries({
   feet:'foot',geese:'goose',mice:'mouse',leaves:'leaf',knives:'knife'
 }));
 const KEEP_IE=new Set(['cookies','brownies','smoothies','pies','calories']);
+// These food words already name a singular or mass ingredient. Do not strip their ending.
+const INVARIANT=new Set(['molasses','couscous','asparagus','hummus','citrus','watercress','swiss','cress','bass','anise','tapas','haggis']);
+const SPELLING=new Map(Object.entries({yoghurt:'yogurt',omelette:'omelet',barbeque:'barbecue',bbq:'barbecue',chilli:'chili',chillies:'chili',chilies:'chili'}));
 export function singularFoodWord(value){
   const word=String(value||'').toLowerCase();
+  if(INVARIANT.has(word))return word;
+  if(SPELLING.has(word))return SPELLING.get(word);
   if(IRREGULAR.has(word))return IRREGULAR.get(word);
   if(word.length<4)return word;
   if(word.endsWith('ies')&&word.length>4)
@@ -21,10 +26,15 @@ export function singularFoodWord(value){
   return word;
 }
 export const canonicalFoodText=value=>normalizeFoodText(value)
-  .split(' ').filter(Boolean).map(singularFoodWord).join(' ');
+  // Only established spelling/spacing variants, never broader nutritional substitutions.
+  .replace(/\bhash\s+browns?\b/g,'hashbrown')
+  .replace(/\bhashbrowns\b/g,'hashbrown')
+  .replace(/\bmac(?:aroni)?(?:\s+and)?\s+cheese\b/g,'macaroni cheese')
+  .replace(/\bgarbanzo beans?\b/g,'chickpea')
+  .split(' ').filter(Boolean).map(word=>{const singular=singularFoodWord(word);return SPELLING.get(singular)||singular}).join(' ');
 export const pluralFoodWord=value=>{
   const word=singularFoodWord(value);
-  if(!word||word.length<2)return word;
+  if(!word||word.length<2||INVARIANT.has(word))return word;
   if(word.endsWith('y')&&!/[aeiou]y$/.test(word))return word.slice(0,-1)+'ies';
   if(/(?:ch|sh|ss|x|z)$/.test(word))return word+'es';
   if(word.endsWith('o')&&!/(?:radio|piano|photo)$/.test(word))return word+'es';
@@ -47,6 +57,18 @@ const CHAINS=[
   {name:"Burger King",aliases:["burger king"]},
   {name:"Wendy's",aliases:["wendys"]},
   {name:"Subway",aliases:["subway"]},
+  {name:"Pizza Hut",aliases:["pizza hut"]},
+  {name:"Domino's Pizza",aliases:["dominos pizza","dominos"]},
+  {name:"Popeyes",aliases:["popeyes louisiana kitchen","popeyes"]},
+  {name:"Starbucks",aliases:["starbucks"]},
+  {name:"Dairy Queen",aliases:["dairy queen"]},
+  {name:"Sonic Drive-In",aliases:["sonic drive in","sonic"]},
+  {name:"Whataburger",aliases:["whataburger"]},
+  {name:"Arby's",aliases:["arbys"]},
+  {name:"Five Guys",aliases:["five guys"]},
+  {name:"Raising Cane's",aliases:["raising canes"]},
+  {name:"Cracker Barrel",aliases:["cracker barrel old country store","cracker barrel"]},
+  {name:"IHOP",aliases:["ihop","international house of pancakes"]},
 ];
 const chains=CHAINS.map(row=>({...row,normalized:row.aliases.map(normalizeFoodText)
   .sort((a,b)=>b.length-a.length)}));
@@ -75,9 +97,10 @@ export function planFoodSearch(input){
   // Search common foods in singular, plural and raw variants so upstream
   // sources indexing "apples" or "eggs" aren't invisible to "apple"/"egg".
   // Same variants for either input form; no one-off ingredient patches.
+  const literal=raw.split(' ').filter(Boolean).map(singularFoodWord).join(' ');
   const usdaQueries=found
     ?[providerQuery,found.restaurant]
-    :common?[normalized,pluralFoodPhrase(normalized),normalized+', raw']:[normalized];
+    :common?[normalized,pluralFoodPhrase(normalized),literal!==normalized?literal:normalized+', raw']:[normalized,literal];
   return {
     original,normalized,restaurant:found?.restaurant||'',
     restaurantAliases:found?.aliases||[],itemTerms,
@@ -127,7 +150,15 @@ export function rankFoodMatch(food,query){
   if(plan.restaurant){
     if(!restaurantItemMatches(food,plan))return -1;
     let score=170;
-    if(plan.itemTerms.length)score+=100;
+    if(plan.itemTerms.length){
+      score+=100;
+      const label=normalizeFoodText(food.name);
+      const suffix=plan.restaurantAliases.reduce((rest,alias)=>rest===alias||rest.startsWith(alias+' ')?rest.slice(alias.length).trim():rest,label);
+      const item=canonicalFoodText(suffix),requested=plan.itemTerms.join(' ');
+      if(item===requested)score+=55;
+      else if(item.startsWith(requested+' '))score+=20;
+      score-=Math.min(24,Math.max(0,tokens(item).length-plan.itemTerms.length)*4);
+    }
     // Prefer a verified loggable match over a preview-only provider hit.
     // FatSecret Basic results remain available to guide manual lookup,
     // but cannot be logged under the provider's retention license.
