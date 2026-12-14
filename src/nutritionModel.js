@@ -70,7 +70,15 @@ export function normalizeOpenFoodFacts(product){
   const serving=Number(product.serving_quantity);
   const label=String(product.serving_size||'').trim();
   const unit=String(product.serving_quantity_unit||'').trim().toLowerCase();
-  const fluid=unit==='ml'||/\b(?:ml|milliliters?|millilitres?|fl\.?\s*oz|fluid ounces?)\b/i.test(label);
+  const labelVolume=/\b(?:ml|milliliters?|millilitres?|fl\.?\s*oz|fluid ounces?)\b/i.test(label);
+  const fluid=unit==='ml'||labelVolume;
+  // Compare explicit metric portions only. Never guess the mass of a cup,
+  // slice or fluid ounce, or combine grams and milliliters.
+  const metric=Array.from(label.matchAll(/(?:^|[\s(])(\d+(?:\.\d+)?)\s*(g|grams?|ml|milliliters?|millilitres?)\b/gi),m=>({amount:Number(m[1]),unit:/^m/i.test(m[2])?'ml':'g'}));
+  const labelMetric=metric.length===1?metric[0]:null;
+  const quantityConflict=Number.isFinite(serving)&&serving>0&&labelMetric&&
+    ((unit&&['g','ml'].includes(unit)&&unit!==labelMetric.unit)||
+    (!unit||['g','ml'].includes(unit))&&Math.abs(serving-labelMetric.amount)>Math.max(.5,labelMetric.amount*.03));
   const hasServing=Number.isFinite(serving)&&serving>0&&(!unit||unit==='g'||unit==='ml');
   const fields=['energy-kcal','energy-kj','energy','proteins','carbohydrates','fat'];
   const hasReference=fields.some(field=>safeNutrient(n[field+'_100g'])!==null);
@@ -97,6 +105,7 @@ export function normalizeOpenFoodFacts(product){
     serving_grams:fluid||basis==='serving-only'?null:hasServing?serving:100,
     calories:round1(calorie),protein_g:round1(protein),carbs_g:round1(carbs),fat_g:round1(fat),
     incomplete};
+  if(quantityConflict)return {...food,can_log:false,validation_warning:'The serving size and recorded serving quantity disagree. Verify the original package label before logging.'};
   if(incomplete||unspecified)return {...food,can_log:false,validation_warning:unspecified?'The serving size is unspecified. Verify the package label before logging.':'Some calories or macros are missing from the product record. Verify the original nutrition label or enter a custom food.'};
   return needsNutritionReview(food)?{...food,can_log:false,validation_warning:'The listed nutrients exceed the stated serving weight. Verify the original nutrition label or choose another result.'}:food;
 }
