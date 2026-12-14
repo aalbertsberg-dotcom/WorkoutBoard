@@ -57,18 +57,27 @@ export function mergeFoodResults(groups,query=''){
 }
 // Keep the final ranked list stable, but do not let a stalled provider
 // prevent another provider's useful results from appearing indefinitely.
-function withSearchDeadline(run,ms){
+function withSearchDeadline(run,ms,parent){
  const controller=new AbortController();
- let timer;
+ let timer,cancel;
  const expired=new Promise((_,reject)=>{
+  cancel=()=>{controller.abort();reject(Error('Food search cancelled.'));};
+  if(parent?.aborted){cancel();return;}
+  parent?.addEventListener('abort',cancel,{once:true});
   timer=setTimeout(()=>{controller.abort();reject(Error('Food source took too long to respond.'));},ms);
  });
- return Promise.race([Promise.resolve().then(()=>run(controller.signal)),expired])
-  .finally(()=>clearTimeout(timer));
+ return Promise.race([Promise.resolve().then(()=>{
+  if(controller.signal.aborted)throw Error('Food search cancelled.');
+  return run(controller.signal);
+ }),expired]).finally(()=>{
+  clearTimeout(timer);
+  parent?.removeEventListener('abort',cancel);
+ });
 }
 export async function searchAllFoodCatalog(query,{
-  supabaseClient,searchPackaged=searchFoodCatalog,onResults,onDiagnostics,backendTimeoutMs=18000,packagedTimeoutMs=12000
+  supabaseClient,searchPackaged=searchFoodCatalog,onResults,onDiagnostics,backendTimeoutMs=18000,packagedTimeoutMs=12000,signal
 }={}){
+  if(signal?.aborted)throw Error('Food search cancelled.');
   const value=String(query||'').trim();
   if(value.length<2)throw new Error('Enter at least two characters.');
   const groups={usda:[],openfoodfacts:[],fatsecret:[]};
@@ -97,7 +106,8 @@ export async function searchAllFoodCatalog(query,{
     successes++;
   };
   // A single sorted batch protects users from moving cards under their finger.
-  const settled=await Promise.allSettled([withSearchDeadline(backend,backendTimeoutMs),withSearchDeadline(packaged,packagedTimeoutMs)]);
+  const settled=await Promise.allSettled([withSearchDeadline(backend,backendTimeoutMs,signal),withSearchDeadline(packaged,packagedTimeoutMs,signal)]);
+  if(signal?.aborted)throw Error('Food search cancelled.');
   if(settled[0].status==='rejected'){errors.push(settled[0].reason);states.usda='unavailable';states.fatsecret='unavailable';}
   if(settled[1].status==='rejected'){errors.push(settled[1].reason);states.packaged='unavailable';}
   const foods=mergeFoodResults(groups,value);
