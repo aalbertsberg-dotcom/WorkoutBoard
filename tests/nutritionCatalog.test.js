@@ -129,3 +129,19 @@ test('aborting packaged lookup prevents new fallback network requests',async t=>
  await assert.rejects(searchFoodCatalog('unique cancelled cereal',{signal:controller.signal}),/cancelled/);
  assert.equal(calls,1);
 });
+
+test('barcode lookup rejects a different returned product and accepts equivalent leading zeros',async t=>{
+ const old=globalThis.fetch;
+ let returned='12345679';
+ globalThis.fetch=async()=>({ok:true,status:200,json:async()=>({status:1,product:product('Scanned product',returned)})});
+ t.after(()=>{globalThis.fetch=old});
+ await assert.rejects(lookupFoodBarcode('12345678'),/does not match/);
+ returned='00000012345678';
+ assert.equal((await lookupFoodBarcode('12345678')).barcode,returned);
+});
+test('barcode lookup aborts before accepting a late response',async t=>{
+ const old=globalThis.fetch,controller=new AbortController();
+ globalThis.fetch=async()=>{controller.abort();return {ok:true,status:200,json:async()=>({status:1,product:product('Late product','12345678')})}};
+ t.after(()=>{globalThis.fetch=old});
+ await assert.rejects(lookupFoodBarcode('12345678',{signal:controller.signal}),/cancelled/);
+});
