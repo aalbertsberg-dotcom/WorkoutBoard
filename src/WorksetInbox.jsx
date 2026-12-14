@@ -47,6 +47,7 @@ function AccountInbox({
   const composerRef=useRef(null)
   const panelRef=useRef(null)
   const messageListRef=useRef(null)
+  const readingAnchor=useRef(null)
   const [sendStatus,setSendStatus]=useState('')
   useEffect(()=>setSendStatus(''),[activeChat])
   const viewRef=useRef(view)
@@ -106,7 +107,15 @@ function AccountInbox({
     window.addEventListener('resize',schedule)
     return()=>{cancelAnimationFrame(frame);observer?.disconnect();viewport?.removeEventListener('resize',schedule);viewport?.removeEventListener('scroll',schedule);panel.removeEventListener('focusin',schedule);panel.removeEventListener('focusout',schedule);window.removeEventListener('resize',schedule);panel.style.removeProperty('--ws-chat-height');document.documentElement.classList.remove('workset-chat-keyboard')}
   },[activeChat,view,scrollLatest])
-  useLayoutEffect(()=>{if(followLatest.current)scrollLatest()},[activeChat,view,messages,scrollLatest])
+  useLayoutEffect(()=>{
+    const anchor=readingAnchor.current
+    readingAnchor.current=null
+    if(followLatest.current){scrollLatest();return}
+    const list=messageListRef.current
+    if(!anchor||anchor.chat!==activeChat||!list)return
+    const row=Array.from(list.querySelectorAll('[data-message-id]')).find(el=>el.dataset.messageId===anchor.id)
+    if(row)list.scrollTop+=row.getBoundingClientRect().top-list.getBoundingClientRect().top-anchor.offset
+  },[activeChat,view,messages,scrollLatest])
   const trackMessageScroll=e=>{
     const el=e.currentTarget
     const nearBottom=el.scrollHeight-el.scrollTop-el.clientHeight<=48
@@ -166,6 +175,15 @@ function AccountInbox({
     if(!mounted.current||version!==messagesVersion.current||activeChatRef.current!==id)return false
     if(loadError){setError('Messages: '+loadError.message);return false}
     const next=Array.isArray(data)?data.filter(row=>row&&row.chat_id===id&&typeof row.id==='string'&&typeof row.body==='string').slice().reverse():[]
+    // Preserve the visible message, not merely scrollTop, when the bounded
+    // latest-message window drops older rows while a conversation is open.
+    const list=messageListRef.current
+    readingAnchor.current=null
+    if(!followLatest.current&&list){
+      const top=list.getBoundingClientRect().top
+      const row=Array.from(list.querySelectorAll('[data-message-id]')).find(el=>el.getBoundingClientRect().bottom>top)
+      if(row)readingAnchor.current={chat:id,id:row.dataset.messageId,offset:row.getBoundingClientRect().top-top}
+    }
     // Polls with identical content must not repaint or reset the reading position.
     setMessages(current=>current.length===next.length&&current.every((row,i)=>row.id===next[i].id&&row.body===next[i].body&&row.created_at===next[i].created_at&&row.sender_user_id===next[i].sender_user_id)?current:next)
     setMessagesLoaded(true)
@@ -208,6 +226,7 @@ function AccountInbox({
     const selection=++selectionVersion.current
     const current=()=>mounted.current&&selectionVersion.current===selection&&activeChatRef.current===id
     activeChatRef.current=id
+    readingAnchor.current=null
     followLatest.current=true;setAwayFromLatest(false)
     onNavigation?.('messages',id)
     setMessagesLoaded(false)
@@ -439,7 +458,7 @@ function AccountInbox({
           <div className="ws-chat-reading-area">
           <div ref={messageListRef} className="ws-chat-messages" aria-live="polite" aria-label="Conversation messages" tabIndex={0} onScroll={trackMessageScroll}>
             {!messages.length&&<p className="ws-inbox-empty" role="status">{messagesLoaded?'Start the conversation.':error?'Messages could not load.':'Loading messages…'}</p>}
-            {messages.map(m=><div className={'ws-chat-bubble '+(m.sender_user_id===userId?'mine':'theirs')} key={m.id}>
+            {messages.map(m=><div className={'ws-chat-bubble '+(m.sender_user_id===userId?'mine':'theirs')} key={m.id} data-message-id={m.id}>
               <small>{displaySender(m.sender_user_id)} · {formatTime(m.created_at)}</small>
               <div>{m.body}</div>
             </div>)}
