@@ -361,7 +361,7 @@ export default function MePage({
         <BackupRestorePanel session={session}/>
       </MeSection>
       <h3 className="me-section-group-label">App &amp; support</h3>
-      <MeSection id="app-updates" title="App updates" description={'WorkSet v'+__WORKSET_APP_VERSION__+' · Check or install updates'} icon="↻" openOnRequest={trackTarget==='app-updates'?trackRequest:0}>
+      <MeSection id="app-updates" title="App updates" description={'v'+__WORKSET_APP_VERSION__+' · Check updates'} icon="↻" openOnRequest={trackTarget==='app-updates'?trackRequest:0}>
         <AppUpdateControls onRefresh={onRefreshWorkset} refreshBlocked={refreshBlocked}/>
       </MeSection>
       <button type="button" className="whats-new-link me-settings-link" onClick={()=>openMeView('updates')}>

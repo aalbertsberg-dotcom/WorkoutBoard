@@ -131,7 +131,7 @@ test('Egg search falls back to product catalog and cached results remain availab
   await field.fill('Eggs');
   await page.getByRole('button',{name:'Search',exact:true}).click();
   await expect(page.locator('.nutrition-results')).toContainText('Eggs large');
-  await expect(page.getByRole('status')).toContainText('previously found foods');
+  await expect(page.locator('.nutrition-status')).toContainText('previously found foods');
   expect(requested).toEqual(['dedicated','legacy']);
 });
 
@@ -514,7 +514,9 @@ test('Waffle House bowl excludes waffle mix and offers a precise broaden action'
      headers:{'access-control-allow-origin':'*'},
      body:JSON.stringify({
        usda:[{name:'Waffle House Original Sweet Cream Waffle Mix',brand:'Waffle House',
-         source:'usda',data_type:'Branded',can_log:true,serving_label:'100 g',calories:310}],
+         source:'usda',data_type:'Branded',can_log:true,serving_label:'100 g',calories:310},
+         {name:'Cheese omelet',brand:'Waffle House',source:'usda',data_type:'Branded',
+          can_log:true,serving_label:'1 omelet',calories:350,source_id:'fixture-menu-omelet'}],
        fatsecret:[],providers:{usda:'ok',fatsecret:'unavailable'}
      })});
  });
@@ -534,7 +536,14 @@ test('Waffle House bowl excludes waffle mix and offers a precise broaden action'
  await expect(page.getByText(/restaurant search is currently unavailable/)).toHaveCount(0);
  await page.getByRole('button',{name:'Search Waffle House instead'}).click();
  await expect(page.locator('.nutrition-results button')).toHaveCount(1);
- expect(terms).toEqual(['Waffle House bowl','Waffle House']);
+ await expect(page.locator('.nutrition-results')).toContainText('Cheese omelet');
+ await expect(page.locator('.nutrition-results')).not.toContainText('Waffle Mix');
+ await page.getByRole('searchbox',{name:'Food search'}).fill('Waffle House mix');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await expect(page.locator('.nutrition-results button')).toHaveCount(1);
+ await expect(page.locator('.nutrition-results')).toContainText('Waffle Mix');
+ await expect(page.locator('.nutrition-results')).not.toContainText('Cheese omelet');
+ expect(terms).toEqual(['Waffle House bowl','Waffle House','Waffle House mix']);
 });
 
 
@@ -731,4 +740,23 @@ test('Incomplete packaged food is preview-only and does not silently log zero ma
  await page.getByRole('button',{name:'Close preview'}).click()
  await page.getByRole('button',{name:'Food diary',exact:true}).click()
  await expect(page.locator('.nutrition-food-diary')).not.toContainText('Incomplete cereal')
+})
+
+
+test('Nutrition loading does not present unconfirmed empty totals as zero',async({page})=>{
+ let release;
+ const pending=new Promise(r=>release=r);
+ await page.route(/\/rest\/v1\/(nutrition_preferences|nutrition_foods|nutrition_entries|hydration_entries)\?/,async route=>{
+   await pending;
+   const single=route.request().url().includes('nutrition_preferences');
+   await route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:single?'null':'[]'}).catch(()=>{});
+ });
+ try{
+   await page.goto('/tests/fixtures/nutrition.html');
+   await expect(page.getByRole('heading',{name:'Nutrition & hydration'})).toBeVisible();
+   await expect(page.locator('.nutrition-calorie-hero strong')).toHaveText('—');
+   await expect(page.getByRole('progressbar',{name:'Daily water'})).toHaveAttribute('aria-valuetext','Total not available');
+   release();
+   await expect(page.locator('.nutrition-calorie-hero span').first()).toContainText('0 eaten');
+ }finally{release()}
 })

@@ -26,6 +26,7 @@ export function weekWorkoutCount(rows=[],now=new Date()){
   return ids.size
 }
 
+export const nutritionDayConfirmed=(state,day)=>Boolean(state&&(!state.partial||state.confirmedDay===day))
 export function todayNutritionView({cached=null,remote=null,queued={},day}){
   const base=remote??cached
   const entries=Array.isArray(base?.entries)?base.entries:[]
@@ -34,14 +35,14 @@ export function todayNutritionView({cached=null,remote=null,queued={},day}){
   const foods=merge(entries,queued.entries),drinks=merge(water,queued.water)
   const prefs={...NUTRITION_DEFAULTS,...base?.preferences,...queued.preferences}
   const known=Boolean(base)||Boolean(foods.some(x=>x.entry_date===day)||drinks.some(x=>x.entry_date===day))
-  const complete=Boolean(base&&!base.partial)
+  const complete=nutritionDayConfirmed(base,day)
   return {known,complete,source:remote?'live':cached&&!cached.partial?'cached':'local',totals:summarizeDay(foods,drinks,day),prefs}
 }
 export function todayNutritionText(view){
   if(!view.known)return null
   const {totals:t,prefs:p}=view
   const fmt=value=>round1(value).toLocaleString(undefined,{maximumFractionDigits:1})
-  return {food:!view.complete?'Food totals unavailable':p.mode==='macros'?'P '+fmt(t.protein_g)+' / '+fmt(p.protein_goal)+' g · C '+fmt(t.carbs_g)+' / '+fmt(p.carbs_goal)+' g · F '+fmt(t.fat_g)+' / '+fmt(p.fat_goal)+' g':fmt(t.calories)+' / '+fmt(p.calorie_goal)+' kcal',water:fmt(t.water_oz)+' / '+fmt(p.water_goal_oz)+' oz water'}
+  return {food:!view.complete?'Food totals unavailable':p.mode==='macros'?'P '+fmt(t.protein_g)+' / '+fmt(p.protein_goal)+' g · C '+fmt(t.carbs_g)+' / '+fmt(p.carbs_goal)+' g · F '+fmt(t.fat_g)+' / '+fmt(p.fat_goal)+' g':fmt(t.calories)+' / '+fmt(p.calorie_goal)+' kcal',water:!view.complete&&!t.water_oz?'Water totals unavailable':fmt(t.water_oz)+' / '+fmt(p.water_goal_oz)+' oz water'}
 }
 
 // Merge confirmed/durably queued local edits by ID. Older cached rows cannot replace newer daily reads.
@@ -69,5 +70,5 @@ export function mergeTodayIntoDiary(full,daily,day){
  if(!daily||daily.day!==day||daily.fullRows!==true)return full
  const merged=mergeTodayNutritionCache(daily,full,day)
  if(merged===full)return full
- return {...full,preferences:merged.preferences||full.preferences,entries:[...(full.entries||[]).filter(row=>row.entry_date!==day),...merged.entries],water:[...(full.water||[]).filter(row=>row.entry_date!==day),...merged.water]}
+ return {...full,confirmedDay:day,preferences:merged.preferences||full.preferences,entries:[...(full.entries||[]).filter(row=>row.entry_date!==day),...merged.entries],water:[...(full.water||[]).filter(row=>row.entry_date!==day),...merged.water]}
 }

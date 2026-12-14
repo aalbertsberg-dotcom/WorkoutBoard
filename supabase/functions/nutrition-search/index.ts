@@ -7,6 +7,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { fatSecretFailure, fatSecretErrorCode, fatSecretTokenFailure } from "./fatSecretDiagnostics.js";
 import { normalizeUsdaSearchFood } from "./usdaNutrition.js";
 import { planFoodSearch, rankFoodMatch, restaurantItemMatches, fatSecretSearchUrl } from "./foodSearchPlan.js";
+import { signFatSecretSearch } from "./fatSecretOAuth.js";
 
 const allowedOrigins = new Set([
   "https://aalbertsberg-dotcom.github.io",
@@ -148,29 +149,43 @@ const accessToken = async () => {
   return tokenState.token;
 };
 const queryFatSecret = async (term: string) => {
-  let token = await accessToken();
-  if (!token) return { status: "not_configured", foods: [] };
+  // OAuth 1 is a documented alternative supported by the same search API.
+  // Choose explicitly; never fall back on denial to another authentication mode.
+  // Existing OAuth 2 can be selected via a server-side configuration flag.
+  const mode = Deno.env.get("WORKSET_FATSECRET_AUTH_MODE") || "oauth1";
+  if (mode !== "oauth1" && mode !== "oauth2") throw Error("workset-provider:unavailable");
+  const consumerKey = Deno.env.get("WORKSET_FATSECRET_OAUTH1_KEY") || Deno.env.get("WORKSET_FATSECRET_CLIENT_ID");
+  const consumerSecret = Deno.env.get("WORKSET_FATSECRET_OAUTH1_SECRET") || Deno.env.get("WORKSET_FATSECRET_CLIENT_SECRET");
+  if(mode === "oauth1" && (!consumerKey || !consumerSecret)) return { status: "not_configured", foods: [] };
+  let token = mode === "oauth2" ? await accessToken() : null;
+  if (mode === "oauth2" && !token) return { status: "not_configured", foods: [] };
   const plan = planFoodSearch(term);
   const request = async (query: string,page=0,retry=true): Promise<{total:number;foods:any[]}> => {
     // Official Basic-tier v1 GET endpoint; optional page search supports
     // restaurant items buried behind unrelated first-page provider results.
-    const url = fatSecretSearchUrl(query,page);
-    const response = await fetch(url,{
-      method:"GET",
-      headers: { "Authorization": "Bearer " + token, "Accept": "application/json" },
-      signal:AbortSignal.timeout(8500),
-    });
+    const url = mode === "oauth1"
+      ? await signFatSecretSearch(query,page,{consumerKey,consumerSecret})
+      : fatSecretSearchUrl(query,page);
+    // Never log a signed URL or allow a redirect to forward its parameters.
+    let response: Response;
+    try {
+      response = await fetch(url,{
+        method:"GET", redirect:"error",
+        headers: mode === "oauth1" ? { "Accept": "application/json" } : { "Authorization": "Bearer " + token, "Accept": "application/json" },
+        signal:AbortSignal.timeout(8500),
+      });
+    } catch { throw Error("workset-provider:network_error"); }
     // Read only numeric provider codes, never raw provider error messages.
     const data=await response.json().catch(()=>null);
     if(!response.ok||data?.error){
       const code=fatSecretErrorCode(data?.error?.code);
       const status=fatSecretFailure(code,response.status);
-      if(retry&&status==="authentication_failed"){
+      if(mode==="oauth2"&&retry&&status==="authentication_failed"){
         if(tokenState.token===token){tokenState.token="";tokenState.expiresAt=0;}
         token=await accessToken();
         if(token)return request(query,page,false);
       }
-      console.warn("workset-fatsecret-diagnostic",JSON.stringify({stage:"search",code,http:response.status,status}));
+      console.warn("workset-fatsecret-diagnostic",JSON.stringify({stage:"search",mode,code,http:response.status,status}));
       throw Error("workset-provider:"+status);
     }
     if(!data||typeof data!=="object"||!("foods" in data)){
@@ -179,6 +194,7 @@ const queryFatSecret = async (term: string) => {
     }
     let items=data?.foods?.food||[];
     if(!Array.isArray(items))items=[items];
+    console.info("workset-fatsecret-diagnostic",JSON.stringify({stage:"search",mode,http:response.status,status:"ok"}));
     return {
       total:Math.max(0,Number(data?.foods?.total_results)||0),
       foods:items.filter((food: any)=>food?.food_id).map((food: any)=>({

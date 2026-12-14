@@ -208,3 +208,27 @@ test('FatSecret uses documented Basic v1 URL, with valid paging and expression',
  assert.equal(url.searchParams.get('page_number'),'1');
  assert.equal(url.searchParams.get('format'),'json');
 });
+
+
+test('fresh whole ingredients outrank industrial forms without blocking explicitly requested processing',()=>{
+ const foods=[
+  {name:'Egg, whole, frozen, pasteurized',source:'usda',data_type:'Foundation',can_log:true},
+  {name:'Egg, whole, raw, fresh',source:'usda',data_type:'SR Legacy',can_log:true},
+  {name:'Egg, whole, dried',source:'usda',data_type:'Foundation',can_log:true},
+  {name:'Egg, white, liquid',source:'usda',data_type:'Foundation',can_log:true}
+ ];
+ for(const query of ['egg','eggs'])assert.equal(mergeFoodResults({usda:foods},query)[0].name,foods[1].name);
+ assert.equal(mergeFoodResults({usda:foods},'frozen eggs')[0].name,foods[0].name);
+ const fruit=[{name:'Strawberry, frozen, sweetened',source:'usda',data_type:'Foundation'},{name:'Strawberries, raw',source:'usda',data_type:'SR Legacy'}];
+ assert.equal(mergeFoodResults({usda:fruit},'strawberries')[0].name,fruit[1].name);
+ assert.equal(mergeFoodResults({usda:fruit},'frozen strawberries')[0].name,fruit[0].name);
+});
+test('restaurant brand search excludes obvious retail mixes unless explicitly requested',()=>{
+ const foods=[
+  {name:'Waffle House Original Sweet Cream Waffle Mix',source:'usda',data_type:'Branded',can_log:true},
+  {name:'Hashbrown Bowl',brand:'Waffle House',source:'fatsecret',source_id:'1',can_log:false},
+  {name:'Waffle House Cold Brew Coffee Concentrate',source:'usda',data_type:'Branded',can_log:true}
+ ];
+ assert.deepEqual(mergeFoodResults({usda:[foods[0],foods[2]],fatsecret:[foods[1]]},'Waffle House').map(f=>f.name),['Hashbrown Bowl']);
+ assert.deepEqual(mergeFoodResults({usda:[foods[0]]},'Waffle House waffle mix').map(f=>f.name),[foods[0].name]);
+});

@@ -26,3 +26,5 @@ test('token exchange identifies access and throttling errors without leaking arb
  assert.equal(fatSecretTokenFailure(null,429),'rate_limited')
  assert.equal(fatSecretTokenFailure('arbitrary secret-bearing text',400),'unavailable')
 })
+
+test('OAuth 1 signature and credential errors are classified without leaking response details',()=>{for(const code of [2,3,4,5,6,7,8,9])assert.equal(fatSecretFailure(code,200),'authentication_failed')})

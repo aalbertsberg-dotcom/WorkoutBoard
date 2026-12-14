@@ -4,7 +4,7 @@ import {confirmWorkset,promptWorkset} from './worksetDialogs';
 import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,pendingUpsertsForTable,refreshOfflineQueue} from './offline';
 import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries,repeatDayFoodEntries,mergeNutritionRows} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
-import {mergeTodayIntoDiary} from './todayDashboard.js';
+import {mergeTodayIntoDiary,nutritionDayConfirmed} from './todayDashboard.js';
 import {searchAllFoodCatalog,foodSourceLabel,matchingPersonalFoods} from './nutritionMultiSearch';
 import {planFoodSearch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
 import {ACTIVITY_LABELS,WEIGHT_GOALS,cmToHeight,heightFeetInchesToCm,estimateNutritionTargets} from './nutritionCalculator.js';
@@ -42,12 +42,12 @@ const cleanFood=(food,userId,id=offlineUuid())=>({
 const asFood=row=>({...row,quantity:1,can_log:!needsNutritionReview(row),validation_warning:needsNutritionReview(row)?'Previously logged nutrition values are inconsistent; verify against a reliable source.':'',...Object.fromEntries(['calories','protein_g','carbs_g','fat_g'].map(field=>[field,nonnegative(row[field])/Math.max(0.001,Number(row.quantity)||1)]))});
 const validCustom=fields=>String(fields.name||'').trim()&&['calories','protein_g','carbs_g','fat_g'].every(key=>validNumber(fields[key],50000));
 
-function ProgressMetric({label,value,goal,unit='',primary=false}){
+function ProgressMetric({label,value,goal,unit='',primary=false,unknown=false}){
   const limit=Math.max(0,Number(goal)||0);
-  const pct=limit>0?Math.min(100,Math.round(nonnegative(value)/limit*100)):0;
+  const pct=!unknown&&limit>0?Math.min(100,Math.round(nonnegative(value)/limit*100)):0;
   return <div className={'nutrient-meter'+(primary?' is-emphasized':'')}>
-    <div className="nutrient-meter-label"><span>{label}</span><strong>{fmt(value)} <small>/ {fmt(goal)}{unit?' '+unit:''}</small></strong></div>
-    <div className="nutrient-meter-track" role="progressbar" aria-label={label} aria-valuemin="0" aria-valuemax={Math.max(1,limit)} aria-valuenow={Math.min(nonnegative(value),Math.max(1,limit))}>
+    <div className="nutrient-meter-label"><span>{label}</span><strong>{unknown?'—':fmt(value)} <small>/ {fmt(goal)}{unit?' '+unit:''}</small></strong></div>
+    <div className="nutrient-meter-track" role="progressbar" aria-label={label} aria-valuemin="0" aria-valuemax={Math.max(1,limit)} aria-valuenow={unknown?undefined:Math.min(nonnegative(value),Math.max(1,limit))} aria-valuetext={unknown?'Total not available':undefined}>
       <div style={{width:pct+'%'}}/>
     </div>
   </div>;
@@ -106,7 +106,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const [date,setDate]=useState(()=>dateKey());
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
-  const [loading,setLoading]=useState(false);
+  const [loading,setLoading]=useState(()=>isOnline());
   const [view,setView]=useState(initialView==='goals'?'goals':'log');
   const [search,setSearch]=useState('');
   const [results,setResults]=useState([]);
@@ -171,7 +171,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
       if(cancelled||activeUser.current!==userId)return;
       const pending=mergePendingNutrition(dataRef.current,userId);
       if(pending!==dataRef.current){dataRef.current=pending;setData(pending);setGoals({...NUTRITION_DEFAULTS,...pending.preferences})}
-      if(!isOnline())return;
+      if(!isOnline()){setLoading(false);return;}
       const sequence=++newest.current;
       setLoading(true);
       try{
@@ -284,6 +284,11 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     .sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))),[data.entries,date]);
   const dayWater=useMemo(()=>data.water.filter(row=>row.entry_date===date&&!row.deleted_at)
     .sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))),[data.water,date]);
+  const dayConfirmed=nutritionDayConfirmed(data,date);
+  // Do not label an unconfirmed empty diary as zero. Local entries remain
+  // usable and visible, with an explicit partial-data note.
+  const unknownFood=isOnline()&&!dayConfirmed&&!dayFood.length;
+  const unknownWater=isOnline()&&!dayConfirmed&&!dayWater.length;
   const favoriteFoods=useMemo(()=>data.foods.filter(row=>!row.deleted_at&&row.is_favorite)
     .sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at))),[data.foods]);
   const recentFoods=useMemo(()=>{
@@ -575,7 +580,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   return <section className="page-section nutrition-page" aria-label="Nutrition and hydration">
     <div className="nutrition-topline"><button type="button" className="secondary-action workset-back-control" onClick={onBack}>← Back</button>
       <span>{loading?'Syncing nutrition…':isOnline()?'Private to your account':'Offline logging available'}</span></div>
-    {data.partial&&!loading&&<p className="helper-text nutrition-cache-note">Showing available saved entries. Reconnect to load the complete diary.</p>}
+    {data.partial&&<p className="helper-text nutrition-cache-note" role="status">{loading?'Loading your diary. Saved entries remain available.':dayConfirmed?'Today’s totals are available; older history may be incomplete.':'Showing available saved entries. Reconnect to load the complete diary.'}</p>}
     {view==='search'?
       <div className="nutrition-search-intro">
         <div><span className="card-label">QUICK FOOD LOG</span><strong>Adding to {selectedMeal}</strong></div>
@@ -598,20 +603,20 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     </div>
     <div className="nutrition-summary">
       {prefs.mode==='calories'?<>
-        <div className="nutrition-calorie-hero"><div><small>CALORIES LEFT</small><strong>{fmt(Math.max(0,prefs.calorie_goal-today.calories))}</strong>
-          <span>{fmt(today.calories)} eaten · {fmt(prefs.calorie_goal)} goal</span></div>
+        <div className="nutrition-calorie-hero"><div><small>CALORIES LEFT</small><strong>{unknownFood?'—':fmt(Math.max(0,prefs.calorie_goal-today.calories))}</strong>
+          <span>{unknownFood?'Food totals not available yet':fmt(today.calories)+' eaten'} · {fmt(prefs.calorie_goal)} goal</span></div>
           <span className="nutrition-energy-unit">kcal</span></div>
-        <ProgressMetric label="Calories" value={today.calories} goal={prefs.calorie_goal} unit="kcal" primary/>
-      </>:<div className="nutrition-calorie-compact">Calories from logged foods <strong>{fmt(today.calories)} kcal</strong></div>}
+        <ProgressMetric label="Calories" value={today.calories} unknown={unknownFood} goal={prefs.calorie_goal} unit="kcal" primary/>
+      </>:<div className="nutrition-calorie-compact">Calories from logged foods <strong>{unknownFood?'—':fmt(today.calories)} kcal</strong></div>}
       <div className="nutrition-macros">
-        <ProgressMetric label="Protein" value={today.protein_g} goal={prefs.protein_goal} unit="g" primary={prefs.mode==='macros'}/>
-        <ProgressMetric label="Carbs" value={today.carbs_g} goal={prefs.carbs_goal} unit="g" primary={prefs.mode==='macros'}/>
-        <ProgressMetric label="Fat" value={today.fat_g} goal={prefs.fat_goal} unit="g" primary={prefs.mode==='macros'}/>
+        <ProgressMetric label="Protein" value={today.protein_g} unknown={unknownFood} goal={prefs.protein_goal} unit="g" primary={prefs.mode==='macros'}/>
+        <ProgressMetric label="Carbs" value={today.carbs_g} unknown={unknownFood} goal={prefs.carbs_goal} unit="g" primary={prefs.mode==='macros'}/>
+        <ProgressMetric label="Fat" value={today.fat_g} unknown={unknownFood} goal={prefs.fat_goal} unit="g" primary={prefs.mode==='macros'}/>
       </div>
     </div>
     <section className="nutrition-water-card"><div className="nutrition-card-heading"><div><span className="card-label">HYDRATION</span>
-      <h3>Water <small>{fmt(today.water_oz)} / {fmt(prefs.water_goal_oz)} oz</small></h3></div></div>
-      <ProgressMetric label="Daily water" value={today.water_oz} goal={prefs.water_goal_oz} unit="oz"/>
+      <h3>Water <small>{unknownWater?'—':fmt(today.water_oz)} / {fmt(prefs.water_goal_oz)} oz</small></h3></div></div>
+      <ProgressMetric label="Daily water" value={today.water_oz} unknown={unknownWater} goal={prefs.water_goal_oz} unit="oz"/>
       <div className="nutrition-water-actions">{[8,12,16,24].map(oz=><button type="button" key={oz} disabled={busy||Boolean(editingWater)}
         onClick={()=>saveWater(oz)}>+ {oz} oz</button>)}</div>
       <form className="nutrition-inline-form" onSubmit={e=>{e.preventDefault();saveWater()}}>
