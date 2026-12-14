@@ -75,7 +75,26 @@ jobs:
       - name: Compile Android debug wrapper
         if: matrix.platform == 'android'
         working-directory: android
-        run: bash ./gradlew --no-daemon assembleDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3; do
+            if bash ./gradlew --no-daemon assembleDebug 2>&1 | tee "$log"; then
+              exit 0
+            else
+              status=$?
+            fi
+            # Retry only a documented transient repository throttle.
+            # Actual compilation and other dependency failures remain fatal.
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'status code 429|HTTP (status )?429|429 Too Many Requests' "$log"; then
+              exit "$status"
+            fi
+            echo "::warning::Dependency repository rate-limited the build; retrying after backoff."
+            sleep "$((attempt * 30))"
+          done
+          exit 1
       - name: Generate iOS wrapper and sync plugins
         if: matrix.platform == 'ios'
         run: |
