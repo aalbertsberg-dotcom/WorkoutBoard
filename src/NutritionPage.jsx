@@ -441,6 +441,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     const token=searchRequest.current,controller=new AbortController();
     searchController.current=controller;
     const term=String(override||search).trim();
+    ++foodDetailsRequest.current;setVerifyingFood(false);
     if(override&&mode==='search')setSearch(term);
     setResults([]);setResultsQuery('');setSelectedFood(null);setEditEntry(null);
     setVisibleResults(8);setSearching(true);setNotice('');
@@ -691,7 +692,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         {verifyingFood&&<small className="nutrition-checking">Checking USDA serving details…</small>}
         <div className="nutrition-selection-top">
           <strong>Selected food</strong>
-          <button type="button" onClick={()=>{setSelectedFood(null);setEditEntry(null)}}>← Back to results</button>
+          <button type="button" onClick={()=>{++foodDetailsRequest.current;setVerifyingFood(false);setSelectedFood(null);setEditEntry(null)}}>← Back to results</button>
         </div>
         {selectedFood?.can_log===false?<div className="nutrition-selection nutrition-provider-preview">
         <h4>{selectedFood.name}</h4>
@@ -716,7 +717,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
             ' This is a weight-based amount, not a count of minis, slices, or pieces.'}
         </p>}
         {massServing&&<label className="nutrition-portion-label">Serving size
-          <select aria-label="Serving size" value={portionChoice} onChange={e=>setPortionChoice(e.target.value)}>
+          <select aria-label="Serving size" disabled={verifyingFood} value={portionChoice} onChange={e=>setPortionChoice(e.target.value)}>
             <option value="default">{selectedFood.serving_label}</option>
             {selectedOptions.map((item,index)=>
               <option key={index} value={String(index)}>{item.label}</option>)}
@@ -725,7 +726,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         </label>}
         {massServing&&selectedOptions.every(item=>!(/\b(?:slice|cup|piece|egg|tbsp|tsp|serving|item|medium|large|small)\b/i.test(item.label)))&&/^\d+\s*g$/i.test(selectedFood.serving_label||'')&&<p className="nutrition-help">No verified household serving is available for this food. Choose ounces or grams, or use a package-label serving from another result.</p>}
         {portionChoice==='custom'&&<label>Grams
-          <input type="number" inputMode="decimal" min="1" max="1500" step="1"
+          <input type="number" inputMode="decimal" disabled={verifyingFood} min="1" max="1500" step="1"
             value={customGrams} onChange={e=>setCustomGrams(e.target.value)}/>
         </label>}
         <div className="nutrition-serving-fields"><label>Meal<select value={selectedMeal} onChange={e=>setSelectedMeal(e.target.value)}>
