@@ -263,6 +263,9 @@ test('Marco’s Pizza only shows matching places and clears old results when que
 });
 
 test('Food diary keeps meal selection and offers Add another or Done after logging',async({page})=>{
+ // This fixture uses a dummy Supabase host; make the network failure explicit
+ // instead of allowing real DNS/timeouts to stall the offline queue replay.
+ await page.route('https://example.supabase.co/**',route=>route.abort('failed'));
  await page.goto('/tests/fixtures/nutrition.html')
  await page.getByRole('button',{name:'Add food',exact:true}).click()
  await page.locator('.nutrition-custom summary').click()
