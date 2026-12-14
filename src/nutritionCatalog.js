@@ -167,12 +167,12 @@ export async function searchFoodCatalog(terms,{signal}={}){
   throw lastError||new Error('Food databases are currently unavailable. You can still add a custom food.');
 }
 
-export async function lookupFoodBarcode(barcode){
+export async function lookupFoodBarcode(barcode,{signal}={}){
   const code=String(barcode||'').replace(/\s+/g,'');
   if(!/^[0-9]{8,14}$/.test(code))throw new Error('Enter an 8–14 digit product barcode.');
   if(isOffline())throw new Error('Barcode lookup requires a connection.');
   try{
-    const reply=await request(ROOT+'/api/v2/product/'+code+'.json?fields='+encodeURIComponent(FIELDS));
+    const reply=await request(ROOT+'/api/v2/product/'+code+'.json?fields='+encodeURIComponent(FIELDS),{signal});
     const food=reply.status===1?normalizeOpenFoodFacts(reply.product):null;
     if(!food)throw new Error('Product not found or nutrition data is missing. You can enter it manually.');
     return food;
