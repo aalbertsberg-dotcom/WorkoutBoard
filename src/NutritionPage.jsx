@@ -135,6 +135,8 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const videoRef=useRef(null);
   const newest=useRef(0);
   const searchRequest=useRef(0);
+  const searchController=useRef(null);
+  useEffect(()=>()=>{++searchRequest.current;searchController.current?.abort();},[]);
   const foodDetailsRequest=useRef(0);
   const [verifyingFood,setVerifyingFood]=useState(false);
   const searchInputRef=useRef(null);
@@ -343,6 +345,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const changeSearch=value=>{
     ++foodDetailsRequest.current;
     ++searchRequest.current; // invalidate any search that is still in flight
+    searchController.current?.abort();
     setSearch(value);setResults([]);setResultsQuery('');setSelectedFood(null);
     setEditEntry(null);setVisibleResults(8);setSearching(false);setNotice('');
   };
@@ -434,6 +437,9 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const lookup=async(mode='search',override='')=>{
     if(searching)return;
     const token=++searchRequest.current;
+    searchController.current?.abort();
+    const controller=new AbortController();
+    searchController.current=controller;
     const term=String(override||search).trim();
     if(override)setSearch(term);
     setResults([]);setResultsQuery('');setSelectedFood(null);setEditEntry(null);
@@ -441,13 +447,13 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     searchInputRef.current?.blur();
     try{
       if(mode==='barcode'){
-        const found=await lookupFoodBarcode(barcode);
+        const found=await lookupFoodBarcode(barcode,{signal:controller.signal});
         if(token!==searchRequest.current)return;
         setResults([found]);setResultsQuery('Barcode lookup');
         selectFood(found);setView('search');
       }else{
         let diagnostics=null;
-        const found=await searchAllFoodCatalog(term,{supabaseClient:supabase,onDiagnostics:value=>{diagnostics=value}});
+        const found=await searchAllFoodCatalog(term,{supabaseClient:supabase,signal:controller.signal,onDiagnostics:value=>{diagnostics=value}});
         if(token!==searchRequest.current)return; // ignore stale responses
         setResults(found);setResultsQuery(term);
         if(found.length&&found[0].cached)setNotice('Showing previously found foods saved on this device. Verify package labels before logging.');
@@ -464,7 +470,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
       }
     }catch(error){
       if(token===searchRequest.current){setResults([]);setResultsQuery('');setNotice(error?.message||'Food search unavailable. Enter a custom food.')}
-    }finally{if(token===searchRequest.current)setSearching(false)}
+    }finally{if(token===searchRequest.current){searchController.current=null;setSearching(false)}}
   };
   const saveFavorite=async(food)=>{
     if(!food||!food.name||food.can_log===false||needsNutritionReview(food))return;
