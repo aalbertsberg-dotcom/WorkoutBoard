@@ -2,6 +2,7 @@
 // Technical and administrator history stays in repository commits and checkpoints.
 // Only include features shipped in this build; label upcoming work separately if approved.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2.16.13',date:'2026-12-14',version:'2.16.13',title:'More dependable food searches',items:[['Improved','Changing a search cancels obsolete requests.'],['Fix','Leaving food search or dismissing a selection prevents late barcode and serving detail responses from reopening it.']]},
   {id:'2.16.12',date:'2026-12-14',version:'2.16.12',title:'Clearer restaurant food results',items:[['Improved','Restaurant names appear separately from food names and nutrition-source details, with shorter preview labels.']]},
   {id:'2.16.11',date:'2026-12-14',version:'2.16.11',title:'More accurate food and restaurant search',items:[['Improved','Common spelling and spacing variants find equivalent foods.'],['Improved','More restaurant names are recognized and exact dish names rank ahead of longer variants.']]},
   {id:'2.16.10',date:'2026-12-14',version:'2.16.10',title:'Clearer nutrition and conversation updates',items:[['Improved','Ordinary fresh ingredients rank ahead of industrial food preparations; explicitly requested frozen or packaged foods remain searchable.'],['Fix','Restaurant searches exclude retail mixes unless requested.'],['Fix','Unconfirmed nutrition totals no longer appear as zero while the diary loads.'],['Improved','Conversations preserve the visible message as new messages arrive.']]},
