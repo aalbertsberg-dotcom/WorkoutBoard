@@ -47,3 +47,29 @@ test('account switch during replay stops subsequent requests, preserves pending 
  assert.equal(resumed.pending,0)
  assert.deepEqual(calls,['a-first','b-first','a-second','a-late'])
 })
+
+test('conflicted diary edits remain queued while an independent workout syncs',async()=>{
+ const owner='conflict-owner',time='2026-12-14T18:00:00Z';
+ setOfflineSyncOwner(owner);
+ await queueUpserts([
+  {userId:owner,table:'hydration_entries',payload:{id:'conflict-water',user_id:owner,updated_at:time,amount_oz:8}},
+  {userId:owner,table:'training_sessions',payload:{id:'independent-workout',user_id:owner}}
+ ]);
+ const writes=[];
+ const client={from(table){
+  if(table==='hydration_entries'){
+   const chain={select:()=>chain,eq:()=>chain,maybeSingle:async()=>({data:{id:'conflict-water',user_id:owner,updated_at:'2026-12-14T19:00:00Z',amount_oz:24},error:null})};
+   return chain;
+  }
+  return {upsert:async row=>{writes.push(row.id);return {error:null}}};
+ }};
+ const result=await syncOfflineQueue(client,owner);
+ assert.equal(result.synced,1);
+ assert.equal(result.pending,1);
+ assert.equal(result.error.code,'WORKSET_REPLAY_CONFLICT');
+ assert.deepEqual(writes,['independent-workout']);
+ const retry=await syncOfflineQueue(client,owner);
+ assert.equal(retry.synced,0);
+ assert.equal(retry.pending,1);
+ assert.deepEqual(writes,['independent-workout']);
+});
