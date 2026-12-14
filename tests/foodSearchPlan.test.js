@@ -232,3 +232,28 @@ test('restaurant brand search excludes obvious retail mixes unless explicitly re
  assert.deepEqual(mergeFoodResults({usda:[foods[0],foods[2]],fatsecret:[foods[1]]},'Waffle House').map(f=>f.name),['Hashbrown Bowl']);
  assert.deepEqual(mergeFoodResults({usda:[foods[0]]},'Waffle House waffle mix').map(f=>f.name),[foods[0].name]);
 });
+
+test('food spelling and spacing variations match without unrelated ingredient substitutions',()=>{
+ for(const [a,b] of [['hash browns','hashbrowns'],['yoghurt','yogurt'],['omelettes','omelet'],['BBQ chicken','barbecue chicken'],['mac and cheese','macaroni & cheese'],['garbanzo beans','chickpeas'],['oat','oats']]){
+   assert.equal(planFoodSearch(a).normalized,planFoodSearch(b).normalized,a);
+   assert.ok(rankFoodMatch({name:b,source:'usda'},a)>0,a);
+ }
+ assert.equal(planFoodSearch('molasses').normalized,'molasses');
+ assert.equal(rankFoodMatch({name:'Pineapple'},'apple'),-1);
+ assert.equal(rankFoodMatch({name:'Chocolate milk'},'almond milk'),-1);
+});
+test('expanded restaurant aliases require both restaurant identity and requested dish',()=>{
+ for(const [query,brand,item] of [['Dominos pepperoni pizza',"Domino's Pizza",'Pepperoni Pizza'],['Popeyes chicken sandwich','Popeyes Louisiana Kitchen','Chicken Sandwich'],['IHOP hash browns','IHOP','Hashbrowns'],["Raising Cane's chicken fingers","Raising Cane's",'Chicken Fingers'],['Pizza Hut pepperoni pizza','Pizza Hut','Pepperoni Pizza']]){
+   const plan=planFoodSearch(query);
+   assert.ok(plan.restaurant,query);
+   assert.ok(rankFoodMatch({name:item,brand,source:'usda',can_log:true},plan)>0,query);
+   assert.equal(rankFoodMatch({name:item,brand:'Other Restaurant',source:'usda'},plan),-1);
+   assert.equal(rankFoodMatch({name:'Chocolate Cake',brand,source:'usda'},plan),-1);
+ }
+});
+test('restaurant exact dishes rank above longer matches while retaining relevant variants',()=>{
+ const foods=[{name:'Double Cheeseburger',brand:'Burger King',source:'usda',can_log:true},{name:'Cheeseburger',brand:'Burger King',source:'usda',can_log:true},{name:'Cheeseburger with Bacon',brand:'Burger King',source:'usda',can_log:true}];
+ const matches=mergeFoodResults({usda:foods},'Burger King cheeseburger');
+ assert.equal(matches.length,3);
+ assert.equal(matches[0].name,'Cheeseburger');
+});
