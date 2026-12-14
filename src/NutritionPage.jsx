@@ -135,6 +135,9 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const videoRef=useRef(null);
   const newest=useRef(0);
   const searchRequest=useRef(0);
+  const searchController=useRef(null);
+  const cancelSearch=()=>{++searchRequest.current;searchController.current?.abort();searchController.current=null;};
+  useEffect(()=>()=>{++searchRequest.current;searchController.current?.abort();},[]);
   const foodDetailsRequest=useRef(0);
   const [verifyingFood,setVerifyingFood]=useState(false);
   const searchInputRef=useRef(null);
@@ -152,7 +155,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     setHeightEntry(cmToHeight(cached.preferences?.height_cm));
     setWeightForEstimate(String(cached.preferences?.estimate_weight_lb||''));
     setEstimatePreview(null);setEstimateError('');setTrackedWeight(null);
-    ++searchRequest.current;
+    cancelSearch();setSearching(false);
     try{const last=localStorage.getItem('workset:nutrition:meal:'+userId);
       setSelectedMeal(MEALS.includes(last)?last:'Breakfast')}catch{setSelectedMeal('Breakfast')}
     setLastLoggedMeal('');
@@ -342,9 +345,9 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   };
   const changeSearch=value=>{
     ++foodDetailsRequest.current;
-    ++searchRequest.current; // invalidate any search that is still in flight
+    cancelSearch(); // abort and invalidate superseded searches
     setSearch(value);setResults([]);setResultsQuery('');setSelectedFood(null);
-    setEditEntry(null);setVisibleResults(8);setSearching(false);setNotice('');
+    setEditEntry(null);setVisibleResults(8);setSearching(false);setVerifyingFood(false);setNotice('');
   };
   const addFood=async()=>{
     if(!selectedForLog||selectedForLog.can_log===false||busy)return;
@@ -427,27 +430,30 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     }catch(error){setEstimateError(error?.message||'Complete the optional profile to calculate targets.')}
   };
   const startAnother=()=>{
+    cancelSearch();setSearching(false);
     ++foodDetailsRequest.current;setVerifyingFood(false);
     setLastLoggedMeal('');setSelectedFood(null);setEditEntry(null);
     setSearch('');setResults([]);setResultsQuery('');setNotice('');setView('search');
   };
   const lookup=async(mode='search',override='')=>{
     if(searching)return;
-    const token=++searchRequest.current;
+    cancelSearch();
+    const token=searchRequest.current,controller=new AbortController();
+    searchController.current=controller;
     const term=String(override||search).trim();
-    if(override)setSearch(term);
+    if(override&&mode==='search')setSearch(term);
     setResults([]);setResultsQuery('');setSelectedFood(null);setEditEntry(null);
     setVisibleResults(8);setSearching(true);setNotice('');
     searchInputRef.current?.blur();
     try{
       if(mode==='barcode'){
-        const found=await lookupFoodBarcode(barcode);
+        const found=await lookupFoodBarcode(override||barcode,{signal:controller.signal});
         if(token!==searchRequest.current)return;
         setResults([found]);setResultsQuery('Barcode lookup');
         selectFood(found);setView('search');
       }else{
         let diagnostics=null;
-        const found=await searchAllFoodCatalog(term,{supabaseClient:supabase,onDiagnostics:value=>{diagnostics=value}});
+        const found=await searchAllFoodCatalog(term,{supabaseClient:supabase,signal:controller.signal,onDiagnostics:value=>{diagnostics=value}});
         if(token!==searchRequest.current)return; // ignore stale responses
         setResults(found);setResultsQuery(term);
         if(found.length&&found[0].cached)setNotice('Showing previously found foods saved on this device. Verify package labels before logging.');
@@ -464,7 +470,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
       }
     }catch(error){
       if(token===searchRequest.current){setResults([]);setResultsQuery('');setNotice(error?.message||'Food search unavailable. Enter a custom food.')}
-    }finally{if(token===searchRequest.current)setSearching(false)}
+    }finally{if(token===searchRequest.current){searchController.current=null;setSearching(false)}}
   };
   const saveFavorite=async(food)=>{
     if(!food||!food.name||food.can_log===false||needsNutritionReview(food))return;
@@ -559,9 +565,9 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
             const codes=await detector.detect(video);
             const value=codes?.find(code=>/^[0-9]{8,14}$/.test(code.rawValue||''))?.rawValue;
             if(value){
-              setBarcode(value);setScanning(false);setSearching(true);
-              try{const food=await lookupFoodBarcode(value);setResults([food]);selectFood(food);setView('search')}
-              catch(error){setNotice(error.message)}finally{setSearching(false)}
+              if(cancelled)return;
+              setBarcode(value);setScanning(false);
+              await lookup('barcode',value);
               return;
             }
           }catch(error){if(error?.name==='NotSupportedError'){setNotice('Camera barcode detection is unavailable. Enter the code below.');setScanning(false);return}}
@@ -584,7 +590,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     {view==='search'?
       <div className="nutrition-search-intro">
         <div><span className="card-label">QUICK FOOD LOG</span><strong>Adding to {selectedMeal}</strong></div>
-        <button type="button" onClick={()=>{setSelectedFood(null);setEditEntry(null);setView('log')}}>← Diary</button>
+        <button type="button" onClick={()=>{cancelSearch();setSearching(false);setScanning(false);++foodDetailsRequest.current;setVerifyingFood(false);setSelectedFood(null);setEditEntry(null);setView('log')}}>← Diary</button>
       </div>
     :<>
     <div className="nutrition-hero"><span className="card-label">FOOD & WATER</span><h2>Nutrition & hydration</h2>
@@ -634,7 +640,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
 
     <div className="nutrition-tabs" role="group" aria-label="Nutrition tools">
       {[['log','Food diary'],['search','Add food'],['saved','Saved'],['recipe','Recipes'],['history','History'],['goals','Goals']].map(([key,label])=>
-        <button type="button" key={key} className={view===key?'active':''} aria-pressed={view===key} onClick={()=>{setNotice('');setView(key)}}>{label}</button>)}
+        <button type="button" key={key} className={view===key?'active':''} aria-pressed={view===key} onClick={()=>{if(key!=='search'){cancelSearch();setSearching(false);setScanning(false);++foodDetailsRequest.current;setVerifyingFood(false)}setNotice('');setView(key)}}>{label}</button>)}
     </div>
     {notice&&<p className="nutrition-status" role="status">{notice}</p>}
 
