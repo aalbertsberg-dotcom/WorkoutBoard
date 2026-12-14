@@ -285,3 +285,13 @@ test('already cancelled searches never make provider requests',async()=>{
  }),/cancelled/);
  assert.equal(calls,0);
 });
+
+test('a new search can finish after an earlier provider ignored cancellation',async()=>{
+ const controller=new AbortController();
+ const old=searchAllFoodCatalog('eggs',{signal:controller.signal,searchPackaged:()=>new Promise(()=>{})});
+ controller.abort();
+ await assert.rejects(old,/cancelled/i);
+ const rows=await searchAllFoodCatalog('apple',{searchPackaged:async()=>[{name:'Apple',source:'openfoodfacts',source_id:'apple',can_log:true}]});
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].name,'Apple');
+});
