@@ -47,3 +47,15 @@ test('newer server snapshot wins; daily rows preserve other days and saved foods
  assert.equal(mergeTodayNutritionCache(daily,{...full,fetchedAt:newer+1},day).fetchedAt,newer+1);
  assert.equal(mergeTodayIntoDiary(full,{...daily,fullRows:false},day),full);
 });
+
+
+test('a confirmed daily snapshot is complete for that day only; empty partial totals remain unknown',()=>{
+ const day='2026-12-05',full={partial:true,entries:[],water:[],foods:[]};
+ const daily={day,fullRows:true,fetchedAt:1,entries:[],water:[]};
+ assert.equal(todayNutritionText(todayNutritionView({cached:full,day})).water,'Water totals unavailable');
+ const merged=mergeTodayIntoDiary(full,daily,day);
+ assert.equal(merged.confirmedDay,day);
+ assert.equal(todayNutritionView({cached:merged,day}).complete,true);
+ assert.equal(todayNutritionView({cached:merged,day:'2026-12-06'}).complete,false);
+ assert.match(todayNutritionText(todayNutritionView({cached:merged,day})).water,/^0 \/ /);
+})

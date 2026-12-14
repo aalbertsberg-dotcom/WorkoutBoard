@@ -732,3 +732,22 @@ test('Incomplete packaged food is preview-only and does not silently log zero ma
  await page.getByRole('button',{name:'Food diary',exact:true}).click()
  await expect(page.locator('.nutrition-food-diary')).not.toContainText('Incomplete cereal')
 })
+
+
+test('Nutrition loading does not present unconfirmed empty totals as zero',async({page})=>{
+ let release;
+ const pending=new Promise(r=>release=r);
+ await page.route(/\/rest\/v1\/(nutrition_preferences|nutrition_foods|nutrition_entries|hydration_entries)\?/,async route=>{
+   await pending;
+   const single=route.request().url().includes('nutrition_preferences');
+   await route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:single?'null':'[]'}).catch(()=>{});
+ });
+ try{
+   await page.goto('/tests/fixtures/nutrition.html');
+   await expect(page.getByRole('heading',{name:'Nutrition & hydration'})).toBeVisible();
+   await expect(page.locator('.nutrition-calorie-hero strong')).toHaveText('—');
+   await expect(page.getByRole('progressbar',{name:'Daily water'})).toHaveAttribute('aria-valuetext','Total not available');
+   release();
+   await expect(page.locator('.nutrition-calorie-hero span').first()).toContainText('0 eaten');
+ }finally{release()}
+})
