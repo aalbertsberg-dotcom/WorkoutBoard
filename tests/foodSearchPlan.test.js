@@ -257,3 +257,31 @@ test('restaurant exact dishes rank above longer matches while retaining relevant
  assert.equal(matches.length,3);
  assert.equal(matches[0].name,'Cheeseburger');
 });
+
+test('superseding a search aborts both provider signals and suppresses result callbacks',async()=>{
+ const controller=new AbortController(),signals=[],events=[];
+ let startedResolve;
+ const started=new Promise(resolve=>{startedResolve=resolve});
+ const stall=signal=>{signals.push(signal);if(signals.length===2)startedResolve();return new Promise(()=>{})};
+ const pending=searchAllFoodCatalog('eggs',{
+  signal:controller.signal,
+  supabaseClient:{functions:{invoke:(_name,{signal})=>stall(signal)}},
+  searchPackaged:(_query,{signal})=>stall(signal),
+  onResults:()=>events.push('results'),onDiagnostics:()=>events.push('diagnostics')
+ });
+ await started;
+ controller.abort();
+ await assert.rejects(pending,/cancelled/);
+ assert.equal(signals.length,2);
+ assert.ok(signals.every(signal=>signal.aborted));
+ assert.deepEqual(events,[]);
+});
+test('already cancelled searches never make provider requests',async()=>{
+ const controller=new AbortController();controller.abort();
+ let calls=0;
+ await assert.rejects(searchAllFoodCatalog('eggs',{signal:controller.signal,
+  supabaseClient:{functions:{invoke:()=>{calls++}}},
+  searchPackaged:()=>{calls++}
+ }),/cancelled/);
+ assert.equal(calls,0);
+});
