@@ -8,9 +8,9 @@ const IRREGULAR=new Map(Object.entries({
   children:'child',people:'person',men:'man',women:'woman',teeth:'tooth',
   feet:'foot',geese:'goose',mice:'mouse',leaves:'leaf',knives:'knife'
 }));
-const KEEP_IE=new Set(['cookies','brownies','smoothies','pies','calories','zombies']);
+const KEEP_IE=new Set(['cookies','brownies','smoothies','pies','calories']);
 // These food words already name a singular or mass ingredient. Do not strip their ending.
-const INVARIANT=new Set(['molasses','couscous','asparagus','hummus','citrus','watercress','swiss','cress','bass','sea bass','anise','grits','oats','nachos','tapas','haggis','chives']);
+const INVARIANT=new Set(['molasses','couscous','asparagus','hummus','citrus','watercress','swiss','cress','bass','anise','tapas','haggis']);
 const SPELLING=new Map(Object.entries({yoghurt:'yogurt',omelette:'omelet',barbeque:'barbecue',bbq:'barbecue',chilli:'chili',chillies:'chili',chilies:'chili'}));
 export function singularFoodWord(value){
   const word=String(value||'').toLowerCase();
