@@ -3,7 +3,7 @@
 export function fatSecretFailure(code,httpStatus=0){
   const n=Number(code),status=Number(httpStatus)
   // A specific documented provider code takes precedence over HTTP status.
-  if(n===13)return 'authentication_failed'
+  if([2,3,4,5,6,7,8,9,13].includes(n))return 'authentication_failed'
   if(n===14||n===21)return 'access_denied'
   if(n===11||n===12)return 'rate_limited'
   if(n===24)return 'network_error'
