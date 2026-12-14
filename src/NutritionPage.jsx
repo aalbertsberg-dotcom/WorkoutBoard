@@ -346,6 +346,8 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     ++foodDetailsRequest.current;
     ++searchRequest.current; // invalidate any search that is still in flight
     searchController.current?.abort();
+    searchController.current=null;
+    setVerifyingFood(false);
     setSearch(value);setResults([]);setResultsQuery('');setSelectedFood(null);
     setEditEntry(null);setVisibleResults(8);setSearching(false);setNotice('');
   };
