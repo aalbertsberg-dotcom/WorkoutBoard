@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react'
 import {supabase} from './supabase'
 import {readOfflineState,writeOfflineState,pendingUpsertsForTable,pendingCompletedWorkouts,hydrateOfflineQueue,isOnline} from './offline'
 import {dateKey} from './nutritionModel.js'
+import {readDeviceNutrition} from './deviceNutrition.js'
 import {todayNutritionView,todayNutritionText,weekWorkoutCount,mergeTodayNutritionCache} from './todayDashboard.js'
 
 const CACHE='nutrition-hydration-v1'
@@ -11,7 +12,11 @@ const queueFor=userId=>({
   water:pendingUpsertsForTable(userId,'hydration_entries'),
   preferences:pendingUpsertsForTable(userId,'nutrition_preferences').at(-1)
 })
-const snapshot=(userId,day,remote=null)=>todayNutritionView({cached:mergeTodayNutritionCache(readOfflineState(userId,DAILY,null),readOfflineState(userId,CACHE,null),day),remote,queued:queueFor(userId),day})
+const snapshot=(userId,day,remote=null)=>{
+ const queued=queueFor(userId);
+ queued.entries=[...queued.entries,...readDeviceNutrition(userId).entries.filter(row=>row.entry_date===day)];
+ return todayNutritionView({cached:mergeTodayNutritionCache(readOfflineState(userId,DAILY,null),readOfflineState(userId,CACHE,null),day),remote,queued,day});
+}
 
 export function TodayNutritionSummary({userId}){
   const [view,setView]=useState(()=>snapshot(userId,dateKey()))
