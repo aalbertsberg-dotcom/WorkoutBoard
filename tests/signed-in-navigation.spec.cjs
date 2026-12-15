@@ -2008,3 +2008,29 @@ test('Startup stalled read restores last known workout snapshot within a bounded
   await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
  }finally{release()}
 })
+
+test('Free Workout hub opens from real signed-in Today and returns without creating a workout',async({page})=>{
+ const errors=[];
+ const writes=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ page.on('request',req=>{if(/\/rest\/v1\/planned_workouts(?:\?|$)/.test(req.url())&&['POST','PATCH','DELETE'].includes(req.method()))writes.push(req.method())});
+ await signedIn(page);
+ await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:15000});
+ await page.getByRole('button',{name:/Free workout Build or add exercises yourself/i}).click();
+ const hub=page.getByRole('region',{name:'Free workout'});
+ await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
+ const featured=hub.locator('.free-hub-featured');
+ await expect(featured).toBeVisible();
+ await featured.click();
+ await expect(hub.getByRole('button',{name:'Start Workout',exact:true})).toBeVisible();
+ await hub.getByRole('button',{name:'Back'}).click();
+ await hub.getByRole('button',{name:'Generate a Workout'}).click();
+ await expect(page.getByRole('region',{name:'Build something for you'})).toBeVisible();
+ await page.getByRole('button',{name:'← Free Workout',exact:true}).click();
+ await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
+ await hub.getByRole('button',{name:'Close',exact:true}).click();
+ await expect(hub).toHaveCount(0);
+ await expect(page.locator('.app-header h1')).toHaveText('Today');
+ expect(writes).toEqual([]);
+ expect(errors).toEqual([]);
+});
