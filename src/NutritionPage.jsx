@@ -4,7 +4,8 @@ import {confirmWorkset,promptWorkset} from './worksetDialogs';
 import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,pendingUpsertsForTable,refreshOfflineQueue} from './offline';
 import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries,repeatDayFoodEntries,mergeNutritionRows} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
-import {isDeviceNutrition,readDeviceNutrition,saveDeviceNutrition,withDeviceNutrition,withoutDeviceNutrition} from './deviceNutrition.js';
+import {isDeviceNutrition,deviceNutritionDailyPending,saveDeviceNutrition,withDeviceNutrition,withoutDeviceNutrition} from './deviceNutrition.js';
+import {cachedOtherDeviceNutrition,syncDeviceNutrition} from './deviceNutritionSync.js';
 import {normalizeFatSecretBarcode,expandUpce} from '../supabase/functions/nutrition-search/fatSecretPremier.js';
 import {mergeTodayIntoDiary,nutritionDayConfirmed} from './todayDashboard.js';
 import {searchAllFoodCatalog,foodSourceLabel,matchingPersonalFoods} from './nutritionMultiSearch';
@@ -57,12 +58,12 @@ function ProgressMetric({label,value,goal,unit='',primary=false,unknown=false}){
 }
 export function NutritionTodayCard({session,onOpen}){
   const userId=session?.user?.id;
-  const [today,setToday]=useState(()=>summarizeDay(cacheFor(userId).entries,cacheFor(userId).water));
+  const [today,setToday]=useState(()=>summarizeDay(cacheFor(userId).entries,cacheFor(userId).water,dateKey(),cachedOtherDeviceNutrition(userId)));
   const [prefs,setPrefs]=useState(()=>cacheFor(userId).preferences);
   useEffect(()=>{
     const refresh=()=>{
       const data=cacheFor(userId);
-      setToday(summarizeDay(data.entries,data.water));
+      setToday(summarizeDay(data.entries,data.water,dateKey(),cachedOtherDeviceNutrition(userId)));
       setPrefs(data.preferences||NUTRITION_DEFAULTS);
     };
     refresh();
@@ -99,6 +100,22 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const activeUser=useRef(userId);activeUser.current=userId;
   useEffect(()=>{activeUser.current=userId;return()=>{activeUser.current=null}},[userId]);
   const [data,setData]=useState(()=>cacheFor(userId));
+  const [remoteDeviceDays,setRemoteDeviceDays]=useState(()=>cachedOtherDeviceNutrition(userId));
+  const [deviceSyncNotice,setDeviceSyncNotice]=useState('');
+  useEffect(()=>{
+    if(!userId)return;
+    let live=true;
+    const refresh=async()=>{
+      const result=await syncDeviceNutrition(supabase,userId,{canWrite:()=>live&&activeUser.current===userId});
+      if(!live||activeUser.current!==userId)return;
+      setRemoteDeviceDays(result.remote||[]);
+      let pending=false;try{pending=deviceNutritionDailyPending(userId).length>0}catch{pending=true}
+      setDeviceSyncNotice(pending?(result.error?'Daily totals not synced. Individual history remains saved here.':'Daily totals waiting to sync.'):'');
+    };
+    refresh();
+    for(const event of ['online','workset:device-nutrition-change'])window.addEventListener(event,refresh);
+    return()=>{live=false;for(const event of ['online','workset:device-nutrition-change'])window.removeEventListener(event,refresh)};
+  },[userId]);
   const dataRef=useRef(data);dataRef.current=data;
   const [goals,setGoals]=useState(()=>({...NUTRITION_DEFAULTS,...cacheFor(userId).preferences}));
   const [heightEntry,setHeightEntry]=useState(()=>cmToHeight(cacheFor(userId).preferences?.height_cm));
@@ -263,7 +280,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         const next=withDeviceNutrition(dataRef.current,userId);
         dataRef.current=next;setData(next);
         lastOfflineSave.current=true;
-        setNotice('✓ Saved on this device. Individual FatSecret nutrition is not uploaded to your account.');
+        setNotice('✓ Saved on this device. Only daily totals and food IDs sync to your account.');
         return true;
       }catch(error){setNotice('Not saved: '+error.message);return false;}
     }
@@ -298,7 +315,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     return ()=>cancelAnimationFrame(frame);
   },[view]);
   const prefs={...NUTRITION_DEFAULTS,...data.preferences};
-  const today=useMemo(()=>summarizeDay(data.entries,data.water,date),[data.entries,data.water,date]);
+  const today=useMemo(()=>summarizeDay(data.entries,data.water,date,remoteDeviceDays),[data.entries,data.water,date,remoteDeviceDays]);
   const dayFood=useMemo(()=>data.entries.filter(row=>row.entry_date===date&&!row.deleted_at)
     .sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))),[data.entries,date]);
   const dayWater=useMemo(()=>data.water.filter(row=>row.entry_date===date&&!row.deleted_at)
@@ -306,7 +323,10 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const dayConfirmed=nutritionDayConfirmed(data,date);
   // Do not label an unconfirmed empty diary as zero. Local entries remain
   // usable and visible, with an explicit partial-data note.
-  const unknownFood=isOnline()&&!dayConfirmed&&!dayFood.length;
+  const otherDayRows=remoteDeviceDays.filter(row=>row.entry_date===date);
+  const otherDayCount=otherDayRows.reduce((n,row)=>n+Number(row.entry_count),0);
+  const otherDayTotals=nutrientSum(otherDayRows);
+  const unknownFood=isOnline()&&!dayConfirmed&&!dayFood.length&&!otherDayCount;
   const unknownWater=isOnline()&&!dayConfirmed&&!dayWater.length;
   const favoriteFoods=useMemo(()=>data.foods.filter(row=>!row.deleted_at&&row.is_favorite)
     .sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at))),[data.foods]);
@@ -317,7 +337,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
       .slice(0,12).map(row=>({...asFood({...row,id:row.food_id}),last_quantity:row.quantity,recent:true}));
   },[data.entries]);
   const personalSearchMatches=useMemo(()=>matchingPersonalFoods(data.foods,recentFoods,search),[data.foods,recentFoods,search]);
-  const history=useMemo(()=>nutritionHistory(data.entries,data.water,date,30),[data.entries,data.water,date]);
+  const history=useMemo(()=>nutritionHistory(data.entries,data.water,date,30,remoteDeviceDays),[data.entries,data.water,date,remoteDeviceDays]);
   const history7=history.slice(-7),last30=history;
   const avg=rows=>rows.length?Math.round(rows.reduce((s,r)=>s+r.calories,0)/rows.length):0;
   const selectedOptions=servingChoices(selectedFood);
@@ -708,6 +728,8 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
           <button type="button" onClick={()=>setLastLoggedMeal('')}>Done</button>
         </div>
       </div>}
+      {deviceSyncNotice&&<p className="nutrition-help" role="status">{deviceSyncNotice}</p>}
+      {otherDayCount>0&&<div className="nutrition-review-alert"><strong>Food logged on other devices</strong><p>{otherDayCount} entries · {fmt(otherDayTotals.calories)} kcal · P {fmt(otherDayTotals.protein_g)} / C {fmt(otherDayTotals.carbs_g)} / F {fmt(otherDayTotals.fat_g)} g</p><small>Included in daily totals. Original individual FatSecret records remain on the device where they were logged.</small></div>}
       {dayFood.some(isDeviceNutrition)&&<p className="nutrition-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a> · Individual FatSecret entries are stored on this device.</p>}
       {dayFood.some(needsNutritionReview)&&<p className="nutrition-review-alert" role="status">
         Some earlier food entries have nutrition values that conflict with their listed portions or macros.
@@ -905,7 +927,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         onClick={()=>{changeDate(row.date);setView('log')}}>
         <strong>{row.date}</strong><span>{fmt(row.calories)} kcal · P {fmt(row.protein_g)} g · Water {fmt(row.water_oz)} oz</span>
       </button>)}</div>
-      <p className="nutrition-help">Days without entries count as zero in these averages. Select a date to review or edit its logs.</p>
+      <p className="nutrition-help">Days without entries count as zero in these averages. Other-device FatSecret daily totals are included when available; individual entries remain on the original device. Select a date to review its logs.</p>
     </section>}
 
     {view==='goals'&&<section ref={goalsSectionRef} className="nutrition-tool-card nutrition-goals-page">
@@ -989,7 +1011,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         <label key={key}>{label}<input type="number" inputMode="decimal" min="0" max="20000" step="0.1"
           value={goals[key]??''} onChange={e=>setGoals(current=>({...current,[key]:e.target.value,goal_source:'manual'}))}/></label>)}</div>
       <button type="button" className="primary-action" onClick={()=>savePreferences(goals,true)}>Save daily goals & profile</button>
-      <p className="nutrition-help">Profile details are optional and only visible in your account. Goals, food entries and hydration sync as before.</p>
+      <p className="nutrition-help">Profile details are optional and only visible in your account. Goals, hydration and ordinary food entries sync as before. For FatSecret, individual history stays on this device; only daily totals and food IDs sync.</p>
     </section>}
   </section>;
 }
