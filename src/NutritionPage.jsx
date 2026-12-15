@@ -5,7 +5,7 @@ import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOf
 import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries,repeatDayFoodEntries,mergeNutritionRows} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
 import {isDeviceNutrition,readDeviceNutrition,saveDeviceNutrition,withDeviceNutrition,withoutDeviceNutrition} from './deviceNutrition.js';
-import {normalizeFatSecretBarcode} from '../supabase/functions/nutrition-search/fatSecretPremier.js';
+import {normalizeFatSecretBarcode,expandUpce} from '../supabase/functions/nutrition-search/fatSecretPremier.js';
 import {mergeTodayIntoDiary,nutritionDayConfirmed} from './todayDashboard.js';
 import {searchAllFoodCatalog,foodSourceLabel,matchingPersonalFoods} from './nutritionMultiSearch';
 import {planFoodSearch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
@@ -113,6 +113,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const [view,setView]=useState(initialView==='goals'?'goals':'log');
   const [search,setSearch]=useState('');
   const [results,setResults]=useState([]);
+  const [providerSuggestions,setProviderSuggestions]=useState([]);
   const lastOfflineSave=useRef(false);
   const [searching,setSearching]=useState(false);
   const [selectedFood,setSelectedFood]=useState(null);
@@ -368,6 +369,20 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     }else setVerifyingFood(false);
     requestAnimationFrame(()=>selectionRef.current?.scrollIntoView({block:'nearest',behavior:'smooth'}));
   };
+  useEffect(()=>{
+    setProviderSuggestions([]);
+    const query=search.trim();
+    if(view!=='search'||selectedFood||searching||results.length||resultsQuery||query.length<3||query.length>80||!isOnline())return;
+    const controller=new AbortController();
+    const timer=setTimeout(async()=>{
+      try{
+        const reply=await supabase.functions.invoke('nutrition-search',{body:{action:'fatsecret_autocomplete',query},signal:controller.signal});
+        if(controller.signal.aborted||activeUser.current!==userId||reply.error)return;
+        if(Array.isArray(reply.data?.suggestions))setProviderSuggestions(reply.data.suggestions.filter(item=>typeof item==='string'&&item.trim()&&item.length<=80).slice(0,4));
+      }catch{}
+    },700);
+    return()=>{clearTimeout(timer);controller.abort()};
+  },[userId,search,view,selectedFood,searching,results.length,resultsQuery]);
   const changeSearch=value=>{
     ++foodDetailsRequest.current;
     cancelSearch(); // abort and invalidate superseded searches
@@ -603,7 +618,8 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
           if(cancelled)return;
           try{
             const codes=await detector.detect(video);
-            const value=codes?.find(code=>/^[0-9]{8,14}$/.test(code.rawValue||''))?.rawValue;
+            const scanned=codes?.find(code=>/^[0-9]{8,14}$/.test(code.rawValue||''));
+            const value=scanned?.format==='upc_e'?expandUpce(scanned.rawValue):scanned?.rawValue;
             if(value){
               if(cancelled)return;
               setBarcode(value);setScanning(false);
@@ -722,6 +738,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         <input ref={searchInputRef} type="search" value={search} onChange={e=>changeSearch(e.target.value)} placeholder="Search food or restaurant" aria-label="Food search" autoComplete="off" spellCheck={false}/>
         <button type="submit" className="primary-action" disabled={searching}>{searching?'Searching…':'Search'}</button>
       </form>
+      {!selectedFood&&!searching&&!results.length&&providerSuggestions.length>0&&<div className="nutrition-suggestions" aria-label="Search autocomplete"><span>Suggested searches</span><div>{providerSuggestions.map(term=><button type="button" key={term} onClick={()=>lookup('search',term)}>{term}</button>)}</div><p className="nutrition-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p></div>}
       <details className="nutrition-barcode-details"><summary>Scan barcode or enter a code</summary>
       <div className="nutrition-barcode"><input inputMode="numeric" value={barcode} onChange={e=>setBarcode(e.target.value)}
         placeholder="8–14 digit barcode" aria-label="Product barcode"/>
@@ -739,7 +756,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
          {selectedFood.brand&&<strong className="nutrition-result-brand">{selectedFood.brand}</strong>}
         <p>{selectedFood.description||selectedFood.validation_warning||'This entry cannot be logged without verified nutrition details.'}</p>
         <p className="nutrition-caution">{selectedFood.source==='fatsecret'
-          ?(selectedFood.details_available?'Select a complete serving before logging. If details are unavailable, choose another result.':'Complete nutrition details are unavailable. Choose another food or enter verified nutrition.')
+          ?(selectedFood.details_available?'Select a complete serving before logging. If details are unavailable, choose another result.':'Results are previews only until complete nutrition details are available. Choose another food or enter verified nutrition.')
           :'Nutrition values need verification. Try a different result or enter a custom food using a trusted nutrition label.'}</p>
         {selectedFood.source_url&&<a href={selectedFood.source_url} target="_blank" rel="noopener noreferrer">View nutrition source</a>}
          {selectedFood.source==='fatsecret'&&<p className="nutrition-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p>}
@@ -748,7 +765,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         <h4>{editEntry?'Edit food entry':'Log '+selectedFood.name}</h4>
         {selectedFood.brand&&<strong className="nutrition-result-brand">{selectedFood.brand}</strong>}
         {isDeviceNutrition(selectedFood)&&<><p className="nutrition-help">Individual nutrition history is saved on this device.</p><p className="nutrition-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p></>}
-        {selectedFood.provider_servings?.length>1&&<label>Provider serving<select aria-label="Provider serving" value={selectedFood.serving_id} disabled={verifyingFood} onChange={e=>{const serving=selectedFood.provider_servings.find(item=>item.serving_id===e.target.value);if(serving){setSelectedFood({...selectedFood,...serving});setPortionChoice('default')}}}>{selectedFood.provider_servings.map(item=><option key={item.serving_id+':'+item.serving_label} value={item.serving_id}>{item.serving_label}</option>)}</select></label>}
+        {selectedFood.provider_servings?.length>1&&<label>Provider serving<select aria-label="Provider serving" value={String(selectedFood.provider_servings.findIndex(item=>item.serving_id===selectedFood.serving_id&&item.serving_label===selectedFood.serving_label))} disabled={verifyingFood} onChange={e=>{const serving=selectedFood.provider_servings[Number(e.target.value)];if(serving){setSelectedFood({...selectedFood,...serving});setPortionChoice('default')}}}>{selectedFood.provider_servings.map((item,index)=><option key={index} value={String(index)}>{item.serving_label}</option>)}</select></label>}
         <p className="nutrition-live-totals">{selectedTotals?
           fmt(selectedTotals.calories)+' kcal · P '+fmt(selectedTotals.protein_g)+' / C '+fmt(selectedTotals.carbs_g)+' / F '+fmt(selectedTotals.fat_g)+' g':
           'Enter a valid portion and amount to see nutrition.'}</p>
