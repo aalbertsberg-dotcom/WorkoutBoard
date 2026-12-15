@@ -4,6 +4,9 @@ import {confirmWorkset,promptWorkset} from './worksetDialogs';
 import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,pendingUpsertsForTable,refreshOfflineQueue} from './offline';
 import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries,repeatDayFoodEntries,mergeNutritionRows} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
+import {isDeviceNutrition,deviceNutritionDailyPending,saveDeviceNutrition,withDeviceNutrition,withoutDeviceNutrition} from './deviceNutrition.js';
+import {cachedOtherDeviceNutrition,syncDeviceNutrition} from './deviceNutritionSync.js';
+import {normalizeFatSecretBarcode,expandUpce} from '../supabase/functions/nutrition-search/fatSecretPremier.js';
 import {mergeTodayIntoDiary,nutritionDayConfirmed} from './todayDashboard.js';
 import {searchAllFoodCatalog,foodSourceLabel,matchingPersonalFoods} from './nutritionMultiSearch';
 import {planFoodSearch} from '../supabase/functions/nutrition-search/foodSearchPlan.js';
@@ -17,7 +20,7 @@ const tables={preferences:'nutrition_preferences',foods:'nutrition_foods',entrie
 const fmt=value=>round1(value).toLocaleString(undefined,{maximumFractionDigits:1});
 const validNumber=(value,max=100000)=>Number.isFinite(Number(value))&&Number(value)>=0&&Number(value)<=max;
 const dayShift=(date,days)=>{const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+days);return dateKey(d)};
-const cacheFor=id=>{if(!id)return makeState();const cached=readOfflineState(id,CACHE_KEY,null);const full={...makeState(),partial:!cached,...cached};return mergePendingNutrition(mergeTodayIntoDiary(full,readOfflineState(id,'today-nutrition-summary-v1',null),dateKey()),id)};
+const cacheFor=id=>{if(!id)return makeState();const cached=readOfflineState(id,CACHE_KEY,null);const full={...makeState(),partial:!cached,...cached};return withDeviceNutrition(mergePendingNutrition(mergeTodayIntoDiary(full,readOfflineState(id,'today-nutrition-summary-v1',null),dateKey()),id),id)};
 const updated=(rows,row)=>[row,...(rows||[]).filter(item=>item.id!==row.id)];
 function mergePendingNutrition(state,userId){
   if(!userId)return state
@@ -36,6 +39,7 @@ const cleanFood=(food,userId,id=offlineUuid())=>({
   barcode:String(food.barcode||''),source:String(food.source||'manual').slice(0,36),
   source_id:String(food.source_id||'').slice(0,100),
   calories:round1(food.calories),protein_g:round1(food.protein_g),carbs_g:round1(food.carbs_g),fat_g:round1(food.fat_g),
+  ...(isDeviceNutrition(food)?{device_only:true,serving_id:food.serving_id||null}:{}),
   is_recipe:Boolean(food.is_recipe),is_favorite:true,ingredients:food.ingredients||[],
   deleted_at:null,created_at:new Date().toISOString(),updated_at:new Date().toISOString()
 });
@@ -54,12 +58,12 @@ function ProgressMetric({label,value,goal,unit='',primary=false,unknown=false}){
 }
 export function NutritionTodayCard({session,onOpen}){
   const userId=session?.user?.id;
-  const [today,setToday]=useState(()=>summarizeDay(cacheFor(userId).entries,cacheFor(userId).water));
+  const [today,setToday]=useState(()=>summarizeDay(cacheFor(userId).entries,cacheFor(userId).water,dateKey(),cachedOtherDeviceNutrition(userId)));
   const [prefs,setPrefs]=useState(()=>cacheFor(userId).preferences);
   useEffect(()=>{
     const refresh=()=>{
       const data=cacheFor(userId);
-      setToday(summarizeDay(data.entries,data.water));
+      setToday(summarizeDay(data.entries,data.water,dateKey(),cachedOtherDeviceNutrition(userId)));
       setPrefs(data.preferences||NUTRITION_DEFAULTS);
     };
     refresh();
@@ -96,6 +100,22 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const activeUser=useRef(userId);activeUser.current=userId;
   useEffect(()=>{activeUser.current=userId;return()=>{activeUser.current=null}},[userId]);
   const [data,setData]=useState(()=>cacheFor(userId));
+  const [remoteDeviceDays,setRemoteDeviceDays]=useState(()=>cachedOtherDeviceNutrition(userId));
+  const [deviceSyncNotice,setDeviceSyncNotice]=useState('');
+  useEffect(()=>{
+    if(!userId)return;
+    let live=true;
+    const refresh=async()=>{
+      const result=await syncDeviceNutrition(supabase,userId,{canWrite:()=>live&&activeUser.current===userId});
+      if(!live||activeUser.current!==userId)return;
+      setRemoteDeviceDays(result.remote||[]);
+      let pending=false;try{pending=deviceNutritionDailyPending(userId).length>0}catch{pending=true}
+      setDeviceSyncNotice(pending?(result.error?'Daily totals not synced. Individual history remains saved here.':'Daily totals waiting to sync.'):'');
+    };
+    refresh();
+    for(const event of ['online','workset:device-nutrition-change'])window.addEventListener(event,refresh);
+    return()=>{live=false;for(const event of ['online','workset:device-nutrition-change'])window.removeEventListener(event,refresh)};
+  },[userId]);
   const dataRef=useRef(data);dataRef.current=data;
   const [goals,setGoals]=useState(()=>({...NUTRITION_DEFAULTS,...cacheFor(userId).preferences}));
   const [heightEntry,setHeightEntry]=useState(()=>cmToHeight(cacheFor(userId).preferences?.height_cm));
@@ -110,6 +130,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const [view,setView]=useState(initialView==='goals'?'goals':'log');
   const [search,setSearch]=useState('');
   const [results,setResults]=useState([]);
+  const [providerSuggestions,setProviderSuggestions]=useState([]);
   const lastOfflineSave=useRef(false);
   const [searching,setSearching]=useState(false);
   const [selectedFood,setSelectedFood]=useState(null);
@@ -163,7 +184,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   },[userId]);
   useEffect(()=>{
     if(!userId)return;
-    writeOfflineState(userId,CACHE_KEY,data);
+    writeOfflineState(userId,CACHE_KEY,withoutDeviceNutrition(data));
     try{window.dispatchEvent(new Event('workset:nutrition-change'))}catch{}
   },[data,userId]);
   useEffect(()=>{
@@ -197,10 +218,10 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         const pendingPref=pendingRows('preferences').at(-1);
         const remotePref=prefs.data?.user_id===userId?prefs.data:{...NUTRITION_DEFAULTS};
         const preferences=pendingPref&&!(Date.parse(remotePref.updated_at||'')>Date.parse(pendingPref.updated_at||''))?{...remotePref,...pendingPref}:remotePref;
-        const merged={preferences,
+        const merged=withDeviceNutrition({preferences,
           foods:mergeNutritionRows(userId,foods,pendingRows('foods')),
           entries:mergeNutritionRows(userId,entries,pendingRows('entries')),
-          water:mergeNutritionRows(userId,water,pendingRows('water')),fetchedAt,partial:false};
+          water:mergeNutritionRows(userId,water,pendingRows('water')),fetchedAt,partial:false},userId);
         dataRef.current=merged;
         setData(merged);setGoals({...NUTRITION_DEFAULTS,...merged.preferences});
         setHeightEntry(cmToHeight(merged.preferences?.height_cm));
@@ -251,6 +272,18 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     ++newest.current;
     const table=tables[bucket],id=bucket==='preferences'?'user_id':'id';
     const payload={...row,user_id:userId,updated_at:new Date().toISOString()};
+    if(isDeviceNutrition(payload)){
+      try{
+        if(activeUser.current!==userId)throw Error('Account changed. Nothing was saved.');
+        saveDeviceNutrition(userId,[{bucket,row:payload}]);
+        ++newest.current;
+        const next=withDeviceNutrition(dataRef.current,userId);
+        dataRef.current=next;setData(next);
+        lastOfflineSave.current=true;
+        setNotice('✓ Saved on this device. Only daily totals and food IDs sync to your account.');
+        return true;
+      }catch(error){setNotice('Not saved: '+error.message);return false;}
+    }
     const response=await upsertOfflineFirst(supabase,{userId,table,payload,onConflict:id,
       dedupeKey:'nutrition:'+table+':'+(payload.id||userId)});
     if(response.error){setNotice('Not saved: '+response.error.message);return false}
@@ -267,7 +300,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
       [bucket]:bucket==='preferences'?payload:updated(previous[bucket],payload)
     };
     dataRef.current=nextState;
-    writeOfflineState(userId,CACHE_KEY,nextState);
+    writeOfflineState(userId,CACHE_KEY,withoutDeviceNutrition(nextState));
     setData(nextState);
     setNotice(response.offline?'✓ Saved on this device. It will sync when you reconnect.':'✓ Saved to your account.');
     return true;
@@ -282,7 +315,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     return ()=>cancelAnimationFrame(frame);
   },[view]);
   const prefs={...NUTRITION_DEFAULTS,...data.preferences};
-  const today=useMemo(()=>summarizeDay(data.entries,data.water,date),[data.entries,data.water,date]);
+  const today=useMemo(()=>summarizeDay(data.entries,data.water,date,remoteDeviceDays),[data.entries,data.water,date,remoteDeviceDays]);
   const dayFood=useMemo(()=>data.entries.filter(row=>row.entry_date===date&&!row.deleted_at)
     .sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))),[data.entries,date]);
   const dayWater=useMemo(()=>data.water.filter(row=>row.entry_date===date&&!row.deleted_at)
@@ -290,7 +323,10 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const dayConfirmed=nutritionDayConfirmed(data,date);
   // Do not label an unconfirmed empty diary as zero. Local entries remain
   // usable and visible, with an explicit partial-data note.
-  const unknownFood=isOnline()&&!dayConfirmed&&!dayFood.length;
+  const otherDayRows=remoteDeviceDays.filter(row=>row.entry_date===date);
+  const otherDayCount=otherDayRows.reduce((n,row)=>n+Number(row.entry_count),0);
+  const otherDayTotals=nutrientSum(otherDayRows);
+  const unknownFood=isOnline()&&!dayConfirmed&&!dayFood.length&&!otherDayCount;
   const unknownWater=isOnline()&&!dayConfirmed&&!dayWater.length;
   const favoriteFoods=useMemo(()=>data.foods.filter(row=>!row.deleted_at&&row.is_favorite)
     .sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at))),[data.foods]);
@@ -301,7 +337,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
       .slice(0,12).map(row=>({...asFood({...row,id:row.food_id}),last_quantity:row.quantity,recent:true}));
   },[data.entries]);
   const personalSearchMatches=useMemo(()=>matchingPersonalFoods(data.foods,recentFoods,search),[data.foods,recentFoods,search]);
-  const history=useMemo(()=>nutritionHistory(data.entries,data.water,date,30),[data.entries,data.water,date]);
+  const history=useMemo(()=>nutritionHistory(data.entries,data.water,date,30,remoteDeviceDays),[data.entries,data.water,date,remoteDeviceDays]);
   const history7=history.slice(-7),last30=history;
   const avg=rows=>rows.length?Math.round(rows.reduce((s,r)=>s+r.calories,0)/rows.length):0;
   const selectedOptions=servingChoices(selectedFood);
@@ -328,7 +364,17 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     setSelectedFood(needsNutritionReview(food)?{...food,can_log:false,validation_warning:food.validation_warning||'Nutrition values conflict with the listed portion. Verify the original label.'}:food);setEditEntry(null);setServings(food.recent?String(food.last_quantity||1):'1');
     setPortionChoice(food.recent?'default':preferredServing(food));setCustomGrams('100');setNotice('');
     const usdaId=String(food?.source_id||'');
-    if(!food.recent&&food?.source==='usda'&&/^[0-9]{1,12}$/.test(usdaId)&&isOnline()){
+    if(food?.source==='fatsecret'&&food.details_available===true&&food.can_log===false&&isOnline()){
+      setVerifyingFood(true);
+      supabase.functions.invoke('nutrition-search',{body:{action:'fatsecret_details',foodId:usdaId}})
+        .then(({data,error})=>{
+          if(token!==foodDetailsRequest.current||activeUser.current!==userId)return;
+          if(!error&&data?.food?.source==='fatsecret'&&data.food.device_only===true&&data.food.can_log===true&&String(data.food.source_id)===usdaId&&!needsNutritionReview(data.food)){
+            setSelectedFood(data.food);setPortionChoice('default');
+          }else setNotice('Complete serving information is unavailable. Please try again or choose another food.');
+        }).catch(()=>{if(token===foodDetailsRequest.current)setNotice('Food serving details could not load.')})
+        .finally(()=>{if(token===foodDetailsRequest.current)setVerifyingFood(false)});
+    }else if(!food.recent&&food?.source==='usda'&&/^[0-9]{1,12}$/.test(usdaId)&&isOnline()){
       setVerifyingFood(true);
       supabase.functions.invoke('nutrition-search',{body:{action:'details',fdcId:usdaId}})
         .then(({data,error})=>{
@@ -343,6 +389,20 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     }else setVerifyingFood(false);
     requestAnimationFrame(()=>selectionRef.current?.scrollIntoView({block:'nearest',behavior:'smooth'}));
   };
+  useEffect(()=>{
+    setProviderSuggestions([]);
+    const query=search.trim();
+    if(view!=='search'||selectedFood||searching||results.length||resultsQuery||query.length<3||query.length>80||!isOnline())return;
+    const controller=new AbortController();
+    const timer=setTimeout(async()=>{
+      try{
+        const reply=await supabase.functions.invoke('nutrition-search',{body:{action:'fatsecret_autocomplete',query},signal:controller.signal});
+        if(controller.signal.aborted||activeUser.current!==userId||reply.error)return;
+        if(Array.isArray(reply.data?.suggestions))setProviderSuggestions(reply.data.suggestions.filter(item=>typeof item==='string'&&item.trim()&&item.length<=80).slice(0,4));
+      }catch{}
+    },700);
+    return()=>{clearTimeout(timer);controller.abort()};
+  },[userId,search,view,selectedFood,searching,results.length,resultsQuery]);
   const changeSearch=value=>{
     ++foodDetailsRequest.current;
     cancelSearch(); // abort and invalidate superseded searches
@@ -350,7 +410,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     setEditEntry(null);setVisibleResults(8);setSearching(false);setVerifyingFood(false);setNotice('');
   };
   const addFood=async()=>{
-    if(!selectedForLog||selectedForLog.can_log===false||busy)return;
+    if(!selectedForLog||selectedForLog.can_log===false||busy||verifyingFood)return;
     if(needsNutritionReview(selectedForLog)){
       setNotice('Nutrition values conflict with the listed portion or macros. Choose another result or enter a verified custom food.');
       return;
@@ -448,7 +508,16 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     searchInputRef.current?.blur();
     try{
       if(mode==='barcode'){
-        const found=await lookupFoodBarcode(override||barcode,{signal:controller.signal});
+        let found;
+        try{found=await lookupFoodBarcode(override||barcode,{signal:controller.signal})}
+        catch(error){
+          if(controller.signal.aborted||/does not match/i.test(error?.message||''))throw error;
+          const code=normalizeFatSecretBarcode(override||barcode);
+          if(!code||!isOnline())throw error;
+          const reply=await supabase.functions.invoke('nutrition-search',{body:{action:'fatsecret_barcode',barcode:code},signal:controller.signal});
+          if(reply.error||reply.data?.food?.source!=='fatsecret'||reply.data.food.device_only!==true||reply.data.food.can_log!==true||reply.data.food.barcode!==code||needsNutritionReview(reply.data.food))throw error;
+          found=reply.data.food;
+        }
         if(token!==searchRequest.current)return;
         setResults([found]);setResultsQuery('Barcode lookup');
         selectFood(found);setView('search');
@@ -489,7 +558,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     try{
       if(food?.can_log===false||needsNutritionReview(food))throw new Error('Verify the nutrition label before adding this ingredient.');
       const nutrition=multipliedNutrients(food,qty);
-      setRecipeIngredients(items=>[...items,{id:offlineUuid(),name:food.name,quantity:Number(qty),...nutrition}]);
+      setRecipeIngredients(items=>[...items,{id:offlineUuid(),name:food.name,quantity:Number(qty),...(isDeviceNutrition(food)?{device_only:true,source:food.source,source_id:food.source_id||'',serving_id:food.serving_id||null}:{}),...nutrition}]);
       setNotice('Ingredient added to recipe.');
     }catch(error){setNotice(error.message)}
   };
@@ -509,16 +578,21 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
       if(!await confirmWorkset('Copy '+rows.length+' food '+(rows.length===1?'entry':'entries')+(allMeals?' from yesterday into empty meals? Existing meals and water will stay unchanged.':' from yesterday’s '+meal.toLowerCase()+'?'),{title:allMeals?'Repeat yesterday’s food?':'Repeat yesterday’s meal?',confirmLabel:allMeals?'Repeat food':'Repeat meal',cancelLabel:'Cancel'}))return
       if(activeUser.current!==userId||dataRef.current.entries.some(row=>row.user_id===userId&&row.entry_date===date&&targetMeals.has(row.meal)&&!row.deleted_at)){setNotice('The diary changed. Review it before repeating food.');return}
       ++newest.current
-      await queueUpserts(rows.map(payload=>({userId,table:'nutrition_entries',payload,dedupeKey:'nutrition:nutrition_entries:'+payload.id})))
+      const localRows=rows.filter(isDeviceNutrition),cloudRows=rows.filter(row=>!isDeviceNutrition(row));
+      if(localRows.length){
+        saveDeviceNutrition(userId,localRows.map(row=>({bucket:'entries',row})));
+        const localState=withDeviceNutrition(dataRef.current,userId);dataRef.current=localState;setData(localState);
+      }
+      if(cloudRows.length)await queueUpserts(cloudRows.map(payload=>({userId,table:'nutrition_entries',payload,dedupeKey:'nutrition:nutrition_entries:'+payload.id})))
       if(activeUser.current!==userId)return
       ++newest.current
-      const next={...dataRef.current,entries:[...rows,...dataRef.current.entries]}
-      dataRef.current=next;writeOfflineState(userId,CACHE_KEY,next);setData(next)
+      const next={...dataRef.current,entries:[...new Map([...dataRef.current.entries,...rows].map(row=>[row.id,row])).values()]}
+      dataRef.current=next;writeOfflineState(userId,CACHE_KEY,withoutDeviceNutrition(next));setData(next)
       window.dispatchEvent(new Event('workset:nutrition-change'))
-      setNotice((allMeals?'Food':'Meal')+' saved on this device. It will sync to your account.')
-      if(isOnline()){
+      setNotice(localRows.length?'FatSecret entries copied on this device. Other foods will sync.':(allMeals?'Food':'Meal')+' saved on this device. It will sync to your account.')
+      if(isOnline()&&cloudRows.length){
         const result=await syncOfflineQueue(supabase,userId)
-        if(activeUser.current===userId&&result.pending===0)setNotice((allMeals?'Food':'Meal')+' saved to your account.')
+        if(activeUser.current===userId&&result.pending===0)setNotice(localRows.length?'FatSecret entries saved on this device; other foods synced.':(allMeals?'Food':'Meal')+' saved to your account.')
       }
     }catch(error){if(activeUser.current===userId)setNotice('Could not complete the meal copy. Check the diary before retrying.')}
     finally{repeatLock.current=false;setBusy(false)}
@@ -531,7 +605,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     if(!String(name||'').trim())return;
     const food=cleanFood({...nutrientSum(items),name:String(name).trim(),serving_label:'1 meal',
       source:'meal',is_recipe:true,ingredients:items.map(row=>({
-        name:row.name,quantity:row.quantity,calories:row.calories,
+        name:row.name,quantity:row.quantity,...(isDeviceNutrition(row)?{device_only:true,source:row.source,source_id:row.source_id||'',serving_id:row.serving_id||null}:{}),calories:row.calories,
         protein_g:row.protein_g,carbs_g:row.carbs_g,fat_g:row.fat_g
       }))},userId);
     await save('foods',food);
@@ -564,7 +638,8 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
           if(cancelled)return;
           try{
             const codes=await detector.detect(video);
-            const value=codes?.find(code=>/^[0-9]{8,14}$/.test(code.rawValue||''))?.rawValue;
+            const scanned=codes?.find(code=>/^[0-9]{8,14}$/.test(code.rawValue||''));
+            const value=scanned?.format==='upc_e'?expandUpce(scanned.rawValue):scanned?.rawValue;
             if(value){
               if(cancelled)return;
               setBarcode(value);setScanning(false);
@@ -653,6 +728,9 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
           <button type="button" onClick={()=>setLastLoggedMeal('')}>Done</button>
         </div>
       </div>}
+      {deviceSyncNotice&&<p className="nutrition-help" role="status">{deviceSyncNotice}</p>}
+      {otherDayCount>0&&<div className="nutrition-review-alert"><strong>Food logged on other devices</strong><p>{otherDayCount} entries · {fmt(otherDayTotals.calories)} kcal · P {fmt(otherDayTotals.protein_g)} / C {fmt(otherDayTotals.carbs_g)} / F {fmt(otherDayTotals.fat_g)} g</p><small>Included in daily totals. Original individual FatSecret records remain on the device where they were logged.</small></div>}
+      {dayFood.some(isDeviceNutrition)&&<p className="nutrition-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a> · Individual FatSecret entries are stored on this device.</p>}
       {dayFood.some(needsNutritionReview)&&<p className="nutrition-review-alert" role="status">
         Some earlier food entries have nutrition values that conflict with their listed portions or macros.
         Review them against a trusted source; WorkSet has not changed your recorded history.
@@ -664,7 +742,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
           <div className="nutrition-meal-actions">{!items.length&&data.entries.some(row=>row.user_id===userId&&!row.deleted_at&&row.meal===meal&&row.entry_date===dayShift(date,-1))&&<button type="button" disabled={busy} onClick={()=>repeatYesterday(meal)}>Repeat yesterday</button>}{items.length>0&&<button type="button" onClick={()=>saveMeal(meal)}>Save meal</button>}
           <button type="button" onClick={()=>{setSelectedMeal(meal);setLastLoggedMeal('');setSelectedFood(null);setNotice('');setView('search')}}>+ Add</button></div></div>
           {items.length?items.map(row=><div className="nutrition-entry" key={row.id}>
-            <div><strong>{row.name}</strong><small>{fmt(row.quantity)} × {row.serving_label} · P {fmt(row.protein_g)} / C {fmt(row.carbs_g)} / F {fmt(row.fat_g)} g</small>
+            <div><strong>{row.name}</strong>{isDeviceNutrition(row)&&<small>Saved on this device</small>}<small>{fmt(row.quantity)} × {row.serving_label} · P {fmt(row.protein_g)} / C {fmt(row.carbs_g)} / F {fmt(row.fat_g)} g</small>
             {needsNutritionReview(row)&&<small className="nutrition-review-tag">⚠ Verify nutrition</small>}</div>
             <div><b>{fmt(row.calories)} kcal</b><span><button type="button" onClick={()=>{
               setSelectedMeal(row.meal);setSelectedFood(asFood({...row,id:row.food_id}));
@@ -682,6 +760,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         <input ref={searchInputRef} type="search" value={search} onChange={e=>changeSearch(e.target.value)} placeholder="Search food or restaurant" aria-label="Food search" autoComplete="off" spellCheck={false}/>
         <button type="submit" className="primary-action" disabled={searching}>{searching?'Searching…':'Search'}</button>
       </form>
+      {!selectedFood&&!searching&&!results.length&&providerSuggestions.length>0&&<div className="nutrition-suggestions" aria-label="Search autocomplete"><span>Suggested searches</span><div>{providerSuggestions.map(term=><button type="button" key={term} onClick={()=>lookup('search',term)}>{term}</button>)}</div><p className="nutrition-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p></div>}
       <details className="nutrition-barcode-details"><summary>Scan barcode or enter a code</summary>
       <div className="nutrition-barcode"><input inputMode="numeric" value={barcode} onChange={e=>setBarcode(e.target.value)}
         placeholder="8–14 digit barcode" aria-label="Product barcode"/>
@@ -689,7 +768,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         <button type="button" disabled={searching} onClick={()=>{setNotice('');setScanning(s=>!s)}}>{scanning?'Stop camera':'Scan camera'}</button></div></details>
       {scanning&&<div className="nutrition-camera"><video ref={videoRef} autoPlay playsInline muted/><small>Center a product barcode in the camera. No photos are saved.</small></div>}
       {selectedFood&&<div className="nutrition-selection-panel" ref={selectionRef}>
-        {verifyingFood&&<small className="nutrition-checking">Checking USDA serving details…</small>}
+        {verifyingFood&&<small className="nutrition-checking">Checking serving details…</small>}
         <div className="nutrition-selection-top">
           <strong>Selected food</strong>
           <button type="button" onClick={()=>{++foodDetailsRequest.current;setVerifyingFood(false);setSelectedFood(null);setEditEntry(null)}}>← Back to results</button>
@@ -699,13 +778,16 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
          {selectedFood.brand&&<strong className="nutrition-result-brand">{selectedFood.brand}</strong>}
         <p>{selectedFood.description||selectedFood.validation_warning||'This entry cannot be logged without verified nutrition details.'}</p>
         <p className="nutrition-caution">{selectedFood.source==='fatsecret'
-          ?'FatSecret entries are previews only under its storage license. Use a USDA match or add your own food.'
+          ?(selectedFood.details_available?'Select a complete serving before logging. If details are unavailable, choose another result.':'Results are previews only until complete nutrition details are available. Choose another food or enter verified nutrition.')
           :'Nutrition values need verification. Try a different result or enter a custom food using a trusted nutrition label.'}</p>
         {selectedFood.source_url&&<a href={selectedFood.source_url} target="_blank" rel="noopener noreferrer">View nutrition source</a>}
          {selectedFood.source==='fatsecret'&&<p className="nutrition-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p>}
         <button type="button" onClick={()=>setSelectedFood(null)}>Close preview</button>
       </div>:selectedFood&&<div className="nutrition-selection">
         <h4>{editEntry?'Edit food entry':'Log '+selectedFood.name}</h4>
+        {selectedFood.brand&&<strong className="nutrition-result-brand">{selectedFood.brand}</strong>}
+        {isDeviceNutrition(selectedFood)&&<><p className="nutrition-help">Individual nutrition history is saved on this device.</p><p className="nutrition-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p></>}
+        {selectedFood.provider_servings?.length>1&&<label>Provider serving<select aria-label="Provider serving" value={String(selectedFood.provider_servings.findIndex(item=>item.serving_id===selectedFood.serving_id&&item.serving_label===selectedFood.serving_label))} disabled={verifyingFood} onChange={e=>{const serving=selectedFood.provider_servings[Number(e.target.value)];if(serving){setSelectedFood({...selectedFood,...serving});setPortionChoice('default')}}}>{selectedFood.provider_servings.map((item,index)=><option key={index} value={String(index)}>{item.serving_label}</option>)}</select></label>}
         <p className="nutrition-live-totals">{selectedTotals?
           fmt(selectedTotals.calories)+' kcal · P '+fmt(selectedTotals.protein_g)+' / C '+fmt(selectedTotals.carbs_g)+' / F '+fmt(selectedTotals.fat_g)+' g':
           'Enter a valid portion and amount to see nutrition.'}</p>
@@ -772,7 +854,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
               onClick={()=>selectFood(food)}>
               <strong>{food.name}</strong>
               {food.brand&&<span className="nutrition-result-brand">{food.brand}</span>}
-               <small>{food.source==='fatsecret'?'Preview only':foodSourceLabel(food)+(food.can_log===false?' · Preview only':' · '+fmt(food.calories)+' kcal / '+food.serving_label)}{['usda','openfoodfacts'].includes(food.source)&&/^100\s*g$/i.test(food.serving_label?.trim()||'')?' (weight)':''}{food.incomplete?' · Check nutrition label':''}</small>
+               <small>{food.source==='fatsecret'?(food.details_available?'View serving details':food.can_log===true?'View nutrition':'Preview only'):foodSourceLabel(food)+(food.can_log===false?' · Preview only':' · '+fmt(food.calories)+' kcal / '+food.serving_label)}{['usda','openfoodfacts'].includes(food.source)&&/^100\s*g$/i.test(food.serving_label?.trim()||'')?' (weight)':''}{food.incomplete?' · Check nutrition label':''}</small>
             </button>)}
         </div>
         {results.length>visibleResults&&<button type="button" className="nutrition-more-results"
@@ -804,6 +886,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
 
     {view==='saved'&&<section className="nutrition-tool-card"><h3>Favorite foods & meals</h3>
       <p className="nutrition-help">Your saved foods and recipes work without an internet connection.</p>
+      {favoriteFoods.some(isDeviceNutrition)&&<p className="nutrition-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a> · FatSecret favorites stay on this device.</p>}
       {favoriteFoods.length===0?<p className="nutrition-empty">No favorites yet. Add foods from the Search tab.</p>:
         favoriteFoods.map(food=><div className="nutrition-saved-row" key={food.id}>
           <div><strong>{food.name}</strong><small>{food.is_recipe?'Recipe · ':''}{fmt(food.calories)} kcal · {food.serving_label}</small></div>
@@ -844,7 +927,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         onClick={()=>{changeDate(row.date);setView('log')}}>
         <strong>{row.date}</strong><span>{fmt(row.calories)} kcal · P {fmt(row.protein_g)} g · Water {fmt(row.water_oz)} oz</span>
       </button>)}</div>
-      <p className="nutrition-help">Days without entries count as zero in these averages. Select a date to review or edit its logs.</p>
+      <p className="nutrition-help">Days without entries count as zero in these averages. Other-device FatSecret daily totals are included when available; individual entries remain on the original device. Select a date to review its logs.</p>
     </section>}
 
     {view==='goals'&&<section ref={goalsSectionRef} className="nutrition-tool-card nutrition-goals-page">
@@ -928,7 +1011,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         <label key={key}>{label}<input type="number" inputMode="decimal" min="0" max="20000" step="0.1"
           value={goals[key]??''} onChange={e=>setGoals(current=>({...current,[key]:e.target.value,goal_source:'manual'}))}/></label>)}</div>
       <button type="button" className="primary-action" onClick={()=>savePreferences(goals,true)}>Save daily goals & profile</button>
-      <p className="nutrition-help">Profile details are optional and only visible in your account. Goals, food entries and hydration sync as before.</p>
+      <p className="nutrition-help">Profile details are optional and only visible in your account. Goals, hydration and ordinary food entries sync as before. For FatSecret, individual history stays on this device; only daily totals and food IDs sync.</p>
     </section>}
   </section>;
 }

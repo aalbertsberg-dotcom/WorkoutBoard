@@ -2,6 +2,8 @@ import {useEffect,useState} from 'react'
 import {supabase} from './supabase'
 import {readOfflineState,writeOfflineState,pendingUpsertsForTable,pendingCompletedWorkouts,hydrateOfflineQueue,isOnline} from './offline'
 import {dateKey} from './nutritionModel.js'
+import {readDeviceNutrition} from './deviceNutrition.js'
+import {cachedOtherDeviceNutrition,syncDeviceNutrition} from './deviceNutritionSync.js'
 import {todayNutritionView,todayNutritionText,weekWorkoutCount,mergeTodayNutritionCache} from './todayDashboard.js'
 
 const CACHE='nutrition-hydration-v1'
@@ -11,7 +13,11 @@ const queueFor=userId=>({
   water:pendingUpsertsForTable(userId,'hydration_entries'),
   preferences:pendingUpsertsForTable(userId,'nutrition_preferences').at(-1)
 })
-const snapshot=(userId,day,remote=null)=>todayNutritionView({cached:mergeTodayNutritionCache(readOfflineState(userId,DAILY,null),readOfflineState(userId,CACHE,null),day),remote,queued:queueFor(userId),day})
+const snapshot=(userId,day,remote=null)=>{
+ const queued=queueFor(userId);
+ queued.entries=[...queued.entries,...readDeviceNutrition(userId).entries.filter(row=>row.entry_date===day)];
+ return todayNutritionView({cached:mergeTodayNutritionCache(readOfflineState(userId,DAILY,null),readOfflineState(userId,CACHE,null),day),remote,queued,day,otherDeviceDays:cachedOtherDeviceNutrition(userId)});
+}
 
 export function TodayNutritionSummary({userId}){
   const [view,setView]=useState(()=>snapshot(userId,dateKey()))
@@ -41,7 +47,14 @@ export function TodayNutritionSummary({userId}){
       }catch{}finally{if(request===sequence)fetching=false}
     }
     refresh()
-    const visible=()=>{if(!document.hidden)refresh()}
+    const syncDevice=async()=>{
+      await syncDeviceNutrition(supabase,userId,{canWrite:()=>!cancelled});
+      if(!cancelled)setView(snapshot(userId,dateKey()));
+    };
+    syncDevice();
+    window.addEventListener('online',syncDevice);
+    window.addEventListener('workset:device-nutrition-change',syncDevice);
+    const visible=()=>{if(!document.hidden){refresh();syncDevice()}}
     const offline=()=>{++sequence;fetching=false;setView(snapshot(userId,dateKey()))}
     const changed=()=>refresh(true)
     for(const event of ['online','workset:nutrition-change','workset:offline-synced'])window.addEventListener(event,changed)
@@ -52,6 +65,8 @@ export function TodayNutritionSummary({userId}){
     return ()=>{
       cancelled=true;++sequence;clearInterval(timer)
       for(const event of ['online','workset:nutrition-change','workset:offline-synced'])window.removeEventListener(event,changed)
+      window.removeEventListener('online',syncDevice)
+      window.removeEventListener('workset:device-nutrition-change',syncDevice)
       window.removeEventListener('offline',offline)
       window.removeEventListener('focus',visible)
       document.removeEventListener('visibilitychange',visible)

@@ -10,9 +10,13 @@ export function oauthBaseString(url,params,method='GET'){
  const normalized=pairs.map(([k,v])=>k+'='+v).join('&')
  return [method.toUpperCase(),encode(endpoint.origin+endpoint.pathname),encode(normalized)].join('&')
 }
-export async function signFatSecretSearch(query,page,{consumerKey,consumerSecret,nonce=crypto.randomUUID().replaceAll('-',''),timestamp=Math.floor(Date.now()/1000)}){
+export async function signFatSecretSearch(query,page,credentials){
+ return signFatSecretUrl(fatSecretSearchUrl(query,page),credentials)
+}
+export async function signFatSecretUrl(endpoint,{consumerKey,consumerSecret,nonce=crypto.randomUUID().replaceAll('-',''),timestamp=Math.floor(Date.now()/1000)}){
  if(!consumerKey||!consumerSecret)throw Error('Missing provider credentials')
- const url=new URL(fatSecretSearchUrl(query,page))
+ const url=new URL(endpoint)
+ if(!['https://platform.fatsecret.com','https://platform.fatsecret.com:443'].includes(url.origin)||!url.pathname.startsWith('/rest/'))throw Error('Invalid provider endpoint')
  const auth={oauth_consumer_key:consumerKey,oauth_nonce:nonce,oauth_signature_method:'HMAC-SHA1',oauth_timestamp:String(timestamp),oauth_version:'1.0'}
  const key=await crypto.subtle.importKey('raw',utf8.encode(encode(consumerSecret)+'&'),{name:'HMAC',hash:'SHA-1'},false,['sign'])
  const signature=await crypto.subtle.sign('HMAC',key,utf8.encode(oauthBaseString(url,auth)))

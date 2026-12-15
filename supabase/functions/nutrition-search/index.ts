@@ -1,13 +1,14 @@
 // WorkSet Food Search Proxy
 // USDA and FatSecret credentials must be configured in Supabase Edge Function Secrets.
 // NEVER put provider keys or FatSecret tokens into VITE_ variables, logs, git, or client responses.
-// FatSecret's storable-data terms permit only food_id / serving_id retention. The
-// results returned here are live SEARCH PREVIEWS only and must not be saved to the diary.
+// Written Premier permission allows historic nutrition on the user's device only.
+// Never persist raw provider values in this function or the server database.
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { fatSecretFailure, fatSecretErrorCode, fatSecretTokenFailure } from "./fatSecretDiagnostics.js";
 import { normalizeUsdaSearchFood } from "./usdaNutrition.js";
 import { planFoodSearch, rankFoodMatch, restaurantItemMatches, fatSecretSearchUrl } from "./foodSearchPlan.js";
-import { signFatSecretSearch } from "./fatSecretOAuth.js";
+import { signFatSecretSearch, signFatSecretUrl } from "./fatSecretOAuth.js";
+import { normalizeFatSecretFood, normalizeFatSecretBarcode, normalizeFatSecretSuggestions } from "./fatSecretPremier.js";
 
 const allowedOrigins = new Set([
   "https://aalbertsberg-dotcom.github.io",
@@ -203,7 +204,7 @@ const queryFatSecret = async (term: string) => {
         serving_label:"",description:cap(food.food_description,250),
         source_url:String(food.food_url||"").startsWith("https://foods.fatsecret.com/")
           ?cap(food.food_url,400):"",
-        can_log:false,
+        can_log:false,details_available:true,
       })),
     };
   };
@@ -233,6 +234,23 @@ const queryFatSecret = async (term: string) => {
     if(matches.length)break;
   }
   return {status:"ok",foods:matches};
+};
+const queryPremier = async (path: string,params: Record<string,string>) => {
+  // OAuth 1.0 is the verified WorkSet production configuration. No silent
+  // fallback to a different authentication method on provider denial.
+  if ((Deno.env.get('WORKSET_FATSECRET_AUTH_MODE')||'oauth1')!=='oauth1') throw Error('Premier OAuth mode unavailable');
+  const consumerKey=Deno.env.get('WORKSET_FATSECRET_OAUTH1_KEY');
+  const consumerSecret=Deno.env.get('WORKSET_FATSECRET_OAUTH1_SECRET');
+  if(!consumerKey||!consumerSecret)throw Error('Premier credentials unavailable');
+  const url=new URL('https://platform.fatsecret.com/rest/'+path);
+  for(const [key,value] of Object.entries({...params,format:'json'}))url.searchParams.set(key,value);
+  const signed=await signFatSecretUrl(url.toString(),{consumerKey,consumerSecret});
+  const response=await fetch(signed,{method:'GET',redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(8500)});
+  const body=await response.json().catch(()=>null);
+  const status=response.ok&&!body?.error&&body&&typeof body==='object'?'ok':fatSecretFailure(fatSecretErrorCode(body?.error?.code),response.status);
+  console.info('workset-fatsecret-diagnostic',JSON.stringify({stage:'premier',mode:'oauth1',http:response.status,status}));
+  if(status!=='ok')throw Error('workset-provider:'+status);
+  return body;
 };
 const providerFailure = (error: unknown): "authentication_failed" | "access_denied" |
     "rate_limited" | "network_error" | "unavailable" => {
@@ -266,6 +284,33 @@ Deno.serve(async (req: Request) => {
     let payload: any;
     try { payload = await req.json(); }
     catch { return reply(req, 400, { error: "Invalid request" }); }
+    if (payload?.action === "fatsecret_details") {
+      const id=String(payload?.foodId||"");
+      if(!/^[0-9]{1,18}$/.test(id))return reply(req,400,{error:"Invalid food identifier"});
+      try{
+        const data=await queryPremier('food/v6',{food_id:id,flag_default_serving:'true'});
+        const food=normalizeFatSecretFood(data,id);
+        if(!food)return reply(req,422,{error:"No complete serving information"});
+        return reply(req,200,{food});
+      }catch{return reply(req,503,{error:"Food serving details unavailable"});}
+    }
+    if(payload?.action==="fatsecret_barcode"){
+      const barcode=normalizeFatSecretBarcode(payload?.barcode);
+      if(!barcode)return reply(req,400,{error:"Invalid product barcode"});
+      try{
+        const data=await queryPremier('food/barcode/find-by-id/v3',{barcode,flag_default_serving:'true'});
+        const food=normalizeFatSecretFood(data);
+        return reply(req,200,{food:food?{...food,barcode}:null});
+      }catch{return reply(req,503,{error:"Barcode provider unavailable"});}
+    }
+    if(payload?.action==="fatsecret_autocomplete"){
+      const expression=String(payload?.query||"").trim();
+      if(expression.length<3||expression.length>80)return reply(req,400,{error:"Invalid search expression"});
+      try{
+        const data=await queryPremier('food/autocomplete/v2',{expression,max_results:'4'});
+        return reply(req,200,{suggestions:normalizeFatSecretSuggestions(data)});
+      }catch{return reply(req,503,{error:"Suggestions unavailable"});}
+    }
     if (payload?.action === "details") {
       const fdcId = String(payload?.fdcId || "");
       if (!/^[0-9]{1,12}$/.test(fdcId)) return reply(req, 400, { error: "Invalid USDA food identifier" });

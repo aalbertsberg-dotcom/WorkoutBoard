@@ -9,7 +9,9 @@ test('multi-source search preserves stable ordering with USDA first and preview 
  const arr=mergeFoodResults({fatsecret:[fat],openfoodfacts:[open],usda:[usda]});
  assert.deepEqual(arr.map(x=>x.source),['usda','openfoodfacts','fatsecret']);
  assert.equal(foodSourceLabel(usda),'USDA · Common food');
- assert.match(foodSourceLabel(fat),/preview/);
+ assert.equal(foodSourceLabel(fat),'Restaurant/brand details');
+ assert.equal(arr[2].can_log,false,'Search results must require verified serving details before logging');
+ assert.equal(foodSourceLabel({...fat,can_log:true,device_only:true}),'Saved on this device');
 });
 test('multi-source search returns USDA entries when packaged lookup errors',async()=>{
  const replies=[];

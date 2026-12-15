@@ -2,6 +2,8 @@
 // Technical and administrator history stays in repository commits and checkpoints.
 // Only include features shipped in this build; label upcoming work separately if approved.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2.16.17',date:'2026-12-15',version:'2.16.17',title:'FatSecret Premier food tracking',items:[['New','Log verified restaurant foods using provider serving information.'],['New','FatSecret barcode fallback and suggested searches.'],['Privacy','Individual FatSecret nutrition stays on your device; daily totals and food IDs sync separately.']]},
+  {id:'2.16.16',date:'2026-12-15',version:'2.16.16',title:'Workout browsing and build reliability',items:[['Improved','Clear accessibility labels for workout search, filters and scaling controls.']]},
   {id:'2.16.15',date:'2026-12-14',version:'2.16.15',title:'Free Workout and daily challenges',items:[['New','Shared Workout of the Day, separate Generate and Build options, searchable whiteboard workouts and five nonrepeating random selections per device each day.'],['New','Workout instructions, equipment alternatives and elapsed timer stay available while training.']]},
   {id:'2.16.14',date:'2026-12-14',version:'2.16.14',title:'Safer serving sizes and barcode results',items:[['Improved','Conflicting package serving amounts require label verification before logging.'],['Fix','Barcode lookup checks that the returned product matches the requested code.']]},
   {id:'2.16.13',date:'2026-12-14',version:'2.16.13',title:'More dependable food searches',items:[['Improved','Changing a search cancels obsolete requests.'],['Fix','Leaving food search or dismissing a selection prevents late barcode and serving detail responses from reopening it.']]},

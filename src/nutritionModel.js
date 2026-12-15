@@ -1,3 +1,4 @@
+import {isDeviceNutrition} from './deviceNutrition.js';
 export const NUTRITION_DEFAULTS = Object.freeze({
   mode:'calories', calorie_goal:2000, protein_goal:150, carbs_goal:200,
   fat_goal:65, water_goal_oz:64,
@@ -35,6 +36,7 @@ export function makeFoodEntry(food,{id,userId,date,meal,servings=1,now=new Date(
     name:String(food.name).trim().slice(0,180),brand:String(food.brand||'').slice(0,120),
     serving_label:String(food.serving_label||'1 serving').slice(0,120),
     quantity:Number(servings),...multipliedNutrients(food,servings),
+    ...(isDeviceNutrition(food)?{device_only:true,serving_id:food.serving_id||null,serving_grams:food.serving_grams??null}:{}),
     food_id:food.id||null,source:String(food.source||'manual').slice(0,36),
     source_id:String(food.source_id||'').slice(0,100),created_at:now,updated_at:now,deleted_at:null
   };
@@ -46,18 +48,20 @@ export function makeWaterEntry({id,userId,date,oz,now=new Date().toISOString()})
   return {id,user_id:userId,entry_date:date,amount_oz:round1(amount),
     created_at:now,updated_at:now,deleted_at:null};
 }
-export function summarizeDay(foodEntries=[],waterEntries=[],date=dateKey()){
+export function summarizeDay(foodEntries=[],waterEntries=[],date=dateKey(),otherDeviceDays=[]){
   const foods=foodEntries.filter(row=>row.entry_date===date&&!row.deleted_at);
   const water=waterEntries.filter(row=>row.entry_date===date&&!row.deleted_at);
-  return { ...nutrientSum(foods),water_oz:round1(water.reduce((total,row)=>total+nonnegative(row.amount_oz),0)),
-    meals:foods.length,water_entries:water.length };
+  const remote=otherDeviceDays.filter(row=>row.entry_date===date);
+  const totals=nutrientSum([...foods,...remote]);
+  return { ...totals,water_oz:round1(water.reduce((total,row)=>total+nonnegative(row.amount_oz),0)),
+    meals:foods.length+remote.reduce((n,row)=>n+nonnegative(row.entry_count),0),water_entries:water.length };
 }
-export function nutritionHistory(foodEntries=[],waterEntries=[],end=dateKey(),days=30){
+export function nutritionHistory(foodEntries=[],waterEntries=[],end=dateKey(),days=30,otherDeviceDays=[]){
   const endDate=new Date(end+'T12:00:00');
   return Array.from({length:days},(_,i)=>{
     const date=new Date(endDate); date.setDate(date.getDate()-(days-1-i));
     const key=dateKey(date);
-    return {date:key,...summarizeDay(foodEntries,waterEntries,key)};
+    return {date:key,...summarizeDay(foodEntries,waterEntries,key,otherDeviceDays)};
   });
 }
 const safeNutrient=value=>(value===null||value===undefined||String(value).trim()===''||typeof value==='boolean')?null:
@@ -140,11 +144,13 @@ export function foodForPortion(food,portion){
 }
 /** Public catalog entries may be wrong. Check known mass, never guess a serving. */
 export function needsNutritionReview(entry){
-  if(!['usda','openfoodfacts'].includes(entry?.source))return false;
+  if(!['usda','openfoodfacts','fatsecret'].includes(entry?.source))return false;
   if(entry.incomplete===true)return true;
   const kcal=Number(entry?.calories),p=Number(entry?.protein_g),
     c=Number(entry?.carbs_g),f=Number(entry?.fat_g);
-  if(![kcal,p,c,f].every(Number.isFinite)||[kcal,p,c,f].some(n=>n<0))return false;
+  if(entry.source==='fatsecret'&&entry.can_log===false)return true;
+  if(entry.source==='fatsecret'&&nutrientFields.some(k=>entry[k]===null||entry[k]===undefined||entry[k]===''))return true;
+  if(![kcal,p,c,f].every(Number.isFinite)||[kcal,p,c,f].some(n=>n<0))return entry.source==='fatsecret';
   const quantity=Number(entry.quantity??1);
   const grams=servingMassGrams(entry)*quantity;
   // Small label rounding allowance; protein/carbs/fat cannot exceed total mass.
@@ -208,7 +214,7 @@ export function repeatMealEntries(entries,{userId,fromDate,toDate,meal,uuid,now=
  if(!userId||!fromDate||!toDate||fromDate===toDate||!MEALS.includes(meal)||typeof uuid!=='function')return []
  const owned=(entries||[]).filter(row=>row?.user_id===userId&&!row.deleted_at&&row.meal===meal)
  if(owned.some(row=>row.entry_date===toDate))return []
- return owned.filter(row=>row.entry_date===fromDate).map(row=>({id:uuid(),user_id:userId,entry_date:toDate,meal,name:row.name,brand:row.brand||'',serving_label:row.serving_label,quantity:row.quantity,...Object.fromEntries(nutrientFields.map(field=>[field,row[field]])),food_id:row.food_id||null,source:row.source||'manual',source_id:row.source_id||'',created_at:now,updated_at:now,deleted_at:null}))
+ return owned.filter(row=>row.entry_date===fromDate).map(row=>({id:uuid(),user_id:userId,entry_date:toDate,meal,name:row.name,brand:row.brand||'',serving_label:row.serving_label,quantity:row.quantity,...Object.fromEntries(nutrientFields.map(field=>[field,row[field]])),food_id:row.food_id||null,source:row.source||'manual',source_id:row.source_id||'',...(isDeviceNutrition(row)?{device_only:true,serving_id:row.serving_id||null,serving_grams:row.serving_grams??null}:{}),created_at:now,updated_at:now,deleted_at:null}))
 }
 
 // A whole-day copy fills only empty meal slots. Existing destination meals, hydration and other accounts are never changed.

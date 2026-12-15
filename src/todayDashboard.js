@@ -27,16 +27,16 @@ export function weekWorkoutCount(rows=[],now=new Date()){
 }
 
 export const nutritionDayConfirmed=(state,day)=>Boolean(state&&(!state.partial||state.confirmedDay===day))
-export function todayNutritionView({cached=null,remote=null,queued={},day}){
+export function todayNutritionView({cached=null,remote=null,queued={},day,otherDeviceDays=[]}){
   const base=remote??cached
   const entries=Array.isArray(base?.entries)?base.entries:[]
   const water=Array.isArray(base?.water)?base.water:[]
   const merge=(rows,patches)=>[...new Map([...rows,...(patches||[])].filter(x=>x?.id).map(row=>[row.id,row])).values()]
   const foods=merge(entries,queued.entries),drinks=merge(water,queued.water)
   const prefs={...NUTRITION_DEFAULTS,...base?.preferences,...queued.preferences}
-  const known=Boolean(base)||Boolean(foods.some(x=>x.entry_date===day)||drinks.some(x=>x.entry_date===day))
+  const known=Boolean(base)||otherDeviceDays.some(row=>row.entry_date===day)||Boolean(foods.some(x=>x.entry_date===day)||drinks.some(x=>x.entry_date===day))
   const complete=nutritionDayConfirmed(base,day)
-  return {known,complete,source:remote?'live':cached&&!cached.partial?'cached':'local',totals:summarizeDay(foods,drinks,day),prefs}
+  return {known,complete,source:remote?'live':cached&&!cached.partial?'cached':'local',totals:summarizeDay(foods,drinks,day,otherDeviceDays),prefs}
 }
 export function todayNutritionText(view){
   if(!view.known)return null

@@ -31,7 +31,7 @@ export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStar
   finally{lock.current=false;setBusy(false)}
  }
  const setFilter=(key,value)=>setFilters(old=>({...old,[key]:value}))
- const filterSelect=(label,key,options)=><label>{label}<select value={filters[key]} onChange={e=>setFilter(key,e.target.value)}><option value="">Any</option>{options.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+ const filterSelect=(label,key,options)=><label>{label}<select aria-label={label} value={filters[key]} onChange={e=>setFilter(key,e.target.value)}><option value="">Any</option>{options.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
  return <section className="simple-card free-workout-hub" aria-label="Free workout">
   <div className="free-hub-header">
    <div><span className="card-label">TRAIN YOUR WAY</span><h3 ref={heading} tabIndex={-1}>{view==='home'?'Free Workout':view==='browse'?'Browse Workouts':selected?.title}</h3></div>
@@ -51,7 +51,7 @@ export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStar
    {remaining===0&&<p className="helper-text">Random selections are limited daily. Browse and build as much as you like.</p>}
   </>}
   {view==='browse'&&<>
-   <label>Search workouts<input type="search" placeholder="Search workouts" value={filters.query} onChange={e=>setFilter('query',e.target.value)}/></label>
+   <label>Search workouts<input type="search" aria-label="Search workouts" placeholder="Search workouts" value={filters.query} onChange={e=>setFilter('query',e.target.value)}/></label>
    <div className="free-hub-filters">
     {filterSelect('Equipment','equipment',equipment.map(x=>[x,x]))}
     {filterSelect('Duration','duration',[['15','15 min or less'],['20','20 min or less'],['30','30 min or less'],['unknown','Open duration']])}
@@ -67,7 +67,7 @@ export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStar
    <Tags workout={selected}/><small>{selected.collection} · {selected.mode} · {selected.difficulty}</small>
    <section className="free-hub-detail"><h4>Workout</h4><ol>{selected.steps.map((step,i)=><li key={i}>{step}</li>)}</ol></section>
    <section className="free-hub-detail"><h4>Equipment & scaling alternatives</h4><p>{selected.equipment.join(', ')}</p><ul>{selected.alternatives.map((step,i)=><li key={i}>{step}</li>)}</ul><p className="helper-text">Choose comfortable loads and stop if technique deteriorates. Substitutions are WorkSet suggestions, not the original prescription.</p></section>
-   <label>Workout version<select value={scale} onChange={e=>setScale(e.target.value)} disabled={busy}><option>Rx</option><option>Scaled</option><option>Modified</option></select></label>
+   <label>Workout version<select aria-label="Workout version" value={scale} onChange={e=>setScale(e.target.value)} disabled={busy}><option>Rx</option><option>Scaled</option><option>Modified</option></select></label>
    <small>Source: {selected.source} · {selected.date}<br/>{selected.author}</small>
    <button type="button" className="primary-action" onClick={start} disabled={busy}>{busy?'Starting…':'Start Workout'}</button>
   </>}

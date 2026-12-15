@@ -766,3 +766,65 @@ test('Nutrition loading does not present unconfirmed empty totals as zero',async
    await expect(page.locator('.nutrition-calorie-hero span').first()).toContainText('0 eaten');
  }finally{release()}
 })
+
+
+test('FatSecret Premier logs verified servings locally and never writes raw rows to the server',async({page})=>{
+ const owner='00000000-0000-4000-8000-000000000087';
+ const writes=[],summaries=[];
+ const food={name:'Bacon breakfast bowl',brand:'Waffle House',source:'fatsecret',source_id:'12345',device_only:true,can_log:true,serving_id:'42',serving_label:'1 bowl',serving_grams:200,calories:400,protein_g:20,carbs_g:35,fat_g:20};
+ const smaller={serving_id:'0',serving_label:'100 g',serving_grams:100,calories:200,protein_g:10,carbs_g:17.5,fat_g:10};
+ const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS','access-control-allow-headers':'*'};
+ await page.route(/\/rest\/v1\/(nutrition_preferences|nutrition_foods|nutrition_entries|hydration_entries)(?:\?|$)/,async route=>{
+  const method=route.request().method();
+  if(method==='OPTIONS')return route.fulfill({status:204,headers});
+  if(method!=='GET')writes.push(route.request().postData());
+  const singular=(route.request().headers().accept||'').includes('application/vnd.pgrst.object+json');
+  await route.fulfill({status:200,headers,contentType:'application/json',body:singular?'null':'[]'});
+ });
+ await page.route(/\/rest\/v1\/rpc\/workset_sync_device_nutrition(?:\?|$)/,async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+  summaries.push(route.request().postDataJSON());
+  await route.fulfill({status:200,headers,contentType:'application/json',body:'true'});
+ });
+ await page.route(/\/rest\/v1\/nutrition_device_daily(?:\?|$)/,async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+  const user=new URL(route.request().url()).searchParams.get('user_id')?.replace(/^eq\./,'');
+  const rows=summaries.filter(row=>row.p_user_id===user).map(row=>Object.fromEntries(Object.entries(row).map(([key,value])=>[key.replace(/^p_/,''),value])));
+  await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(rows)});
+ });
+ await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+  const payload=route.request().postDataJSON();
+  const body=payload.action==='fatsecret_details'?{food:{...food,provider_servings:[food,smaller]}}:
+   payload.action==='fatsecret_autocomplete'?{suggestions:['Waffle House bowl']}:
+   {usda:[],fatsecret:[{name:food.name,brand:food.brand,source:'fatsecret',source_id:food.source_id,can_log:false,details_available:true}],providers:{usda:'ok',fatsecret:'ok'}};
+  await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(body)});
+ });
+ await page.route('https://search.openfoodfacts.org/search**',route=>route.fulfill({status:200,headers,contentType:'application/json',body:'{"hits":[]}'}));
+ await page.route('https://world.openfoodfacts.org/cgi/search.pl**',route=>route.fulfill({status:200,headers,contentType:'application/json',body:'{"products":[]}'}));
+ await page.route('https://us.openfoodfacts.org/cgi/search.pl**',route=>route.fulfill({status:200,headers,contentType:'application/json',body:'{"products":[]}'}));
+ await page.goto('/tests/fixtures/nutrition.html?accounts=1');
+ await page.getByRole('button',{name:'Add food',exact:true}).click();
+ await page.getByRole('searchbox',{name:'Food search'}).fill('Waffle House bowl');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.locator('.nutrition-results button').filter({hasText:'Waffle House'}).click();
+ await expect(page.getByRole('heading',{name:'Log Bacon breakfast bowl'})).toBeVisible();
+ await page.getByRole('combobox',{name:'Provider serving'}).selectOption('1');
+ await page.getByRole('spinbutton',{name:'Servings'}).fill('1.5');
+ await expect(page.locator('.nutrition-live-totals')).toContainText('300 kcal');
+ await page.getByRole('button',{name:'Log food',exact:true}).click();
+ await expect(page.locator('.nutrition-food-diary')).toContainText('Bacon breakfast bowl');
+ await expect(page.locator('.nutrition-food-diary')).toContainText('300 kcal');
+ expect(await page.evaluate(id=>JSON.parse(localStorage.getItem('workset:device-nutrition:v1:'+id)).entries[0].calories,owner)).toBe(300);
+ await expect.poll(()=>summaries.length).toBeGreaterThan(0);
+ expect(summaries.at(-1)).toMatchObject({p_user_id:owner,p_entry_count:1,p_food_ids:['12345'],p_calories:300});
+ expect(JSON.stringify(summaries)).not.toContain(food.name);
+ expect(writes).toEqual([]);
+ await page.reload();
+ await expect(page.locator('.nutrition-food-diary')).toContainText('Bacon breakfast bowl');
+ await page.getByRole('button',{name:'Switch nutrition account'}).click();
+ await expect(page.locator('.nutrition-food-diary')).not.toContainText('Bacon breakfast bowl');
+ await page.getByRole('button',{name:'Switch nutrition account'}).click();
+ await expect(page.locator('.nutrition-food-diary')).toContainText('Bacon breakfast bowl');
+ expect(writes).toEqual([]);
+});
