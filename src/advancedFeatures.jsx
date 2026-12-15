@@ -588,7 +588,7 @@ export function BackupRestorePanel({session}) {
           placeholder="Repeat password" disabled={busy} />
       </label>
     </div>
-    <p className="helper-text">Use a strong, unique backup password. It is never saved and cannot be recovered. For an encrypted restore, enter that backup's password above. Old JSON backups need no password.</p>
+    <p className="helper-text">Use a strong, unique backup password. It is never saved and cannot be recovered. For an encrypted restore, enter that backup's password above. Old JSON backups need no password. Individual FatSecret nutrition saved only on this device is not included in account backups.</p>
     <div className="backup-actions">
       <button type="button" onClick={backup} disabled={busy}>{busy?'Working…':'Download encrypted backup'}</button>
       <button type="button" onClick={()=>fileRef.current?.click()} disabled={busy}>Restore training backup</button>
