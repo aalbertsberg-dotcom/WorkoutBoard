@@ -48,18 +48,20 @@ export function makeWaterEntry({id,userId,date,oz,now=new Date().toISOString()})
   return {id,user_id:userId,entry_date:date,amount_oz:round1(amount),
     created_at:now,updated_at:now,deleted_at:null};
 }
-export function summarizeDay(foodEntries=[],waterEntries=[],date=dateKey()){
+export function summarizeDay(foodEntries=[],waterEntries=[],date=dateKey(),otherDeviceDays=[]){
   const foods=foodEntries.filter(row=>row.entry_date===date&&!row.deleted_at);
   const water=waterEntries.filter(row=>row.entry_date===date&&!row.deleted_at);
-  return { ...nutrientSum(foods),water_oz:round1(water.reduce((total,row)=>total+nonnegative(row.amount_oz),0)),
-    meals:foods.length,water_entries:water.length };
+  const remote=otherDeviceDays.filter(row=>row.entry_date===date);
+  const totals=nutrientSum([...foods,...remote]);
+  return { ...totals,water_oz:round1(water.reduce((total,row)=>total+nonnegative(row.amount_oz),0)),
+    meals:foods.length+remote.reduce((n,row)=>n+nonnegative(row.entry_count),0),water_entries:water.length };
 }
-export function nutritionHistory(foodEntries=[],waterEntries=[],end=dateKey(),days=30){
+export function nutritionHistory(foodEntries=[],waterEntries=[],end=dateKey(),days=30,otherDeviceDays=[]){
   const endDate=new Date(end+'T12:00:00');
   return Array.from({length:days},(_,i)=>{
     const date=new Date(endDate); date.setDate(date.getDate()-(days-1-i));
     const key=dateKey(date);
-    return {date:key,...summarizeDay(foodEntries,waterEntries,key)};
+    return {date:key,...summarizeDay(foodEntries,waterEntries,key,otherDeviceDays)};
   });
 }
 const safeNutrient=value=>(value===null||value===undefined||String(value).trim()===''||typeof value==='boolean')?null:
