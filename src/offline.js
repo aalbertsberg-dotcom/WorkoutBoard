@@ -1,4 +1,5 @@
 import {durableRead,durableWrite} from './durableStore.js'
+import {assertCloudNutrition} from './deviceNutrition.js'
 
 // Every pending upsert is persisted before the UI reports "Saved offline".
 // The v1 localStorage queue is imported automatically on first 2.6.6 run.
@@ -138,6 +139,7 @@ export async function queueUpserts(operations){
   for(const {userId,table,payload} of operations){
     if(!userId||!table||!payload)throw new Error('Cannot queue an incomplete workout update')
     assertQueueOwner(userId,payload)
+    assertCloudNutrition(table,payload)
   }
   return exclusive(async()=>{
     await refreshQueue()
@@ -176,7 +178,7 @@ const queueNetworkFailure=async opts=>{
 }
 export async function upsertOfflineFirst(supabase,{userId,table,payload,onConflict='id',dedupeKey=null,select=false,single=false}){
   const opts={userId,table,payload,onConflict,dedupeKey}
-  try{assertQueueOwner(userId,payload);await hydrateOfflineQueue();await exclusive(refreshQueue)}catch(error){return {data:null,error,offline:false}}
+  try{assertQueueOwner(userId,payload);assertCloudNutrition(table,payload);await hydrateOfflineQueue();await exclusive(refreshQueue)}catch(error){return {data:null,error,offline:false}}
   if(!isOnline()||!maySyncOwner(userId))return queueNetworkFailure(opts)
   // Drain previous offline edits before sending a newer online edit. Otherwise
   // reconnects could write an old queued set over the latest set.
@@ -213,6 +215,7 @@ export function syncOfflineQueue(supabase,userId){
       if(!queueRead().some(item=>item.id===op.id))continue
       try{
         assertQueueOwner(userId,op.payload)
+        assertCloudNutrition(op.table,op.payload)
         const result=await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
         if(result.error){lastError=result.error;break}
         // Don't remove a newer edit that replaced the same dedupe key while
