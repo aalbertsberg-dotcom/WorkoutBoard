@@ -30,7 +30,7 @@ jobs:
       - name: Android SDK location
         run: test -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
       - name: Install packages
-        run: npm install
+        run: npm ci
       - name: Test
         run: npm test
       - name: Build native web assets

@@ -6,7 +6,7 @@ on:
   # The request file remains an explicit recovery/rebuild mechanism.
   push:
     branches: [main]
-    paths: ['package.json', '.github/android-release-request.txt']
+    paths: ['package.json', 'package-lock.json', '.github/android-release-request.txt']
 
 permissions:
   contents: write
@@ -72,7 +72,7 @@ jobs:
           done
       - name: Install and test
         run: |
-          npm install
+          npm ci
           npm test
       - name: Build native assets
         env:

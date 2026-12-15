@@ -7,12 +7,14 @@ on:
     branches: [main]
     paths:
       - 'package.json'
+      - 'package-lock.json'
       - '.github/android-release-request.txt'
   pull_request:
     branches: [main]
     paths:
       - 'src/**'
       - 'package.json'
+      - 'package-lock.json'
       - 'capacitor.config.json'
       - 'native/**'
       - 'scripts/configure-ios.sh'
@@ -56,7 +58,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Install dependencies
-        run: npm install
+        run: npm ci
       - name: Shared regression tests
         run: npm test
       - name: Compile web assets for native validation

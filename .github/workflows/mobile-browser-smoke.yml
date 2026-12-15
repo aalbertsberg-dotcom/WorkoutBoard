@@ -27,16 +27,23 @@ jobs:
         with:
           node-version: 22
       - name: Install WorkSet
-        run: npm install
-      - name: Install pinned browser test runner
-        run: npm install --no-save --package-lock=false @playwright/test@1.56.1
+        run: npm ci
+      - name: Install pinned browser test runner in isolated directory
+        run: |
+          runner="$RUNNER_TEMP/workset-playwright"
+          npm install --prefix "$runner" --no-save --package-lock=false @playwright/test@1.56.1
+          mkdir -p node_modules/@playwright
+          ln -s "$runner/node_modules/@playwright/test" node_modules/@playwright/test
+          ln -s "$runner/node_modules/playwright" node_modules/playwright
+          ln -s "$runner/node_modules/playwright-core" node_modules/playwright-core
+          git diff --exit-code -- package-lock.json
       - name: Install Chromium, WebKit and Firefox
-        run: npx playwright install --with-deps chromium webkit firefox
+        run: node node_modules/@playwright/test/cli.js install --with-deps chromium webkit firefox
       - name: Test mobile and desktop interactions
         env:
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_workset_smoke_test_only
-        run: npx playwright test --config tests/playwright.config.cjs
+        run: node node_modules/@playwright/test/cli.js test --config tests/playwright.config.cjs
 
       - name: Retain complete illustration review sheets
         if: always()

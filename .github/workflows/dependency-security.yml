@@ -8,10 +8,12 @@ on:
     branches: [main]
     paths:
       - package.json
+      - package-lock.json
       - .github/workflows/dependency-security.yml
   pull_request:
     paths:
       - package.json
+      - package-lock.json
 
 permissions:
   contents: read
@@ -25,7 +27,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Generate temporary lockfile without lifecycle scripts
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Validate committed lockfile without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check production dependencies for high or critical advisories
         run: npm audit --omit=dev --audit-level=high
