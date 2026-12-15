@@ -1,0 +1,35 @@
+name: WorkSet reproducible npm lock
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/npm-lock.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Resolve or verify dependency lock
+        run: |
+          if test -f package-lock.json; then
+            npm ci --ignore-scripts
+            git diff --exit-code -- package-lock.json
+          else
+            npm install --package-lock-only --ignore-scripts
+            node --input-type=module -e 'import fs from "node:fs";const text=fs.readFileSync("package-lock.json","utf8");const lock=JSON.parse(text);if(lock.packages["node_modules/@babel/core"]?.version!=="7.29.19"||lock.packages["node_modules/@babel/helpers"]?.version!=="7.29.19")throw Error("Unexpected Babel version");const lines=text.split("\n");for(let i=0;i<lines.length;i++)console.log("WORKSET_LOCK "+i+" "+JSON.stringify(lines[i]));console.log("WORKSET_LOCK_END "+lines.length)'
+          fi
+      - name: Upload generated lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: workset-package-lock
+          path: package-lock.json
+          if-no-files-found: error
