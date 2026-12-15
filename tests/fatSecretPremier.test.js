@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizeFatSecretFood,normalizeFatSecretBarcode,normalizeFatSecretSuggestions,expandUpce} from '../supabase/functions/nutrition-search/fatSecretPremier.js';
 import {signFatSecretUrl} from '../supabase/functions/nutrition-search/fatSecretOAuth.js';
-import {isDeviceNutrition,assertCloudNutrition,saveDeviceNutrition,readDeviceNutrition,withDeviceNutrition,withoutDeviceNutrition} from '../src/deviceNutrition.js';
+import {isDeviceNutrition,assertCloudNutrition,saveDeviceNutrition,readDeviceNutrition,withDeviceNutrition,withoutDeviceNutrition,deviceNutritionDailyPending,acknowledgeDeviceNutritionDay,localDeviceNutritionId} from '../src/deviceNutrition.js';
 import {makeFoodEntry,repeatMealEntries,summarizeDay,needsNutritionReview} from '../src/nutritionModel.js';
 import {mergeAccountBackup} from '../src/accountBackup.js';
 import {queueUpserts,upsertOfflineFirst} from '../src/offline.js';
@@ -71,4 +71,30 @@ test('direct upserts, queue insertion and account backup restore reject restrict
  await assert.rejects(queueUpserts([{userId:owner,table:'nutrition_entries',payload:row}]),/device-only/);
  await assert.rejects(mergeAccountBackup(client,{format:'WorkoutBoard Backup',version:3,tables:{nutrition_entries:[row]}},{userId:owner}),/device-only/);
  assert.equal(writes,0);
+});
+
+test('daily cloud projection contains only allowed totals, IDs and revision metadata',()=>{
+ const store=fakeStorage(),row=entry();
+ saveDeviceNutrition(owner,[{bucket:'entries',row}],store);
+ const [first]=deviceNutritionDailyPending(owner,store);
+ assert.deepEqual(Object.keys(first).sort(),['p_user_id','p_device_id','p_entry_date','p_revision','p_entry_count','p_food_ids','p_calories','p_protein_g','p_carbs_g','p_fat_g'].sort());
+ assert.deepEqual(first.p_food_ids,['123']);assert.equal(first.p_calories,600);
+ assert.equal(JSON.stringify(first).includes(row.name),false);
+ assert.equal(JSON.stringify(first).includes(row.serving_label),false);
+ saveDeviceNutrition(owner,[{bucket:'entries',row:{...row,calories:700}}],store);
+ assert.equal(acknowledgeDeviceNutritionDay(owner,first.p_device_id,date,first.p_revision,store),false);
+ const [second]=deviceNutritionDailyPending(owner,store);
+ assert.equal(second.p_calories,700);assert.ok(second.p_revision>first.p_revision);
+ assert.equal(acknowledgeDeviceNutritionDay(owner,second.p_device_id,date,second.p_revision,store),true);
+ assert.deepEqual(deviceNutritionDailyPending(owner,store),[]);
+ saveDeviceNutrition(owner,[{bucket:'entries',row:{...row,deleted_at:'2026-12-15T12:00:00Z'}}],store);
+ const [deleted]=deviceNutritionDailyPending(owner,store);
+ assert.equal(deleted.p_entry_count,0);assert.equal(deleted.p_calories,0);assert.deepEqual(deleted.p_food_ids,[]);
+ assert.equal(localDeviceNutritionId(owner,store),first.p_device_id);
+});
+test('other-device aggregates contribute to totals without generating fake diary rows',()=>{
+ const local=entry(),remote={entry_date:date,entry_count:2,calories:350,protein_g:15,carbs_g:25,fat_g:8};
+ const sum=summarizeDay([local],[],date,[remote]);
+ assert.equal(sum.calories,950);assert.equal(sum.meals,3);
+ assert.equal(summarizeDay([local],[],date,[{...remote,entry_date:'2026-12-14'}]).calories,600);
 });
