@@ -1,3 +1,4 @@
+import {assertCloudNutrition} from './deviceNutrition.js'
 /** WorkSet's recoverable personal training data.
  * Social connections, authentication, and photo file bytes are excluded.
  * Explicit owner keys avoid accidentally exporting other users' records.
@@ -71,6 +72,8 @@ export async function buildAccountBackup(client,{userId,email,pageSize=LIMIT}={}
 export async function mergeAccountBackup(client,doc,{userId,pageSize=LIMIT}={}){
   validateAccountBackup(doc)
   if(!userId)throw new Error('Sign in before restoring a backup.')
+  // Reject restricted records before any server writes, including nested meals.
+  for(const name of ['nutrition_entries','nutrition_foods'])for(const row of doc.tables[name]||[])assertCloudNutrition(name,row);
   let imported=0
   for(const {name,owner} of ACCOUNT_BACKUP_TABLES){
     const rows=doc.tables[name]||[]
