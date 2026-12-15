@@ -85,6 +85,15 @@ jobs:
         run: |
           npx cap add android
           npx cap sync android
+      - name: Cache downloaded Android dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ runner.os }}-workset-gradle-deps-v1-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/build.gradle', 'package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-workset-gradle-deps-v1-
       - name: Verify native Android Back dispatch is enabled
         run: node scripts/verify-android-back-config.mjs
       - name: Stage signing key and Android build number
@@ -107,7 +116,7 @@ jobs:
           WORKSET_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.WORKSET_ANDROID_KEYSTORE_PASSWORD }}
           WORKSET_ANDROID_KEY_ALIAS: ${{ secrets.WORKSET_ANDROID_KEY_ALIAS }}
           WORKSET_ANDROID_KEY_PASSWORD: ${{ secrets.WORKSET_ANDROID_KEY_PASSWORD }}
-        run: bash ./gradlew --no-daemon assembleRelease
+        run: bash ../scripts/run-android-gradle.sh assembleRelease
       - name: Verify signed WorkSet.apk and package identity
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk WorkSet.apk
