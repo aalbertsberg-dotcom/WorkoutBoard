@@ -46,6 +46,7 @@ export function saveDeviceNutrition(userId,changes,storage=defaultStorage()){
   for(const day of changedDays)state.pendingDays[day]=state.revision;
  }
  storage.setItem(key(userId),JSON.stringify(state));
+ try{window.dispatchEvent(new Event('workset:device-nutrition-change'))}catch{}
  return readDeviceNutrition(userId,storage);
 }
 export function withDeviceNutrition(state,userId,storage=defaultStorage()){
