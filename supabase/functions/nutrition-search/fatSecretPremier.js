@@ -34,3 +34,16 @@ export function normalizeFatSecretSuggestions(reply){
  const s=reply?.suggestions?.suggestion;
  return [...new Set((Array.isArray(s)?s:typeof s==='string'?[s]:[]).filter(x=>typeof x==='string').map(x=>text(x,80)).filter(Boolean))].slice(0,4);
 }
+
+// UPC-E compresses the manufacturer/product portions of UPC-A. Preserve the
+// supplied check digit and validate it before using the expanded barcode.
+export function expandUpce(value){
+ const raw=String(value||'');
+ if(!/^[01][0-9]{7}$/.test(raw))return '';
+ const [system,a,b,c,d,e,f,check]=raw;
+ const body=f<='2'?system+a+b+f+'0000'+c+d+e:
+  f==='3'?system+a+b+c+'00000'+d+e:
+  f==='4'?system+a+b+c+d+'00000'+e:system+a+b+c+d+e+'0000'+f;
+ const sum=[...body].reduce((n,digit,index)=>n+Number(digit)*(index%2===0?3:1),0);
+ return (10-sum%10)%10===Number(check)?body+check:'';
+}
