@@ -1246,6 +1246,8 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       </div>
     </div>
 
+    {Array.isArray(workout.library_workout_steps)&&<section className="simple-card free-hub-detail" aria-label="Workout instructions"><h3>Workout</h3><ol>{workout.library_workout_steps.map((step,i)=><li key={i}>{step}</li>)}</ol><details><summary>Equipment alternatives &amp; scaling</summary><ul>{(workout.library_workout_alternatives||[]).map((step,i)=><li key={i}>{step}</li>)}</ul></details><p className="helper-text">Log your result in Conditioning. Use the workout timer as needed.</p></section>}
+
     {needsChallengeCycle&&<section className="simple-card" aria-label="531 Original Challenge Week 6 auto-calculation">
       <div className="section-heading"><div><span className="card-label">POST-TEST TRAINING MAX</span><h3>Calculated from Week 6 results</h3></div></div>
       {cyclePending?<p className="helper-text">Loading the completed Week 6 test reps before calculating today's weights…</p>:<>
