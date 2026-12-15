@@ -83,7 +83,7 @@ jobs:
           : "${API_PRIVATE_KEY:?Missing APPSTORE_API_PRIVATE_KEY}"
       - name: Install packages and verify tests
         run: |
-          npm install
+          npm ci
           npm test
       - name: Build shared native web app
         run: npm run build:native
