@@ -4,6 +4,8 @@ import {setRecoveryOwner} from './localRecovery.js'
 import ExerciseFeedback from './ExerciseFeedback.jsx'
 import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
 import SmartProgramBuilder from './SmartProgramBuilder.jsx'
+import FreeWorkoutHub from './FreeWorkoutHub.jsx'
+import {standaloneLibraryWorkout} from './whiteboardWorkouts.js'
 import {standaloneSmartWorkout,likelyEmailTypo} from './smartProgramBuilder.js'
 import { DialogPortal,OverlayPortal,confirmWorkset,noticeWorkset } from './worksetDialogs'
 import {WelcomeTourController} from './WelcomeTour.jsx'
@@ -2343,16 +2345,16 @@ function App() {
   }
 
   const startSmartWorkout=async(day,{confirmed=false}={})=>{
-    if(!session?.user||smartStarting.current||!day?.exercises?.length)return false
+    if(!session?.user||smartStarting.current||(!day?.exercises?.length&&!day?.libraryWorkout))return false
     if(plannedToday?.status==='started'||sharedWorkoutActive){setWorkoutStartError('Finish or resume your active workout first.');return false}
     if(((todayCompletedWorkouts.length||0)+(trackedTodayInfo?.workoutsToday||0))>0&&!confirmed){
       setFreeBuilderOpen(false)
-      setPendingWorkoutStart({kind:'smart',day,label:'generated free workout'})
+      setPendingWorkoutStart({kind:'smart',day,label:day.libraryWorkout?.title||'generated free workout'})
       return true
     }
     smartStarting.current=true
     try{
-      const {data,error}=await createPlannedWorkout({scheduled_date:localDateKey(),title:day.title,source_program_name:'Generated free workout',source_week:null,source_day:null,workout:standaloneSmartWorkout(day),status:'started'})
+      const {data,error}=await createPlannedWorkout({scheduled_date:localDateKey(),title:day.title,source_program_name:day.libraryWorkout?.collection||'Generated free workout',source_week:null,source_day:null,workout:day.libraryWorkout?standaloneLibraryWorkout(day):standaloneSmartWorkout(day),status:'started'})
       if(error||!data){setWorkoutStartError(error?.message||'Could not start workout.');return false}
       setFreeBuilderOpen(false);activatePlannedWorkout(data);return true
     }finally{smartStarting.current=false}
@@ -4920,7 +4922,7 @@ function App() {
         </section>
       </div></OverlayPortal>}
 
-      {freeBuilderOpen&&<OverlayPortal onDismiss={()=>setFreeBuilderOpen(false)}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={()=>setFreeBuilderOpen(false)}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}><SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={()=>setFreeBuilderOpen(false)} onManual={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}}/></section></div></OverlayPortal>}
+      {freeBuilderOpen&&<OverlayPortal onDismiss={()=>setFreeBuilderOpen(false)}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={()=>setFreeBuilderOpen(false)}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}>{freeBuilderOpen==='generate'?<><button type="button" className="secondary-action" onClick={()=>setFreeBuilderOpen(true)}>← Free Workout</button><SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={()=>setFreeBuilderOpen(false)} onManual={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}}/></>:<FreeWorkoutHub key={session.user.id} userId={session.user.id} onClose={()=>setFreeBuilderOpen(false)} onGenerate={()=>setFreeBuilderOpen('generate')} onBuild={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}} onStart={startSmartWorkout}/> }</section></div></OverlayPortal>}
       {pendingWorkoutStart&&<OverlayPortal onDismiss={()=>setPendingWorkoutStart(null)}><div className="same-day-sheet-backdrop" onClick={()=>setPendingWorkoutStart(null)}>
         <section className="same-day-sheet" onClick={e=>e.stopPropagation()}>
           <span className="card-label">ANOTHER WORKOUT TODAY</span>
