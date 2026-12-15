@@ -168,3 +168,18 @@ test('OFF explicit liquid units preserve volume and known zero differs from miss
  assert.equal(servingAmountLabel(reference),'Amount (100 ml portions)')
  assert.equal(normalizeOpenFoodFacts({product_name:'Bad',nutriments:{...nutrients,fat_100g:-2}}).can_log,false)
 })
+
+test('inconsistent explicit packaged serving weights are not loggable',()=>{
+ const nutrients={'energy-kcal_100g':200,proteins_100g:10,carbohydrates_100g:30,fat_100g:4};
+ const base={product_name:'Crackers',serving_size:'5 crackers (30 g)',serving_quantity_unit:'g',nutriments:nutrients};
+ const bad=normalizeOpenFoodFacts({...base,serving_quantity:100});
+ assert.equal(bad.can_log,false);
+ assert.match(bad.validation_warning,/disagree/);
+ assert.throws(()=>makeFoodEntry(bad,{id,userId,date:'2026-12-14',meal:'Lunch'}),/Verify/);
+ const good=normalizeOpenFoodFacts({...base,serving_quantity:30});
+ assert.notEqual(good.can_log,false);
+ assert.equal(good.calories,60);
+ assert.notEqual(normalizeOpenFoodFacts({...base,serving_quantity:30.2}).can_log,false);
+ const units=normalizeOpenFoodFacts({...base,serving_quantity:30,serving_quantity_unit:'ml'});
+ assert.equal(units.can_log,false);
+});

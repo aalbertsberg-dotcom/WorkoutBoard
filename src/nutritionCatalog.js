@@ -175,7 +175,13 @@ export async function lookupFoodBarcode(barcode,{signal}={}){
   try{
     const reply=await request(ROOT+'/api/v2/product/'+code+'.json?fields='+encodeURIComponent(FIELDS),{signal});
     if(signal?.aborted)throw Error('Food search cancelled.');
-    const food=reply.status===1?normalizeOpenFoodFacts(reply.product):null;
+    // UPC/EAN representations may differ by leading zeroes. Never accept a
+    // different product from an upstream response or silently substitute it.
+    const returned=String(reply.product?.code||reply.code||'').trim();
+    const gtin=value=>value.replace(/^0+(?=\d)/,'');
+    if(reply.status===1&&(!/^[0-9]{8,14}$/.test(returned)||gtin(returned)!==gtin(code)))
+      throw Error('The returned product barcode does not match. Check the code or enter the food manually.');
+    const food=reply.status===1?normalizeOpenFoodFacts({...reply.product,code:returned}):null;
     if(!food)throw new Error('Product not found or nutrition data is missing. You can enter it manually.');
     return food;
   }catch(error){throw toSearchError(error);}
