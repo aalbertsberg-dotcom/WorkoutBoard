@@ -9,7 +9,8 @@ export function assertCloudNutrition(table,row){
 }
 const key=userId=>'workset:device-nutrition:v1:'+userId;
 const empty=()=>({entries:[],foods:[]});
-export function readDeviceNutrition(userId,storage=globalThis.localStorage){
+const defaultStorage=()=>{try{return globalThis.localStorage}catch{return null}};
+export function readDeviceNutrition(userId,storage=defaultStorage()){
  if(!userId||!storage)return empty();
  try{
   const raw=JSON.parse(storage.getItem(key(userId))||'null');
@@ -19,7 +20,7 @@ export function readDeviceNutrition(userId,storage=globalThis.localStorage){
 }
 // Single synchronous commit: a failed storage write must not be reported as saved.
 // Do not silently replace a damaged diary with an empty one.
-export function saveDeviceNutrition(userId,changes,storage=globalThis.localStorage){
+export function saveDeviceNutrition(userId,changes,storage=defaultStorage()){
  if(!userId||!storage)throw Error('Device nutrition storage is unavailable.');
  const existing=storage.getItem(key(userId));
  const state=existing?JSON.parse(existing):empty();
@@ -32,7 +33,7 @@ export function saveDeviceNutrition(userId,changes,storage=globalThis.localStora
  storage.setItem(key(userId),JSON.stringify(state));
  return readDeviceNutrition(userId,storage);
 }
-export function withDeviceNutrition(state,userId,storage=globalThis.localStorage){
+export function withDeviceNutrition(state,userId,storage=defaultStorage()){
  const local=readDeviceNutrition(userId,storage);
  return {...state,...Object.fromEntries(['entries','foods'].map(bucket=>[bucket,
   [...new Map([...(state?.[bucket]||[]).filter(row=>!isDeviceNutrition(row)),...local[bucket]].map(row=>[row.id,row])).values()]]))};
