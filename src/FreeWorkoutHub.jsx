@@ -1,0 +1,76 @@
+import {useEffect,useRef,useState} from 'react'
+import {WHITEBOARD_WORKOUTS,WORKOUT_TYPES,dailyWorkout,filterWorkouts,pickRandomWorkout,randomWorkoutState,utcDay} from './whiteboardWorkouts.js'
+import './freeWorkoutHub.css'
+
+const emptyFilters={query:'',equipment:'',duration:'',difficulty:'',mode:'',type:''}
+const equipment=[...new Set(WHITEBOARD_WORKOUTS.flatMap(w=>w.equipment))].sort()
+const durationLabel=w=>w.id==='wb-369'?'15–16 min':w.minutes==null?'Open duration':w.minutes+' min'
+function Tags({workout:w}){
+ return <div className="free-hub-tags"><span>{w.type[0]}</span><span>{w.equipment.length===1?w.equipment[0]:'Mixed equipment'}</span><span>{durationLabel(w)}</span></div>
+}
+export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStart}){
+ const [view,setView]=useState('home'),[selected,setSelected]=useState(null),[origin,setOrigin]=useState('home')
+ const [filters,setFilters]=useState(emptyFilters),[day,setDay]=useState(()=>utcDay()),[remaining,setRemaining]=useState(null)
+ const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[scale,setScale]=useState('Rx')
+ const lock=useRef(false),heading=useRef(null)
+ const refresh=()=>{try{setRemaining(randomWorkoutState(localStorage,userId).remaining)}catch{setRemaining(0)}}
+ useEffect(()=>{refresh();const tick=()=>{setDay(utcDay());refresh()};const timer=setInterval(tick,30000);window.addEventListener('storage',tick);return()=>{clearInterval(timer);window.removeEventListener('storage',tick)}},[userId])
+ useEffect(()=>{heading.current?.focus({preventScroll:true});const modal=heading.current?.closest('.smart-builder-overlay');if(modal)modal.scrollTop=0},[view,selected?.id])
+ const wod=dailyWorkout(new Date(day+'T00:00:00Z'))
+ const open=(w,from)=>{setOrigin(from);setSelected(w);setScale('Rx');setMessage('');setView('detail')}
+ const back=()=>{setMessage('');if(view==='detail'){setView(origin);setSelected(null)}else setView('home')}
+ const random=()=>{
+  try{const w=pickRandomWorkout(localStorage,userId);refresh();if(w)open(w,'home');else setMessage('Daily random limit reached. Browse workouts anytime.')}
+  catch{setRemaining(0);setMessage('Random selection unavailable because this device cannot save its daily limit. Browse workouts instead.')}
+ }
+ const start=async()=>{
+  if(lock.current||!selected)return
+  lock.current=true;setBusy(true);setMessage('')
+  try{const ok=await onStart({title:selected.title,libraryWorkout:selected,libraryScale:scale});if(ok===false)setMessage('Could not start. Finish or resume your current workout first, then try again.')}
+  catch{setMessage('Could not start workout. Your existing workout has not been changed.')}
+  finally{lock.current=false;setBusy(false)}
+ }
+ const setFilter=(key,value)=>setFilters(old=>({...old,[key]:value}))
+ const filterSelect=(label,key,options)=><label>{label}<select value={filters[key]} onChange={e=>setFilter(key,e.target.value)}><option value="">Any</option>{options.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+ return <section className="simple-card free-workout-hub" aria-label="Free workout">
+  <div className="free-hub-header">
+   <div><span className="card-label">TRAIN YOUR WAY</span><h3 ref={heading} tabIndex={-1}>{view==='home'?'Free Workout':view==='browse'?'Browse Workouts':selected?.title}</h3></div>
+   <button type="button" className="secondary-action" disabled={busy} onClick={view==='home'?onClose:back}>{view==='home'?'Close':'← Back'}</button>
+  </div>
+  {view==='home'&&<>
+   <button type="button" className="free-hub-featured" onClick={()=>open(wod,'home')}>
+    <span className="card-label">WORKOUT OF THE DAY</span><strong>{wod.title}</strong><Tags workout={wod}/>
+    <small>{wod.collection} · {wod.mode}</small><span className="free-hub-view">View Workout ›</span>
+   </button>
+   <button type="button" className="free-hub-action" onClick={onGenerate}><strong>Generate a Workout</strong><small>Personalized to your goals, equipment and time.</small></button>
+   <button type="button" className="free-hub-action" onClick={onBuild}><strong>Build a Workout</strong><small>Create your own workout from scratch.</small></button>
+   <div className="free-hub-bottom">
+    <button type="button" className="secondary-action" onClick={()=>{setMessage('');setView('browse')}}>Browse Workouts</button>
+    <button type="button" className="secondary-action" disabled={remaining==null||remaining===0} onClick={random}>Random Workout<small>{remaining==null?'Checking limit…':remaining+' remaining today'}</small></button>
+   </div>
+   {remaining===0&&<p className="helper-text">Random selections are limited daily. Browse and build as much as you like.</p>}
+  </>}
+  {view==='browse'&&<>
+   <label>Search workouts<input type="search" placeholder="Search workouts" value={filters.query} onChange={e=>setFilter('query',e.target.value)}/></label>
+   <div className="free-hub-filters">
+    {filterSelect('Equipment','equipment',equipment.map(x=>[x,x]))}
+    {filterSelect('Duration','duration',[['15','15 min or less'],['20','20 min or less'],['30','30 min or less'],['unknown','Open duration']])}
+    {filterSelect('Difficulty','difficulty',['Beginner','Intermediate','Advanced'].map(x=>[x,x]))}
+    {filterSelect('Solo / Partner','mode',['Solo','Partner'].map(x=>[x,x]))}
+    {filterSelect('Workout type','type',WORKOUT_TYPES.map(x=>[x,x]))}
+   </div>
+   <button type="button" className="secondary-action" onClick={()=>setFilters(emptyFilters)}>Clear filters</button>
+   <div className="free-hub-results">{filterWorkouts(WHITEBOARD_WORKOUTS,filters).map(w=><button type="button" key={w.id} className="free-hub-action" onClick={()=>open(w,'browse')}><strong>{w.title}</strong><Tags workout={w}/><small>{w.collection} · {w.mode} · {w.difficulty}</small></button>)}</div>
+   {!filterWorkouts(WHITEBOARD_WORKOUTS,filters).length&&<p role="status">No matching workouts. Try fewer filters.</p>}
+  </>}
+  {view==='detail'&&selected&&<>
+   <Tags workout={selected}/><small>{selected.collection} · {selected.mode} · {selected.difficulty}</small>
+   <section className="free-hub-detail"><h4>Workout</h4><ol>{selected.steps.map((step,i)=><li key={i}>{step}</li>)}</ol></section>
+   <section className="free-hub-detail"><h4>Equipment & scaling alternatives</h4><p>{selected.equipment.join(', ')}</p><ul>{selected.alternatives.map((step,i)=><li key={i}>{step}</li>)}</ul><p className="helper-text">Choose comfortable loads and stop if technique deteriorates. Substitutions are WorkSet suggestions, not the original prescription.</p></section>
+   <label>Workout version<select value={scale} onChange={e=>setScale(e.target.value)} disabled={busy}><option>Rx</option><option>Scaled</option><option>Modified</option></select></label>
+   <small>Source: {selected.source} · {selected.date}<br/>{selected.author}</small>
+   <button type="button" className="primary-action" onClick={start} disabled={busy}>{busy?'Starting…':'Start Workout'}</button>
+  </>}
+  {message&&<p role="status">{message}</p>}
+ </section>
+}

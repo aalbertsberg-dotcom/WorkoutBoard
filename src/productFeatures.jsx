@@ -9,6 +9,7 @@ import {readWorkoutFocus,saveWorkoutFocus,clearWorkoutFocus,resolveWorkoutFocus}
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { MetconTracker } from './advancedFeatures'
+import LibraryWorkoutTimer,{libraryElapsed} from './LibraryWorkoutTimer.jsx'
 import { offlineUuid, queueUpsert, queueUpserts, pendingCompletedWorkouts, upsertOfflineFirst, isOfflineError, readOfflineState, writeOfflineState } from './offline'
 import { OutdoorTracker, emptyOutdoorTrack, outdoorActivityKind, outdoorMetrics } from './outdoorTracking'
 import {describeOutdoorGps} from './gpsStatus.js'
@@ -864,6 +865,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     const challengeTestEstimate=challengeTestResults[0]?.estimated_1rm||null
     const finalWorkout={
       ...workout,
+      ...(workout.library_workout_id?{library_timer:{started_at:null,elapsed_seconds:libraryElapsed(workout.library_timer,finishedAtMs)}}:{}),
       ...(challengeTestResults.length?{challenge_test_results:challengeTestResults}:{}),
       ...(quickCardio?{
         quick_timer_started_at:null,
@@ -1245,6 +1247,9 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         <button type="button" className="quick-add-exercise" onClick={()=>setExerciseAdderOpen(v=>!v)}>{exerciseAdderOpen?'Close':'+ Exercise'}</button>
       </div>
     </div>
+
+    {Array.isArray(workout.library_workout_steps)&&<section className="simple-card free-hub-detail" aria-label="Workout instructions"><h3>Workout</h3><ol>{workout.library_workout_steps.map((step,i)=><li key={i}>{step}</li>)}</ol><details><summary>Equipment alternatives &amp; scaling</summary><ul>{(workout.library_workout_alternatives||[]).map((step,i)=><li key={i}>{step}</li>)}</ul></details><p className="helper-text">Log your result in Conditioning. Use the workout timer as needed.</p></section>}
+    {workout.library_workout_id&&<LibraryWorkoutTimer value={workout.library_timer} onChange={value=>change('library_timer',value)} disabled={finishing||cancelling}/>}
 
     {needsChallengeCycle&&<section className="simple-card" aria-label="531 Original Challenge Week 6 auto-calculation">
       <div className="section-heading"><div><span className="card-label">POST-TEST TRAINING MAX</span><h3>Calculated from Week 6 results</h3></div></div>
