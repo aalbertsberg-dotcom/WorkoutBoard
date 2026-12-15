@@ -9,7 +9,7 @@ const sourceRank={usda:0,openfoodfacts:1,fatsecret:2};
 export const foodSourceLabel=food=>{
   switch(food?.source){
     case 'usda':return food.can_log===false?'USDA · Needs verification':food.data_type==='Branded'?'USDA · Branded food':'USDA · Common food';
-    case 'fatsecret':return 'FatSecret · Restaurant/brand preview';
+    case 'fatsecret':return food.can_log===false?'Restaurant/brand details':'Saved on this device';
     case 'openfoodfacts':return food.can_log===false?'Open Food Facts · Needs verification':'Open Food Facts · Packaged food';
     default:return food?.source||'Custom food';
   }
@@ -21,7 +21,7 @@ export function matchingPersonalFoods(saved,recent,query){
  const plan=planFoodSearch(query),seen=new Set(),matches=[];
  if(plan.normalized.length<2)return [];
  for(const food of [...(saved||[]),...(recent||[])]){
-  if(!food?.name||food.deleted_at||food.source==='fatsecret'||food.can_log===false||needsNutritionReview(food))continue;
+  if(!food?.name||food.deleted_at||food.can_log===false||needsNutritionReview(food))continue;
   const rank=rankFoodMatch(food,plan);
   if(rank<0)continue;
   const key=normalizeFoodText(food.name)+'|'+normalizeFoodText(food.brand)+'|'+String(food.serving_label||'');
@@ -86,7 +86,8 @@ export async function searchAllFoodCatalog(query,{
     if(error)throw error;
     if(!data||typeof data!=='object'||!data.providers)throw Error('Nutrition search service response invalid.');
     groups.usda=Array.isArray(data.usda)?data.usda.filter(food=>food?.source==='usda'&&typeof food.can_log==='boolean'):[];
-    // FatSecret data remain live ephemeral previews; never include in favorites or logs.
+    // Search results remain previews until complete serving details are loaded.
+    // Device-only logging is enforced separately from provider search.
     groups.fatsecret=Array.isArray(data.fatsecret)
       ?data.fatsecret.filter(food=>food.source==='fatsecret'&&food.can_log===false):[];
     states.usda=String(data.providers.usda||'unavailable');
