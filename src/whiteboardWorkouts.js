@@ -73,6 +73,6 @@ export function standaloneLibraryWorkout(day){
   source:w.collection,library_workout_id:w.id,library_workout_author:w.author,library_workout_source:w.source,
   library_workout_steps:[...w.steps],library_workout_alternatives:[...w.alternatives],
   notes:w.steps.join('\n'),exercises:[],conditioningEnabled:true,conditioning_prescribed:true,
-  metcon:{name:w.title+' — '+w.steps.join('; '),format:w.format,activity:w.title,duration:w.duration||'',workTime:'',restTime:w.restTime||'',interval:w.interval||'',rounds:'',reps:'',time:'',distance:'',calories:'',scale:'Rx',intensity:'Moderate'},
+  metcon:{name:w.title+' — '+w.steps.join('; '),format:w.format,activity:w.title,duration:w.duration||'',workTime:'',restTime:w.restTime||'',interval:w.interval||'',rounds:'',reps:'',time:'',distance:'',calories:'',scale:['Rx','Scaled','Modified'].includes(day.libraryScale)?day.libraryScale:'Rx',intensity:'Moderate'},
   sleep:'',energy:'',pain:'',rpe:'',bodyweight:'',note:''};
 }
