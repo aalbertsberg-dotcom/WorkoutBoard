@@ -2149,6 +2149,7 @@ function App() {
       payload:row,
       onConflict:'id',
       dedupeKey:'planned:'+row.id,
+      baseRevision:{kind:'insert'},
       select:true,
       single:true,
     })
