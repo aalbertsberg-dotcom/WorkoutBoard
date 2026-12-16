@@ -25,7 +25,7 @@ create table public.workset_chat_messages(chat_id uuid,sender_user_id uuid);
 create table public.community_activity(training_session_id uuid,user_id uuid);
 create table public.workout_edit_audit(session_id uuid,user_id uuid);
 create schema storage;
-create table storage.objects(id uuid primary key default gen_random_uuid(),owner uuid,owner_id text);
+create table storage.objects(id uuid primary key default gen_random_uuid(),owner uuid,owner_id text,bucket_id text,name text);
 create table public.progress_photos(id uuid primary key default gen_random_uuid(),user_id uuid);
 \ir ../../docs/account-deletion-shared-record-guard.sql
 \ir ../../docs/account-deletion-request-schema.sql
@@ -36,6 +36,9 @@ insert into public.program_groups values('00000000-0000-4000-8000-000000000010',
 insert into public.program_group_members values('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000002');
 insert into public.progress_photos(user_id) values('00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002');
 insert into storage.objects(owner,owner_id) values('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001'),(null,'00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002',null);
+insert into storage.objects(bucket_id,name) values
+ ('workoutboard-progress','00000000-0000-4000-8000-000000000001/orphan.jpg'),
+ ('workoutboard-progress','00000000-0000-4000-8000-000000000002/keep.jpg');
 insert into auth.sessions values('00000000-0000-4000-8000-000000000011','00000000-0000-4000-8000-000000000001',now(),null);
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
@@ -45,7 +48,7 @@ end$$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000003',false);
 do $$declare target uuid:='00000000-0000-4000-8000-000000000001';begin
  if (select affected from public.workset_admin_deletion_preflight(target,auth.uid()) where dependency='group_members')<>1 then raise exception 'Missing shared dependency';end if;
- if (select affected from public.workset_admin_deletion_preflight(target,auth.uid()) where dependency='owned_storage_objects')<>2 then raise exception 'Missing media count';end if;
+ if (select affected from public.workset_admin_deletion_preflight(target,auth.uid()) where dependency='owned_storage_objects')<>3 then raise exception 'Missing media count';end if;
  if (select affected from public.workset_admin_deletion_preflight(target,auth.uid()) where dependency='private_progress_photo_records')<>1 then raise exception 'Missing private photo count';end if;
  if (select affected from public.workset_admin_deletion_preflight(target,auth.uid()) where dependency='active_auth_sessions')<>1 then raise exception 'Missing active sessions';end if;
  begin perform public.workset_admin_deletion_preflight('00000000-0000-4000-8000-000000000002',auth.uid());raise exception 'Account without deletion request inspected';exception when invalid_parameter_value then null;end;
@@ -53,5 +56,30 @@ do $$declare target uuid:='00000000-0000-4000-8000-000000000001';begin
 end$$;
 reset role;
 do $$begin
- if (select count(*) from auth.users)<>3 or (select count(*) from storage.objects)<>3 or (select count(*) from public.program_group_members)<>1 then raise exception 'Preflight changed data';end if;
+ if (select count(*) from auth.users)<>3 or (select count(*) from storage.objects)<>5 or (select count(*) from public.program_group_members)<>1 then raise exception 'Preflight changed data';end if;
+end$$;
+
+-- Exercise the last-transaction guard with disposable users, not a live Auth
+-- instance. Production fulfillment must use Auth and Storage APIs.
+\ir ../../docs/account-deletion-final-guard.sql
+do $$declare target uuid:='00000000-0000-4000-8000-000000000001'; other_user uuid:='00000000-0000-4000-8000-000000000002';begin
+ begin delete from auth.users where id=other_user;raise exception 'Unrequested deletion succeeded';exception when insufficient_privilege then null;end;
+ begin delete from auth.users where id=target;raise exception 'Unclaimed deletion succeeded';exception when insufficient_privilege then null;end;
+ update public.account_deletion_requests set status='processing' where user_id=target;
+ begin delete from auth.users where id=target;raise exception 'Shared dependency deletion succeeded';exception when check_violation then null;end;
+ perform workset_private.transfer_departing_group(target,'00000000-0000-4000-8000-000000000010',other_user);
+ begin delete from auth.users where id=target;raise exception 'Deletion with media succeeded';exception when check_violation then null;end;
+ -- Synthetic storage rows only; production removes actual blobs via Storage API.
+ delete from public.progress_photos where user_id=target;
+ delete from storage.objects where owner=target or owner_id=target::text;
+ begin delete from auth.users where id=target;raise exception 'Ownerless photo was missed';exception when check_violation then null;end;
+ delete from storage.objects where bucket_id='workoutboard-progress' and split_part(name,'/',1)=target::text;
+ begin delete from auth.users where id=target;raise exception 'Active session deletion succeeded';exception when check_violation then null;end;
+ delete from auth.sessions where user_id=target;
+ delete from auth.users where id=target;
+ if exists(select 1 from auth.users where id=target) or exists(select 1 from public.account_deletion_requests where user_id=target) then raise exception 'Synthetic deletion incomplete';end if;
+ if not exists(select 1 from auth.users where id=other_user) or not exists(select 1 from public.program_groups where owner_user_id=other_user)
+ or not exists(select 1 from public.program_group_members where user_id=other_user)
+ or (select count(*) from public.progress_photos where user_id=other_user)<>1
+ or (select count(*) from storage.objects where owner=other_user or split_part(name,'/',1)=other_user::text)<>2 then raise exception 'Unrelated account data lost';end if;
 end$$;
