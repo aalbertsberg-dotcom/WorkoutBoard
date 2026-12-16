@@ -4825,6 +4825,20 @@ function App() {
             onOpenHistory={()=>openHistory()}
             onReviewLatest={(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id)?()=>openHistory(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id):null}
             onOpenNutrition={openNutrition}
+            onWorkoutConflictResolved={async review=>{
+              const owner=session.user.id
+              if(workoutReadOwnerRef.current!==owner||review.local?.user_id!==owner)return
+              const id=review.local.id
+              if(review.table==='planned_workouts'){
+                setPlannedToday(row=>row?.id===id?null:row)
+                setResumeStandalonePlan(row=>row?.id===id?null:row)
+                clearActiveWorkoutId(owner,id)
+              }else{
+                setCompletedTrainingSessions(rows=>rows.filter(row=>row.id!==id))
+                setTodayCompletedWorkouts(rows=>rows.filter(row=>row.id!==id))
+              }
+              await Promise.all([refreshPlannedToday(),refreshOneRmCandidates()])
+            }}
             onOpenProgress={()=>openProgress('Overview')}
             onOpenWeight={()=>openTrack('measurements')}
             onOpenPrograms={()=>navigateTo('program')}
