@@ -312,6 +312,7 @@ export async function inspectDiaryConflict(client,userId,opId){
  const server=await readReviewRow(client,op)
  requireReviewOwner(userId)
  await refreshOfflineQueue()
+ requireReviewOwner(userId)
  if(!reviewable(userId,opId))throw Error('This edit changed. Reload saved edits.')
  return {id:op.id,table:op.table,local:op.payload,server}
 }
