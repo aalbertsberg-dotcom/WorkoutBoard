@@ -73,3 +73,30 @@ reset role;
 do $$begin
  if has_function_privilege('anon','public.workset_report_content(text,uuid,text,uuid)','execute') or has_table_privilege('anon','public.workset_content_reports','select') then raise exception 'Anonymous access';end if;
 end$$;
+
+\ir ../../docs/community-moderation-enforcement.sql
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000003',false);
+do $$declare r uuid;begin
+ select id into r from public.workset_content_reports where status='removed';
+ if public.workset_restrict_reported_member(r,7,auth.uid())<=now() then raise exception 'Restriction not applied';end if;
+ begin perform public.workset_restrict_reported_member(r,7,'00000000-0000-4000-8000-000000000001');raise exception 'Wrong operator accepted';exception when insufficient_privilege then null;end;
+end$$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+do $$begin
+ begin perform public.workset_restrict_reported_member(gen_random_uuid(),7,auth.uid());raise exception 'Nonadmin restriction accepted';exception when insufficient_privilege then null;end;
+end$$;
+reset role;
+do $$begin
+ begin insert into public.workset_chat_messages values(gen_random_uuid(),gen_random_uuid(),'00000000-0000-4000-8000-000000000002','Normal message');raise exception 'Restricted sender bypassed guard';exception when insufficient_privilege then null;end;
+ begin insert into public.community_activity values(gen_random_uuid(),'00000000-0000-4000-8000-000000000001','I WILL   KILL YOU');raise exception 'Filter bypassed';exception when invalid_parameter_value then null;end;
+ insert into public.community_activity values(gen_random_uuid(),'00000000-0000-4000-8000-000000000001','Completed a workout');
+end$$;
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000003',false);
+do $$declare r uuid;begin
+ select id into r from public.workset_content_reports where status='removed';
+ perform public.workset_restrict_reported_member(r,0,auth.uid());
+end$$;
+reset role;
+insert into public.workset_chat_messages values(gen_random_uuid(),gen_random_uuid(),'00000000-0000-4000-8000-000000000002','Normal message after review');
