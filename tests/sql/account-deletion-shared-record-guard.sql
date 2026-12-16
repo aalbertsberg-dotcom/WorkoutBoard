@@ -60,7 +60,19 @@ begin
  exception when check_violation then null; end;
  perform workset_private.assert_no_shared_deletion_loss(c);
  -- Simulate preservation of the shared resources, not their deletion.
- update public.program_groups set owner_user_id=b where id=g;
+ begin
+   perform workset_private.transfer_departing_group(a,g,c);
+   raise exception 'Nonmember transfer permitted';
+ exception when insufficient_privilege then null; end;
+ begin
+   perform workset_private.transfer_departing_group(c,g,b);
+   raise exception 'Nonowner transfer permitted';
+ exception when insufficient_privilege then null; end;
+ perform workset_private.transfer_departing_group(a,g,b);
+ if not exists(select 1 from public.program_groups where id=g and owner_user_id=b) then raise exception 'Group not preserved'; end if;
+ if (select count(*) from public.program_group_members where group_id=g)<>2 then raise exception 'Membership lost'; end if;
+ if (select count(*) from public.program_group_posts where group_id=g)<>1 then raise exception 'Post lost'; end if;
+ if has_function_privilege('authenticated','workset_private.transfer_departing_group(uuid,uuid,uuid)','execute') then raise exception 'Private transfer exposed'; end if;
  update public.shared_sessions set host_user_id=b where id=s;
  -- Cross-owned references to the departing account's workouts must still be protected.
  if (select count(*) from workset_private.account_deletion_dependencies(a) where affected>0)<>3 then
