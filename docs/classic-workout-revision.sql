@@ -72,7 +72,7 @@ revoke all on function public.workset_save_classic_workout(jsonb,jsonb,jsonb,jso
 grant execute on function public.workset_save_classic_workout(jsonb,jsonb,jsonb,jsonb,timestamptz) to authenticated;
 -- Cancellation must observe the same revision and never remove a completed row.
 create function public.workset_cancel_classic_workout(p_id uuid,p_revision timestamptz)
-returns boolean language plpgsql security invoker set search_path='' as $
+returns boolean language plpgsql security invoker set search_path='' as $$
 declare actor uuid:=auth.uid(); w public.workout_logs; h public.training_sessions;
 begin
  if actor is null or p_id is null or p_revision is null then raise exception 'Observed owner revision required' using errcode='42501';end if;
@@ -86,7 +86,7 @@ begin
  delete from public.workout_logs where id=w.id and user_id=actor;
  return true;
 end
-$;
+$$;
 revoke all on function public.workset_cancel_classic_workout(uuid,timestamptz) from public,anon,authenticated;
 grant execute on function public.workset_cancel_classic_workout(uuid,timestamptz) to authenticated;
 commit;
