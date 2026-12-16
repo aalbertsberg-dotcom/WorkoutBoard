@@ -229,10 +229,10 @@ export function PlatformProgress({
   const toggleCommunity = async enabled => {
     if (!session?.user) return
     setMessage('Saving…')
-    const {error}=await supabase.from('profiles').update({community_opt_in:enabled,updated_at:new Date().toISOString()}).eq('id',session.user.id)
+    const {error}=await supabase.from('profiles').update({community_opt_in:enabled,...(!enabled?{community_share_badges:false}:{}),updated_at:new Date().toISOString()}).eq('id',session.user.id)
     if(error){setReady(false);setMessage('Platform migration still needs to be run.');return}
     if(!enabled) await supabase.from('community_activity').delete().eq('user_id',session.user.id)
-    setProfile(v=>({...v,community_opt_in:enabled}))
+    setProfile(v=>({...v,community_opt_in:enabled,...(!enabled?{community_share_badges:false}:{})}))
     setMessage(enabled?'Community sharing is on for future completed workouts.':'Community sharing is off and your community posts were removed.')
     await loadData()
   }
@@ -253,6 +253,13 @@ export function PlatformProgress({
     if(!session?.user)return
     const {error}=await supabase.from('profiles').update({community_share_bodyweight:enabled,updated_at:new Date().toISOString()}).eq('id',session.user.id)
     if(!error)setProfile(v=>({...v,community_share_bodyweight:enabled}))
+  }
+
+  const toggleBadgeSharing=async enabled=>{
+    if(!session?.user?.id||!profile?.community_opt_in)return
+    const {error}=await supabase.from('profiles').update({community_share_badges:enabled,updated_at:new Date().toISOString()}).eq('id',session.user.id)
+    if(error){setMessage('Could not update badge sharing. Try again.');return}
+    setProfile(v=>({...v,community_share_badges:enabled}))
   }
 
   const now=Date.now()
@@ -839,6 +846,7 @@ export function PlatformProgress({
           <button className={profile?.community_opt_in?'on':''} onClick={()=>toggleCommunity(!profile?.community_opt_in)}>{profile?.community_opt_in?'Turn off':'Opt in'}</button>
         </section>
         {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>Off unless you explicitly enable it.</span></div><input type="checkbox" checked={Boolean(profile?.community_share_bodyweight)} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
+        {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share earned badges</strong><span>Optional. Show earned achievements on your community contact card, not your private workout details.</span></div><input type="checkbox" checked={Boolean(profile?.community_share_badges)} onChange={e=>toggleBadgeSharing(e.target.checked)}/></label>}
         {message&&<div className="status-message">{message}</div>}
         <div className="community-feed">{community.map(item=><article className="community-card" key={item.id}>
           <div className="community-card-head"><strong>{item.display_name}</strong><span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
