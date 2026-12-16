@@ -91,3 +91,14 @@ test('distinct PostgreSQL microsecond revisions cannot collapse into the same mi
  const attempt={...op,baseRevision:{kind:'update',updatedAt:'2026-12-14T17:00:00.000001Z'}};
  assert.equal((await replayDiaryEdit(c,attempt)).error.code,'WORKSET_REPLAY_CONFLICT');assert.equal(c.writes,0);
 });
+
+
+test('equivalent server timestamp spellings use the same revision without weakening CAS',async()=>{
+ const c=client({...op.payload,updated_at:'2026-12-14T17:00:00+00:00',amount_oz:8});
+ assert.equal((await replayDiaryEdit(c,op)).error,null);assert.equal(c.row.amount_oz,16);assert.equal(c.writes,1);
+});
+test('lost acknowledgement does not consume a distinct microsecond revision',async()=>{
+ const c=client({...op.payload,updated_at:'2026-12-14T18:00:00.000002Z'});
+ const attempt={...op,payload:{...op.payload,updated_at:'2026-12-14T18:00:00.000001Z'}};
+ assert.equal((await replayDiaryEdit(c,attempt)).error.code,'WORKSET_REPLAY_CONFLICT');assert.equal(c.writes,0);
+});
