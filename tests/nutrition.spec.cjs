@@ -1,5 +1,38 @@
 const {test,expect}=require('@playwright/test')
 
+ // These search/UI tests exercise real client persistence against a disposable
+ // PostgREST double, not the unresolvable smoke-test Supabase hostname.
+ // Keep the online path enabled: the revision guard must read before inserting.
+async function mockOnlineDiary(page){
+  const tables=new Map(),reads=new Set(),writes=[];
+  const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
+  const reply=(route,status,body)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
+  await page.route('https://example.supabase.co/rest/v1/**',async route=>{
+    const req=route.request(),url=new URL(req.url()),table=url.pathname.split('/').at(-1);
+    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+    if(!tables.has(table))tables.set(table,new Map());
+    const rows=tables.get(table);
+    const owner=url.searchParams.get('user_id')?.replace(/^eq\./,'');
+    const id=url.searchParams.get('id')?.replace(/^eq\./,'');
+    if(req.method()==='GET'){
+      if(owner&&id)reads.add(table+':'+owner+':'+id);
+      return reply(route,200,[...rows.values()].filter(row=>(!owner||row.user_id===owner)&&(!id||row.id===id)));
+    }
+    if(req.method()==='POST'){
+      const row=req.postDataJSON();
+      const guarded=['nutrition_entries','nutrition_foods','hydration_entries'].includes(table);
+      if(guarded&&(!reads.has(table+':'+row.user_id+':'+row.id)||!req.headers().prefer?.includes('resolution=ignore-duplicates')))
+        return reply(route,400,{message:'Expected owner-scoped read and insert-only replay'});
+      const key=row.id||row.user_id;
+      if(guarded&&rows.has(key))return reply(route,200,[]);
+      rows.set(key,row);writes.push({table,row});
+      return reply(route,201,[row]);
+    }
+    return reply(route,405,{message:'Unexpected diary fixture method'});
+  });
+  return writes;
+}
+
 async function visitOffline(page){
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false})
@@ -55,6 +88,7 @@ test('Custom food logs macros and supports confirmation before deleting',async({
 
 
 test('Public food search matches query and empty calorie meter is not a green button',async({page})=>{
+  const diaryWrites=await mockOnlineDiary(page);
   const calls=[];
   await page.route('https://search.openfoodfacts.org/search**',async route=>{
     const url=new URL(route.request().url());
@@ -93,6 +127,8 @@ test('Public food search matches query and empty calorie meter is not a green bu
   await page.locator('.nutrition-results button').click();
   await page.getByRole('button',{name:'Log food',exact:true}).click();
   await expect(page.locator('.nutrition-food-diary')).toContainText('Pepper Jack Cheese');
+  expect(diaryWrites.filter(({table})=>table==='nutrition_entries')).toHaveLength(1);
+  expect(diaryWrites.find(({table})=>table==='nutrition_entries').row).toMatchObject({user_id:'00000000-0000-4000-8000-000000000087'});
   const after=await meter.evaluate(node=>{
     const track=node.querySelector('.nutrient-meter-track');
     const fill=track.firstElementChild;
@@ -137,6 +173,7 @@ test('Egg search falls back to product catalog and cached results remain availab
 
 
 test('USDA nutrition is loggable while FatSecret restaurant data remains preview-only',async({page})=>{
+  await mockOnlineDiary(page);
   await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>{
     await route.fulfill({status:200,contentType:'application/json',
       headers:{'access-control-allow-origin':'*','access-control-allow-headers':'authorization, apikey, content-type'},
@@ -183,6 +220,7 @@ test('USDA nutrition is loggable while FatSecret restaurant data remains preview
 
 
 test('Mobile results have one scroller, non-overlapping cards, and compact log selection',async({page})=>{
+  await mockOnlineDiary(page);
   const foods=Array.from({length:14},(_,i)=>({
     name:'Chicken breast '+(i+1),brand:'',source:'usda',source_id:'food-'+i,
     calories:165+i,protein_g:31,carbs_g:0,fat_g:4,serving_label:'100 g',can_log:true
@@ -263,6 +301,7 @@ test('Marco’s Pizza only shows matching places and clears old results when que
 });
 
 test('Food diary keeps meal selection and offers Add another or Done after logging',async({page})=>{
+  await mockOnlineDiary(page);
  await page.goto('/tests/fixtures/nutrition.html')
  await page.getByRole('button',{name:'Add food',exact:true}).click()
  await page.locator('.nutrition-custom summary').click()
@@ -287,6 +326,7 @@ test('Food diary keeps meal selection and offers Add another or Done after loggi
  await expect(page.locator('.nutrition-selection select').first()).toHaveValue('Snacks')
 })
 test('USDA verified serving sizes scale live calories and protect bad records',async({page})=>{
+  await mockOnlineDiary(page);
  const foods=[
   {name:'Egg, whole',source:'usda',source_id:'111',serving_label:'100 g',serving_grams:100,
    serving_options:[{label:'100 g',grams:100},{label:'1 large egg (50 g)',grams:50}],
