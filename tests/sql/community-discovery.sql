@@ -58,16 +58,16 @@ reset role;
 update public.profiles set community_share_badges=true where id='00000000-0000-4000-8000-000000000002';
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
-do $begin
+do $$begin
  if not (select badge_ids @> array['wod-first','wod-10','training-10'] and not (badge_ids @> array['wod-25']) from public.workset_community_people('Runner',30)) then raise exception 'Badge projection incorrect'; end if;
  if has_function_privilege('authenticated','workset_social_private.member_badges(uuid)','execute') then raise exception 'Private badge helper exposed'; end if;
-end$;
+end$$;
 reset role;
 update public.profiles set community_share_badges=false where id='00000000-0000-4000-8000-000000000002';
 set role authenticated;
-do $begin
+do $$begin
  if (select cardinality(badge_ids) from public.workset_community_people('Runner',30))<>0 then raise exception 'Badge opt-out ignored'; end if;
-end$;
+end$$;
 reset role;
 update public.workset_friendships set status='declined';
 set role authenticated;
