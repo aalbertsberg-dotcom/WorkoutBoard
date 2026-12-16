@@ -70,4 +70,23 @@ end
 $$;
 revoke all on function public.workset_save_classic_workout(jsonb,jsonb,jsonb,jsonb,timestamptz) from public,anon,authenticated;
 grant execute on function public.workset_save_classic_workout(jsonb,jsonb,jsonb,jsonb,timestamptz) to authenticated;
+-- Cancellation must observe the same revision and never remove a completed row.
+create function public.workset_cancel_classic_workout(p_id uuid,p_revision timestamptz)
+returns boolean language plpgsql security invoker set search_path='' as $
+declare actor uuid:=auth.uid(); w public.workout_logs; h public.training_sessions;
+begin
+ if actor is null or p_id is null or p_revision is null then raise exception 'Observed owner revision required' using errcode='42501';end if;
+ select * into w from public.workout_logs where id=p_id and user_id=actor for update;
+ if not found or w.updated_at is distinct from p_revision or w.completed_at is not null then raise exception 'Classic workout changed' using errcode='40001';end if;
+ select * into h from public.training_sessions where legacy_log_id=w.id and user_id=actor for update;
+ if found then
+  if h.completed_at is not null or h.updated_at is distinct from w.updated_at then raise exception 'Classic history changed' using errcode='40001';end if;
+  delete from public.training_sessions where id=h.id and user_id=actor;
+ end if;
+ delete from public.workout_logs where id=w.id and user_id=actor;
+ return true;
+end
+$;
+revoke all on function public.workset_cancel_classic_workout(uuid,timestamptz) from public,anon,authenticated;
+grant execute on function public.workset_cancel_classic_workout(uuid,timestamptz) to authenticated;
 commit;
