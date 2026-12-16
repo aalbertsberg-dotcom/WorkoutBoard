@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {newQueuedRow,versionedQueueClient,testRevision} from './helpers/versionedQueueClient.js'
 
 const local=new Map()
 globalThis.localStorage={
@@ -19,13 +20,11 @@ const {persistWorkoutDraft,recoverWorkoutDraft,clearWorkoutDraft}=await import('
 test('An offline workout is persistently queued and only the newest edit remains',async()=>{
   await hydrateOfflineQueue()
   const first=await upsertOfflineFirst(null,{
-    userId:'athlete-test',table:'planned_workouts',
-    payload:{id:'workout-1',note:'first'},dedupeKey:'planned:workout-1'
+    ...newQueuedRow('athlete-test','planned_workouts',{id:'workout-1',note:'first'},{dedupeKey:'planned:workout-1'})
   })
   assert.equal(first.offline,true)
   const newer=await upsertOfflineFirst(null,{
-    userId:'athlete-test',table:'planned_workouts',
-    payload:{id:'workout-1',note:'newer'},dedupeKey:'planned:workout-1'
+    ...newQueuedRow('athlete-test','planned_workouts',{id:'workout-1',note:'newer'},{dedupeKey:'planned:workout-1'})
   })
   assert.equal(newer.offline,true)
   assert.equal(getPendingOfflineCount('athlete-test'),1)
@@ -36,7 +35,7 @@ test('An offline workout is persistently queued and only the newest edit remains
 test('Only one concurrent reconnect sync sends a queued workout',async()=>{
   let attempts=0
   globalThis.navigator.onLine=true
-  const supabase={from:()=>({upsert:async()=>{attempts++;await new Promise(r=>setTimeout(r,10));return {error:null}}})}
+  const supabase=versionedQueueClient({onWrite:async()=>{attempts++;await new Promise(r=>setTimeout(r,10));return null}})
   const [a,b]=await Promise.all([
     syncOfflineQueue(supabase,'athlete-test'),
     syncOfflineQueue(supabase,'athlete-test')
@@ -48,12 +47,12 @@ test('Only one concurrent reconnect sync sends a queued workout',async()=>{
 })
 
 test('Rejected server writes stay queued for review and a later retry',async()=>{
-  await queueUpsert({userId:'athlete-test',table:'planned_workouts',payload:{id:'workout-2'}})
-  const rejected={from:()=>({upsert:async()=>({error:{message:'row rejected'}})})}
+  await queueUpsert(newQueuedRow('athlete-test','planned_workouts',{id:'workout-2'}))
+  const rejected=versionedQueueClient({onWrite:async()=>({message:'row rejected'})})
   const bad=await syncOfflineQueue(rejected,'athlete-test')
   assert.match(bad.error.message,/rejected/)
   assert.equal(getPendingOfflineCount('athlete-test'),1)
-  const accepted={from:()=>({upsert:async()=>({error:null})})}
+  const accepted=versionedQueueClient()
   const good=await syncOfflineQueue(accepted,'athlete-test')
   assert.equal(good.synced,1)
   assert.equal(getPendingOfflineCount('athlete-test'),0)
@@ -87,12 +86,12 @@ test('Release requires pending workout protection, cache-versioning, and crash r
 
 test('On reconnect, pending edits flush before a new online edit is sent',async()=>{
   globalThis.navigator.onLine=false
-  await queueUpsert({userId:'athlete-test',table:'planned_workouts',payload:{id:'workout-3',note:'older'}})
+  await queueUpsert(newQueuedRow('athlete-test','planned_workouts',{id:'workout-3',note:'older'}))
   globalThis.navigator.onLine=true
   const sent=[]
-  const supabase={from:()=>({upsert:async payload=>{sent.push(payload.note);return {error:null}}})}
+  const supabase=versionedQueueClient({onWrite:async(_,payload)=>{sent.push(payload.note);return null}})
   const current=await upsertOfflineFirst(supabase,{
-    userId:'athlete-test',table:'planned_workouts',payload:{id:'workout-3',note:'newest'}
+    userId:'athlete-test',table:'planned_workouts',payload:{id:'workout-3',user_id:'athlete-test',updated_at:'2026-12-15T11:00:00Z',note:'newest'},baseRevision:{kind:'update',updatedAt:testRevision}
   })
   assert.equal(current.error,null)
   assert.deepEqual(sent,['older','newest'])
@@ -146,11 +145,11 @@ test('Offline save is explicitly rejected when both storage engines are unavaila
 })
 test('Syncing one account leaves another account’s queued changes untouched',async()=>{
   globalThis.navigator.onLine=false
-  await queueUpsert({userId:'athlete-A',table:'planned_workouts',payload:{id:'a1'}})
-  await queueUpsert({userId:'athlete-B',table:'planned_workouts',payload:{id:'b1'}})
+  await queueUpsert(newQueuedRow('athlete-A','planned_workouts',{id:'a1'}))
+  await queueUpsert(newQueuedRow('athlete-B','planned_workouts',{id:'b1'}))
   globalThis.navigator.onLine=true
   const saved=[]
-  const supabase={from:()=>({upsert:async payload=>{saved.push(payload.id);return {error:null}}})}
+  const supabase=versionedQueueClient({onWrite:async(_,payload)=>{saved.push(payload.id);return null}})
   const result=await syncOfflineQueue(supabase,'athlete-A')
   assert.equal(result.synced,1)
   assert.deepEqual(saved,['a1'])
