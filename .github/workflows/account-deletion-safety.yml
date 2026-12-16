@@ -35,7 +35,7 @@ jobs:
       - name: Verify shared-record preflight with synthetic accounts
         env:
           PGPASSWORD: test-only
-        run: psql -h localhost -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/account-deletion-shared-record-guard.sql
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/account-deletion-shared-record-guard.sql
   authenticated-request:
     runs-on: ubuntu-24.04
     env:
@@ -47,7 +47,7 @@ jobs:
       - name: Verify authenticated deletion request and admin visibility
         env:
           PGPASSWORD: test-only
-        run: psql -h localhost -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/account-deletion-request.sql
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/account-deletion-request.sql
   content-reporting:
     runs-on: ubuntu-24.04
     env:
@@ -59,7 +59,7 @@ jobs:
       - name: Verify report evidence authorization
         env:
           PGPASSWORD: test-only
-        run: psql -h localhost -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-reporting.sql
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-reporting.sql
   user-blocking:
     runs-on: ubuntu-24.04
     env:
@@ -71,7 +71,7 @@ jobs:
       - name: Verify user blocking and legacy write boundaries
         env:
           PGPASSWORD: test-only
-        run: psql -h localhost -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-blocking.sql
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-blocking.sql
   deletion-admin-preflight:
     runs-on: ubuntu-24.04
     env:
@@ -83,7 +83,7 @@ jobs:
       - name: Verify administrator deletion preflight authorization and counts
         env:
           PGPASSWORD: test-only
-        run: psql -h localhost -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/account-deletion-admin-preflight.sql
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/account-deletion-admin-preflight.sql
 
       - name: Verify final deletion fails safely during concurrent writes
         env:
