@@ -44,9 +44,10 @@ set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 do $$declare b uuid:='00000000-0000-4000-8000-000000000002';begin
  if (select count(*) from public.workset_chat_messages)<>3 then raise exception 'Preblock messages missing';end if;
- if not public.workset_set_user_block(b,true,auth.uid()) then raise exception 'Block failed';end if;
+ if not public.workset_set_user_block(b,true,auth.uid(),'Teammate') then raise exception 'Block failed';end if;
  if not public.workset_set_user_block(b,true,auth.uid()) then raise exception 'Block retry failed';end if;
  if (select count(*) from public.workset_user_blocks)<>1 then raise exception 'Duplicate block';end if;
+ if (select blocked_display_name from public.workset_user_blocks)<>'Teammate' then raise exception 'Contact label not preserved';end if;
  if exists(select 1 from public.workset_friendships) then raise exception 'Blocked friend visible';end if;
  if (select count(*) from public.workset_chats)<>1 or (select count(*) from public.workset_chat_messages)<>1 then raise exception 'Direct or group visibility wrong';end if;
  if (select count(*) from public.community_activity)<>1 or exists(select 1 from public.workset_notifications) then raise exception 'Feed or notification still visible';end if;
@@ -83,5 +84,5 @@ do $$begin
 end$$;
 reset role;
 do $$begin
- if has_function_privilege('anon','public.workset_set_user_block(uuid,boolean,uuid)','execute') or has_function_privilege('authenticated','workset_block_private.pair_blocked(uuid,uuid)','execute') then raise exception 'Overbroad function privilege';end if;
+ if has_function_privilege('anon','public.workset_set_user_block(uuid,boolean,uuid,text)','execute') or has_function_privilege('authenticated','workset_block_private.pair_blocked(uuid,uuid)','execute') then raise exception 'Overbroad function privilege';end if;
 end$$;
