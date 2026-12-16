@@ -1,7 +1,8 @@
 -- STAGING ONLY. Install after claim and shared-record guard schemas.
 -- No automatic processing or production migration. Requires Auth ban first.
 begin;
-alter table workset_private.account_deletion_claims add column drain_until timestamptz;
+alter table workset_private.account_deletion_claims add column drain_until timestamptz,
+ add column final_authorized_until timestamptz;
 create function workset_private.deletion_service_plan(p_target uuid,p_operation uuid,p_action text)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare cutoff timestamptz; objects jsonb;
@@ -24,7 +25,7 @@ begin
   delete from auth.sessions where user_id=p_target;
   -- Every explicit revocation restarts the drain. Resume with media action.
   cutoff:=now()+interval '48 hours';
-  update workset_private.account_deletion_claims set drain_until=cutoff where user_id=p_target;
+  update workset_private.account_deletion_claims set drain_until=cutoff,final_authorized_until=null where user_id=p_target;
   return jsonb_build_object('ready',false,'drain_until',cutoff);
  end if;
  if cutoff is null or cutoff>now() then
@@ -48,7 +49,10 @@ begin
  if p_action='media' then return jsonb_build_object('ready',true,'objects',objects);end if;
  if jsonb_array_length(objects)>0 then raise exception 'Storage removal not confirmed' using errcode='23514';end if;
  delete from public.progress_photos where user_id=p_target;
- return jsonb_build_object('ready',true);
+ -- The final Auth trigger requires a fresh, account-bound authorization.
+ update workset_private.account_deletion_claims set final_authorized_until=clock_timestamp()+interval '5 minutes'
+ where user_id=p_target and operation_id=p_operation;
+ return jsonb_build_object('ready',true,'authorized_until',(select final_authorized_until from workset_private.account_deletion_claims where user_id=p_target));
 end
 $$;
 revoke all on function workset_private.deletion_service_plan(uuid,uuid,text) from public,anon,authenticated;
