@@ -3,7 +3,7 @@ import {supabase} from './supabase'
 import {confirmWorkset} from './worksetDialogs'
 import {readOwnedRecoveryQueue,inspectDiaryConflict,keepAccountWorkoutConflict,readWorkoutRecoveryCopies,isOnline} from './offline.js'
 
-const label=table=>table==='planned_workouts'?'Workout plan':'Completed workout'
+const label=table=>table==='planned_workouts'?'Workout plan':table==='session_results'?'Shared workout result':'Completed workout'
 const details=row=>!row?'No matching account record':[
  row.title||'Workout',row.status||null,row.session_date||row.scheduled_date,
  row.total_volume!=null?Number(row.total_volume).toLocaleString()+' lb':null,
@@ -21,7 +21,7 @@ export default function WorkoutConflictRecovery({userId,onResolved}){
  useEffect(()=>{
   mounted.current=true
   let live=true
-  const load=async()=>{try{const rows=await readOwnedRecoveryQueue(userId);if(live){setOps(rows.filter(op=>op.needsReview&&['planned_workouts','training_sessions'].includes(op.table)));setCopies(readWorkoutRecoveryCopies(userId))}}catch{if(live)setNotice('Saved edits could not be loaded. They have not been removed.')}}
+  const load=async()=>{try{const rows=await readOwnedRecoveryQueue(userId);if(live){setOps(rows.filter(op=>op.needsReview&&['planned_workouts','training_sessions','session_results'].includes(op.table)));setCopies(readWorkoutRecoveryCopies(userId))}}catch{if(live)setNotice('Saved edits could not be loaded. They have not been removed.')}}
   void load()
   window.addEventListener('workset:offline-change',load)
   window.addEventListener('focus',load)
