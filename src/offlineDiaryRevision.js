@@ -1,0 +1,46 @@
+// Optimistic concurrency for explicitly revision-aware diary edits.
+// Never infer an observed server revision from the timestamp of the new edit.
+const tables=new Set(['nutrition_entries','hydration_entries','nutrition_foods'])
+export const isRevisionGuarded=op=>tables.has(op?.table)&&op?.onConflict==='id'&&op?.baseRevision!=null
+const validTime=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))
+export const diaryBaseRevision=row=>!row?{kind:'insert'}:validTime(row.updated_at)?{kind:'update',updatedAt:row.updated_at}:{kind:'unknown'}
+export const replayConflict=()=>Object.assign(new Error('A food or water record changed on another device. Your offline edit is preserved for review.'),{code:'WORKSET_REPLAY_CONFLICT'})
+function equal(a,b){
+ if(a===b)return true
+ if(a&&b&&typeof a==='object'&&typeof b==='object'){
+  if(Array.isArray(a)!==Array.isArray(b))return false
+  const keys=Object.keys(a)
+  return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&equal(a[k],b[k]))
+ }
+ return false
+}
+function applied(row,payload){
+ return Object.entries(payload).every(([key,value])=>value===undefined||
+  (['created_at','updated_at','deleted_at'].includes(key)&&validTime(value)&&validTime(row[key])
+   ?Date.parse(value)===Date.parse(row[key]):equal(row[key],value)))
+}
+// An edit may have been written before the network acknowledgement was lost.
+// Accept only an exact match; otherwise a changed/deleted row is a conflict.
+export async function replayDiaryEdit(client,op,{canWrite=()=>true}={}){
+ const {table,userId,payload,baseRevision:base}=op
+ const fail=()=>({data:null,error:replayConflict()})
+ const ownerError=()=>({data:null,error:new Error('Account or queued edit changed. Pending edits remain saved.')})
+ if(!isRevisionGuarded(op)||!payload?.id||payload.user_id!==userId||!validTime(payload.updated_at))return fail()
+ if(!canWrite())return ownerError()
+ const read=await client.from(table).select('*').eq('id',payload.id).eq('user_id',userId).maybeSingle()
+ if(read.error)return read
+ if(!canWrite())return ownerError()
+ const row=read.data
+ if(row){
+  if(row.id!==payload.id||row.user_id!==userId)return fail()
+  if(applied(row,payload))return {data:row,error:null,alreadyApplied:true}
+  if(base.kind!=='update'||!validTime(base.updatedAt)||!validTime(row.updated_at)||Date.parse(base.updatedAt)!==Date.parse(row.updated_at))return fail()
+  const result=await client.from(table).update(payload).eq('id',payload.id).eq('user_id',userId).eq('updated_at',row.updated_at).select('*')
+  if(result.error)return result
+  return result.data?.length===1&&result.data[0].id===payload.id?{data:result.data[0],error:null}:fail()
+ }
+ if(base.kind!=='insert')return fail()
+ const result=await client.from(table).upsert(payload,{onConflict:'id',ignoreDuplicates:true}).select('*')
+ if(result.error)return result
+ return result.data?.length===1&&result.data[0].id===payload.id?{data:result.data[0],error:null}:fail()
+}
