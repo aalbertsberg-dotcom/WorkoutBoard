@@ -42,7 +42,8 @@ import MobilitySession from './mobilitySession'
 import { outdoorDistancePresentation } from './trackingRules'
 import { completedWorkoutSummary } from './workoutHistoryUtils'
 import {createQueuedPatchSaver} from './reliableSaves.js'
-import {diaryBaseRevision} from './offlineDiaryRevision.js'
+import {diaryBaseRevision,sameReviewedDiaryRow} from './offlineDiaryRevision.js'
+import {classicBase,classicDraft,classicDraftEnvelope} from './classicDraftRevision.js'
 import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
 import { androidBackAction } from './androidNavigation'
@@ -1199,6 +1200,10 @@ function App() {
   const [saveState,setSaveState] = useState('Saved')
   const [inviteState,setInviteState] = useState('')
   const [log,setLog] = useState(() => makeLog('andy-hybrid-12',1,'Squat',0))
+  const classicDraftRef=useRef(null)
+  const classicSaveLock=useRef(false)
+  const classicHistoryKnownRef=useRef(false)
+  const [classicReview,setClassicReview]=useState(null)
 
   const [inboxRequest,setInboxRequest] = useState({id:0,view:'notifications',chatId:null,groupId:null})
   const [togetherReady,setTogetherReady] = useState(null)
@@ -1830,6 +1835,7 @@ function App() {
       const storedCache=readOfflineState(userId,'app-core',null)
       const cached=storedCache||{}
       const restoreCached=()=>{
+        classicHistoryKnownRef.current=false
         const cancelledIds=cancelledWorkoutIds(userId)
         const opts={preferredId:getActiveWorkoutId(userId),cancelledIds,
           cancelledBefore:getWorkoutCancellationBarrier(userId)}
@@ -1877,7 +1883,7 @@ function App() {
       const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const before=await capturePendingWorkoutReads(userId)
       if(cancelled)return
-      const [{data:profileData,error:profileError},{data:oneRmData,error:oneRmError},{data:tmData,error:tmError},{data:logsData},{data:todayPlans,error:plansError},{data:overnightPlans,error:overnightError},{data:trackingData,error:trackingError},{data:flexCompleted,error:historyError},{data:libraryRows,error:libraryError}] = await readStartupBatch(signal=>Promise.all([
+      const [{data:profileData,error:profileError},{data:oneRmData,error:oneRmError},{data:tmData,error:tmError},{data:logsData,error:logsError},{data:todayPlans,error:plansError},{data:overnightPlans,error:overnightError},{data:trackingData,error:trackingError},{data:flexCompleted,error:historyError},{data:libraryRows,error:libraryError}] = await readStartupBatch(signal=>Promise.all([
         supabase.from('profiles').select('*').eq('id',userId).single().abortSignal(signal),
         supabase.from('one_rep_maxes').select('*').eq('user_id',userId).maybeSingle().abortSignal(signal),
         supabase.from('training_maxes').select('*').eq('user_id',userId).maybeSingle().abortSignal(signal),
@@ -1928,6 +1934,7 @@ function App() {
       if (cancelled) return
       updateImportedPrograms(libraryRows||[])
 
+      classicHistoryKnownRef.current=!logsError
       const rows = logsData || []
       const profileProgram = profileData?.active_program
       const metaProgram = session.user.user_metadata?.active_program
@@ -2663,21 +2670,32 @@ function App() {
     [history,workoutProgram.dbName]
   )
 
+  const classicKey=session?.user?.id?`wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`:null
   useEffect(() => {
-    if (!session?.user || dataLoading) return
-    const found = workoutRows.find(row => row.week === week && row.lift === lift)
-    const cacheKey = `wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`
-    let cached = null
-    try { cached = JSON.parse(localStorage.getItem(cacheKey) || 'null') } catch {}
-    setLog(normalizeLog(found?.workout || cached || null,workoutProgramId,week,lift,tm))
-    setSaveState('Saved')
-  },[workoutProgramId,week,lift,workoutRows,tm,dataLoading,session?.user?.id])
-
-  useEffect(() => {
-    if (!session?.user || dataLoading) return
-    const cacheKey = `wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`
-    try { localStorage.setItem(cacheKey,JSON.stringify(log)) } catch {}
-  },[log,session?.user?.id,dataLoading,workoutProgramId,week,lift])
+    if (!classicKey || dataLoading) return
+    const found=workoutRows.find(row=>row.week===week&&row.lift===lift)
+    const previous=classicDraftRef.current
+    // A refresh or changed training max must not replace a dirty draft.
+    if(previous?.key===classicKey&&(previous.dirty||classicSaveLock.current||saveState==='Unsaved'))return
+    let raw=null
+    try{raw=JSON.parse(localStorage.getItem(classicKey)||'null')}catch{}
+    const selected=classicDraft(raw,found,classicHistoryKnownRef.current,value=>normalizeLog(value,workoutProgramId,week,lift,tm))
+    classicDraftRef.current={key:classicKey,base:selected.base,dirty:selected.dirty,loaded:selected.workout}
+    setClassicReview(null)
+    setLog(selected.workout)
+    setSaveState(selected.dirty?'Saved draft — review or save':'Saved')
+  },[workoutProgramId,week,lift,workoutRows,tm,dataLoading,classicKey])
+  useEffect(()=>{
+    const draft=classicDraftRef.current
+    if(!classicKey||dataLoading||draft?.key!==classicKey)return
+    // Skip the render in which a different draft was just loaded.
+    if(draft.loaded!==null&&log!==draft.loaded)return
+    draft.loaded=null
+    if(saveState==='Unsaved')draft.dirty=true
+    if(!draft.dirty)return
+    try{localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(draft.base,log,true)))}
+    catch{setSaveState('Draft storage unavailable — keep this workout open')}
+  },[log,classicKey,dataLoading,saveState])
 
   const completedByWeek = useMemo(() => {
     const map = {}
@@ -3204,81 +3222,66 @@ function App() {
     }))
   }
 
-  const saveSharedResult = async payload => {
-    if (!activeSession?.id || !session?.user || !sharedWorkoutActive) return
-    const metrics = metricsForWorkout(payload,workoutProgramId,week,lift)
-    await supabase.from('session_results').upsert({
-      session_id:activeSession.id,
-      user_id:session.user.id,
-      workout:withoutExerciseFeedback(payload),
-      total_volume:Math.round(metrics.volume),
-      estimated_1rm:metrics.estimated1rm || null,
-      completed_at:payload.complete ? payload.savedAt : null,
-      updated_at:new Date().toISOString(),
-    },{onConflict:'session_id,user_id'})
+  const readClassicAccount=async()=>{
+    if(!session?.user||navigator.onLine===false)throw Error('Reconnect to review your workout.')
+    const owner=session.user.id
+    const result=await supabase.from('workout_logs').select('*').eq('user_id',owner).eq('program',workoutProgram.dbName).eq('week',week).eq('lift',lift).maybeSingle()
+    if(result.error||activeOneRmUserRef.current!==owner)throw Error('Account workout could not be verified.')
+    return result.data||null
   }
-
+  const reviewClassicDraft=async()=>{
+    const draft=classicDraftRef.current
+    if(!draft||draft.key!==classicKey)return
+    try{
+      const server=await readClassicAccount()
+      if(classicDraftRef.current!==draft||draft.key!==classicKey)return
+      setClassicReview({key:classicKey,server,local:log})
+    }catch(error){setSaveState(error.message)}
+  }
+  const resolveClassicDraft=async choice=>{
+    const draft=classicDraftRef.current,review=classicReview
+    if(!draft||review?.key!==classicKey||draft.key!==classicKey||!sameReviewedDiaryRow(log,review.local))return
+    try{
+      const server=await readClassicAccount()
+      if(classicDraftRef.current!==draft||!sameReviewedDiaryRow(server,review.server))throw Error('Workout changed again. Review the versions.')
+      if(choice==='device'&&(!server||server.completed_at))throw Error('Missing or completed workouts cannot be overwritten. Use workout history corrections or start a new workout.')
+      const archive=readOfflineState(session.user.id,'classic-draft-recovery-v1',[])
+      if(!writeOfflineState(session.user.id,'classic-draft-recovery-v1',[{key:classicKey,workout:log,base:draft.base,savedAt:new Date().toISOString()},...(Array.isArray(archive)?archive:[])]))throw Error('Could not preserve the recovery copy.')
+      const next=choice==='device'?log:normalizeLog(server?.workout||null,workoutProgramId,week,lift,tm)
+      const base=classicBase(server)
+      localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(base,next,choice==='device')))
+      classicDraftRef.current={key:classicKey,base,dirty:choice==='device',loaded:next}
+      setClassicReview(null);setLog(next);setSaveState(choice==='device'?'Saved draft — tap Save draft or Finish':'Saved')
+    }catch(error){setSaveState(error.message)}
+  }
   const saveWorkout = async (complete=false) => {
-    if (!session?.user) return null
+    if(!session?.user||classicSaveLock.current)return null
+    const owner=session.user.id,draft=classicDraftRef.current
+    if(!draft||draft.key!==classicKey){setSaveState('Workout draft not ready');return null}
+    draft.dirty=true
+    try{localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(draft.base,log,true)))}
+    catch{setSaveState('Draft storage unavailable — keep this workout open');return null}
+    if(navigator.onLine===false){setSaveState('Saved on device — reconnect to save');return null}
+    if(draft.base.kind==='unknown'){setSaveState('Saved draft — review needed');return null}
+    classicSaveLock.current=true
     setSaveState('Saving…')
-    const now = new Date().toISOString()
+    try{
+    const now=new Date().toISOString()
     const classicTrack=trackedProgramsInfo.find(info=>info.kind==='classic'&&info.programId===workoutProgramId)
-    const payload = {
-      ...log,complete,savedAt:now,week,lift,phase:plan.phase,program:workoutProgram.name,
-      ...(classicTrack?{
-        tracking_program_key:classicTrack.key,
-        tracking_workout_key:`${classicTrack.key}|w${week}|${String(lift).toLowerCase()}`
-      }:{})
-    }
-
-    // Classic workout_logs has one row per program/week/lift. When a new tracked
-    // run starts over, detach the old completed durable session before reusing
-    // that legacy row so historical runs remain intact.
-    if(classicTrack){
-      const {data:priorLegacy}=await supabase.from('workout_logs').select('id,completed_at')
-        .eq('user_id',session.user.id).eq('program',workoutProgram.dbName).eq('week',week).eq('lift',lift).maybeSingle()
-      if(priorLegacy?.id && priorLegacy.completed_at && new Date(priorLegacy.completed_at).getTime()<new Date(classicTrack.startedAt||0).getTime()){
-        await supabase.from('training_sessions').update({legacy_log_id:null}).eq('legacy_log_id',priorLegacy.id).not('completed_at','is',null)
-      }
-    }
-
-    const {data,error} = await supabase.from('workout_logs').upsert({
-      user_id:session.user.id,
-      program:workoutProgram.dbName,
-      week,
-      lift,
-      workout_date:localDateKey(),
-      workout:payload,
-      completed_at:complete ? now : null,
-      updated_at:now,
-    },{onConflict:'user_id,program,week,lift'}).select().single()
-
-    if (error || !data) {
-      setSaveState('Save failed')
+    const payload={...log,complete,savedAt:now,week,lift,phase:plan.phase,program:workoutProgram.name,
+      ...(classicTrack?{tracking_program_key:classicTrack.key,tracking_workout_key:`${classicTrack.key}|w${week}|${String(lift).toLowerCase()}`}:{})}
+    const workoutMetrics=metricsForWorkout(payload,workoutProgramId,week,lift)
+    const sharedId=sharedWorkoutActive&&activeSession?activeSession.id:null
+    const row={user_id:owner,program:workoutProgram.dbName,week,lift,workout_date:localDateKey(),workout:payload,completed_at:complete?now:null,updated_at:now}
+    const historyRow={user_id:owner,shared_session_id:sharedId,title:lift+' Day',program:workoutProgram.dbName,week,primary_lift:lift,session_date:row.workout_date,workout:payload,total_volume:Math.round(workoutMetrics.volume),estimated_1rm:workoutMetrics.estimated1rm||null,bodyweight:Number(payload.bodyweight||0)||null,completed_at:row.completed_at,updated_at:now}
+    const sharedRow=sharedId?{session_id:sharedId,user_id:owner,workout:withoutExerciseFeedback(payload),total_volume:historyRow.total_volume,estimated_1rm:historyRow.estimated_1rm,completed_at:row.completed_at,updated_at:now}:null
+    const result=await supabase.rpc('workset_save_classic_workout',{p_log:row,p_base:draft.base,p_history:historyRow,p_shared:sharedRow,p_restart_after:classicTrack?.startedAt||null})
+    const data=result.data?.log,durableSession=result.data?.session
+    if(result.error||!data?.id||!durableSession?.id||data.user_id!==owner||durableSession.user_id!==owner){
+      if(classicDraftRef.current===draft)setSaveState(result.error?.code==='40001'?'Saved draft — review needed':'Saved draft — server save not confirmed')
       return null
     }
-
-    await saveSharedResult(payload)
-
-    // Platform v2 dual-write. If the new tables are not deployed yet, legacy saving still succeeds.
-    const workoutMetrics = metricsForWorkout(payload,workoutProgramId,week,lift)
-    const {data:durableSession} = await supabase.from('training_sessions').upsert({
-      legacy_log_id:data.id,
-      user_id:session.user.id,
-      shared_session_id:sharedWorkoutActive && activeSession ? activeSession.id : null,
-      title:lift + ' Day',
-      program:workoutProgram.dbName,
-      week,
-      primary_lift:lift,
-      session_date:localDateKey(),
-      workout:payload,
-      total_volume:Math.round(workoutMetrics.volume),
-      estimated_1rm:workoutMetrics.estimated1rm || null,
-      bodyweight:Number(payload.bodyweight || 0) || null,
-      started_at:data.created_at || now,
-      completed_at:complete ? now : null,
-      updated_at:now,
-    },{onConflict:'legacy_log_id'}).select().maybeSingle()
+    if(activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
 
     if (complete && durableSession && profile?.community_opt_in) {
       await supabase.from('community_activity').upsert({
@@ -3300,10 +3303,14 @@ function App() {
       },{onConflict:'training_session_id'})
     }
 
+    draft.base=classicBase(data);draft.dirty=false;draft.loaded=payload
+    try{localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(draft.base,payload,false)))}catch{}
     setLog(payload)
     setHistory(rows => [data,...rows.filter(row => row.id !== data.id && !(row.program === workoutProgram.dbName && row.week === week && row.lift === lift))])
     setSaveState('Saved')
     return {...data,durableSession}
+    }catch(error){if(classicDraftRef.current===draft)setSaveState('Saved draft — server save not confirmed');return null}
+    finally{classicSaveLock.current=false}
   }
 
   useEffect(() => {
@@ -3354,17 +3361,17 @@ function App() {
   const cancelClassicWorkout = async () => {
     if(!session?.user || classicCancelling)return
     setClassicCancelling(true)
-    const cacheKey=`wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`
-    try { localStorage.removeItem(cacheKey) } catch {}
-
-    const {data:existing}=await supabase.from('workout_logs').select('id,completed_at')
-      .eq('user_id',session.user.id).eq('program',workoutProgram.dbName).eq('week',week).eq('lift',lift).maybeSingle()
-
-    if(existing?.id && !existing.completed_at){
-      await supabase.from('training_sessions').delete().eq('legacy_log_id',existing.id).is('completed_at',null)
-      await supabase.from('workout_logs').delete().eq('id',existing.id).is('completed_at',null)
-      setHistory(rows=>rows.filter(row=>row.id!==existing.id))
-    }
+    const draft=classicDraftRef.current
+    try{
+      if(!draft||draft.key!==classicKey||draft.base.kind==='unknown'||navigator.onLine===false)throw Error('Reconnect and review the draft before cancelling.')
+      if(draft.base.kind==='update'){
+        const {data,error}=await supabase.rpc('workset_cancel_classic_workout',{p_id:draft.base.id,p_revision:draft.base.updatedAt})
+        if(error||data!==true)throw Error('Workout changed; review before cancelling.')
+        setHistory(rows=>rows.filter(row=>row.id!==draft.base.id))
+      }
+      localStorage.removeItem(classicKey)
+      draft.dirty=false;draft.base={kind:'insert'}
+    }catch(error){setSaveState(error.message);setClassicCancelConfirm(false);setClassicCancelling(false);return}
 
     setLog(makeLog(workoutProgramId,week,lift,tm))
     setSaveState('Saved')
@@ -4445,6 +4452,8 @@ function App() {
             </details>
 
             <div className="save-line">● {saveState}</div>
+            {saveState!=='Saved'&&saveState!=='Saving…'&&<div className="row-actions"><button type="button" className="secondary-action" onClick={()=>saveWorkout(false)}>Save draft</button><button type="button" className="secondary-action" onClick={reviewClassicDraft}>Review versions</button></div>}
+            {classicReview?.key===classicKey&&<section className="nutrition-review-alert"><strong>Classic workout draft</strong><details><summary>Device version</summary><pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(classicReview.local,null,2)}</pre></details><details><summary>Account version</summary><pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(classicReview.server?.workout||null,null,2)}</pre></details>{classicReview.server&&!classicReview.server.completed_at&&<button type="button" onClick={()=>resolveClassicDraft('device')}>Keep device progress</button>}<button type="button" onClick={()=>resolveClassicDraft('account')}>Keep account and preserve recovery copy</button><button type="button" onClick={()=>setClassicReview(null)}>Review later</button></section>}
             {!log.complete&&<button type="button" className="secondary-action cancel-workout-button" onClick={()=>setClassicCancelConfirm(true)}>Cancel workout</button>}
             {classicCancelConfirm&&<DialogPortal label="Cancel this workout?" onDismiss={()=>{if(!classicCancelling)setClassicCancelConfirm(false)}}><section className="cancel-workout-confirm">
               <strong>Cancel this workout?</strong>
