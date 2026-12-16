@@ -1,6 +1,6 @@
 import {durableRead,durableWrite} from './durableStore.js'
 import {assertCloudNutrition} from './deviceNutrition.js'
-import {isRevisionGuarded,replayDiaryEdit} from './offlineDiaryRevision.js'
+import {isRevisionGuarded,replayDiaryEdit,diaryBaseRevision,sameReviewedDiaryRow} from './offlineDiaryRevision.js'
 
 // Every pending upsert is persisted before the UI reports "Saved offline".
 // The v1 localStorage queue is imported automatically on first 2.6.6 run.
@@ -125,7 +125,7 @@ export const clearOfflineSession=()=>{try{localStorage.removeItem(SESSION_KEY)}c
 const stateKey=(userId,name)=>STATE_PREFIX+String(userId||'anonymous')+':'+name
 export function writeOfflineState(userId,name,value){
   if(!userId||!name)return
-  storageSet(stateKey(userId,name),JSON.stringify({savedAt:Date.now(),value}))
+  return storageSet(stateKey(userId,name),JSON.stringify({savedAt:Date.now(),value}))
 }
 export function readOfflineState(userId,name,fallback=null){
   if(!userId||!name)return fallback
@@ -146,12 +146,12 @@ export async function queueUpserts(operations){
     await refreshQueue()
     let queue=[...queueRead()]
     const added=[]
-    for(const {userId,table,payload,onConflict='id',dedupeKey=null,baseRevision=null} of operations){
+    for(const {userId,table,payload,onConflict='id',dedupeKey=null,baseRevision=null,needsReview=false} of operations){
       const key=dedupeKey||('upsert:'+table+':'+(payload.id||payload.measured_on||offlineUuid()))
       const previous=queue.find(op=>op.userId===userId&&op.table===table&&op.dedupeKey===key)
       // Consecutive edits of the same unsynced row retain its original base.
       const base=previous?.baseRevision||(previous&&baseRevision?{kind:'unknown'}:baseRevision)
-      const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString(),...(base?{baseRevision:base}:{})}
+      const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString(),...(base?{baseRevision:base}:{}),...((needsReview||previous?.needsReview)?{needsReview:true}:{})}
       queue=queue.filter(op=>!(op.userId===userId&&op.table===table&&op.dedupeKey===key))
       queue.push(next);added.push(next)
     }
@@ -223,7 +223,7 @@ export async function upsertOfflineFirst(supabase,{userId,table,payload,onConfli
     if(isRevisionGuarded(opts)){
       const result=await replayDiaryEdit(supabase,opts,{canWrite:()=>maySyncOwner(userId)})
       if(result.error?.code==='WORKSET_REPLAY_CONFLICT'){
-        const queued=await queueNetworkFailure(opts)
+        const queued=await queueNetworkFailure({...opts,needsReview:true})
         return {...queued,conflict:!queued.error}
       }
       if(result.error&&isOfflineError(result.error))return queueNetworkFailure(opts)
@@ -258,7 +258,18 @@ export function syncOfflineQueue(supabase,userId){
         assertQueueOwner(userId,op.payload)
         assertCloudNutrition(op.table,op.payload)
         const result=isRevisionGuarded(op)?await replayDiaryEdit(supabase,op,{canWrite:()=>maySyncOwner(userId)&&queueRead().some(item=>item.id===op.id)}):await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
-        if(result.error){lastError=result.error;if(result.error.code==='WORKSET_REPLAY_CONFLICT')continue;break}
+        if(result.error){
+          lastError=result.error
+          if(result.error.code==='WORKSET_REPLAY_CONFLICT'){
+            await exclusive(async()=>{
+              await refreshQueue()
+              if(queueRead().some(item=>item.id===op.id&&!item.needsReview))
+                await writeQueue(queueRead().map(item=>item.id===op.id?{...item,needsReview:true}:item))
+            })
+            continue
+          }
+          break
+        }
         // Don't remove a newer edit that replaced the same dedupe key while
         // this network request was in flight.
         await exclusive(async()=>{
@@ -280,6 +291,62 @@ export function syncOfflineQueue(supabase,userId){
   syncInFlight.set(userId,run)
   run.finally(()=>{if(syncInFlight.get(userId)===run)syncInFlight.delete(userId)}).catch(()=>{})
   return run
+}
+
+// Conflict review is read-only until the user explicitly chooses a version.
+// An operation ID identifies the exact local edit reviewed, not just its row.
+const reviewable=(userId,opId)=>queueRead().find(op=>op.id===opId&&op.userId===userId&&op.payload?.user_id===userId&&op.needsReview&&isRevisionGuarded(op))
+const requireReviewOwner=userId=>{if(activeSyncOwner!==userId||!isOnline())throw Error('Reconnect with the original account to review this edit.')}
+async function readReviewRow(client,op){
+ const reply=await client.from(op.table).select('*').eq('id',op.payload.id).eq('user_id',op.userId).maybeSingle()
+ if(reply.error)throw Error('Could not read the account version. Your edit is still saved.')
+ if(reply.data&&(reply.data.id!==op.payload.id||reply.data.user_id!==op.userId))throw Error('Unexpected account record')
+ return reply.data??null
+}
+export async function inspectDiaryConflict(client,userId,opId){
+ requireReviewOwner(userId)
+ await refreshOfflineQueue()
+ const op=reviewable(userId,opId)
+ if(!op)throw Error('This edit changed. Reload saved edits.')
+ assertCloudNutrition(op.table,op.payload)
+ const server=await readReviewRow(client,op)
+ requireReviewOwner(userId)
+ await refreshOfflineQueue()
+ if(!reviewable(userId,opId))throw Error('This edit changed. Reload saved edits.')
+ return {id:op.id,table:op.table,local:op.payload,server}
+}
+// Keep device: rebase the exact queued edit on the reviewed server version,
+// retaining it durably until the normal conditional replay confirms success.
+// Keep account: persist the confirmed server version before dropping the edit.
+export async function resolveDiaryConflict(client,{userId,review,choice,persistAccountVersion}){
+ requireReviewOwner(userId)
+ if(!review||!['device','account'].includes(choice))throw Error('Choose a reviewed version.')
+ return browserLock('workset-offline-sync-v2:'+userId,()=>exclusive(async()=>{
+  requireReviewOwner(userId)
+  await refreshQueue()
+  const op=reviewable(userId,review.id)
+  if(!op||op.table!==review.table||!sameReviewedDiaryRow(op.payload,review.local))throw Error('This edit changed. Review it again.')
+  const server=await readReviewRow(client,op)
+  requireReviewOwner(userId)
+  await refreshQueue()
+  if(!reviewable(userId,op.id)||!sameReviewedDiaryRow(server,review.server))throw Error('A version changed. Review it again.')
+  if(choice==='device'){
+   // A physically missing row could be a deliberate deletion. Never recreate
+   // it silently; the user can instead copy its details into a new entry.
+   if(!server)throw Error('The account record is missing. Create a new entry instead of restoring its old identifier.')
+   const base=diaryBaseRevision(server)
+   if(base.kind!=='update')throw Error('The account version has no usable revision.')
+   const replacement={...op,id:offlineUuid(),baseRevision:base,payload:{...op.payload,updated_at:new Date().toISOString()},needsReview:false}
+   assertCloudNutrition(replacement.table,replacement.payload)
+   await writeQueue(queueRead().map(item=>item.id===op.id?replacement:item))
+   return {queued:true}
+  }
+  if(typeof persistAccountVersion!=='function'||persistAccountVersion({table:op.table,id:op.payload.id,row:server})!==true)
+   throw Error('Could not save the account version locally. Your edit is still preserved.')
+  requireReviewOwner(userId)
+  await writeQueue(queueRead().filter(item=>item.id!==op.id))
+  return {queued:false}
+ }))
 }
 
 // Durable queue contents take precedence over a stale app-core snapshot after an abrupt close.
