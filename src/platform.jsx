@@ -1,3 +1,4 @@
+import {ContentReport,AdminContentReports} from './ContentReport.jsx'
 import {AdminDeletionRequests} from './AccountDeletionRequest.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {ProgramSuggestions} from './TrainingGuidance.jsx'
@@ -850,6 +851,7 @@ export function PlatformProgress({
         <div className="community-feed">{community.map(item=><article className="community-card" key={item.id}>
           <div className="community-card-head"><strong>{item.display_name}</strong><span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
           <h3>{item.title}</h3>
+          {item.user_id!==session?.user?.id&&<ContentReport key={session?.user?.id+':'+item.id} userId={session?.user?.id} kind="community_post" contentId={item.id}/>}
           {item.user_id===session?.user?.id&&<button type="button" className="community-remove-post" onClick={()=>setCommunityDeleteId(item.id)}>Remove this post</button>}
           <div className="community-stats"><span>{item.summary?.volume?Number(item.summary.volume).toLocaleString()+' lb volume':'Workout complete'}</span>{item.summary?.estimated_1rm?<span>e1RM {Math.round(item.summary.estimated_1rm)} lb</span>:null}{item.summary?.bodyweight?<span>BW {item.summary.bodyweight} lb</span>:null}</div>
         </article>)}
@@ -2151,6 +2153,7 @@ export function AdminPanel({ programs }) {
     return <section className="page-section">
       <AdminDashboardSummary />
       <AdminDeletionRequests />
+      <AdminContentReports />
       <section className="summary-grid"><div><span>Users</span><strong>{users.length}</strong></div><div><span>Completed workouts</span><strong>{totalWorkouts}</strong></div></section>
       <section className="simple-card admin-feedback-inbox">
         <div className="section-heading"><div><span className="card-label">FEEDBACK INBOX</span><h3>User feedback</h3></div><b className="feedback-count">{feedback.filter(row=>row.status!=='resolved').length}</b></div>
