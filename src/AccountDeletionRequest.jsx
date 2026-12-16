@@ -25,7 +25,7 @@ export function AccountDeletionRequest({userId}){
    const {data:identity,error:identityError}=await supabase.auth.getUser()
    if(identityError||identity?.user?.id!==userId)throw Error('Account changed')
    if(version!==generation.current)return
-   const {data,error}=await supabase.rpc('workset_request_account_deletion',{p_confirmation:'DELETE'})
+   const {data,error}=await supabase.rpc('workset_request_account_deletion',{p_confirmation:'DELETE',p_expected_user:userId})
    if(version!==generation.current)return
    if(error){
     setMessage(error.code==='42501'?'For your security, sign in again, return here, and submit the request within ten minutes. Save any unsynced work before signing out.':'Request could not be confirmed. Reopen this panel to check its status before retrying.')
