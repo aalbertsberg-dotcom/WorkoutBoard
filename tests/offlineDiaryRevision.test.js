@@ -49,9 +49,10 @@ test('identical already-applied record acknowledges a retry without duplication'
  assert.equal(result.alreadyApplied,true);assert.equal(c.writes,0);
 });
 test('new row inserts once and an intervening insert cannot be overwritten',async()=>{
+ const insert={...op,baseRevision:{kind:'insert'}};
  const c=client(null);
- assert.equal((await replayDiaryEdit(c,op)).error,null);assert.equal(c.row.amount_oz,16);
- assert.equal((await replayDiaryEdit(c,op)).alreadyApplied,true);assert.equal(c.writes,1);
+ assert.equal((await replayDiaryEdit(c,insert)).error,null);assert.equal(c.row.amount_oz,16);
+ assert.equal((await replayDiaryEdit(c,insert)).alreadyApplied,true);assert.equal(c.writes,1);
  const raced=client(null,{race:true});
  assert.equal((await replayDiaryEdit(raced,insert)).error.code,'WORKSET_REPLAY_CONFLICT');
  assert.equal(raced.row.amount_oz,40);
