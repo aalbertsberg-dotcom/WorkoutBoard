@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url'
 const staging='https://wcycxkncsnfitsgkaycq.supabase.co'
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const result=async(p,step)=>{const {data,error}=await p;if(error)throw Error(step+' failed');return data}
-const missing=e=>e?.code==='user_not_found'||e?.status===404
+const missing=e=>e?.code==='user_not_found'
 export async function fulfillDeletion(client,{target,operation,phase}){
  if(!uuid.test(target||'')||!uuid.test(operation||'')||!['prepare','finish'].includes(phase))throw Error('Exact account, operation and phase required')
  const args={p_target:target,p_operation:operation}
@@ -15,10 +15,12 @@ export async function fulfillDeletion(client,{target,operation,phase}){
  // If a hard-delete response is lost and the claim cascades away, stop for
  // operator reconciliation. Never infer success from a missing claim.
  await result(client.rpc('workset_claim_account_deletion',args),'claim')
- await plan('check')
+ const check=await plan('check')
+ if(check?.ready!==true)throw Error('Shared-record readiness not confirmed')
  if(phase==='prepare'){
   await result(client.auth.admin.updateUserById(target,{ban_duration:'8760h'}),'ban')
   const p=await plan('revoke')
+  if(p?.ready!==false||!Number.isFinite(Date.parse(p.drain_until)))throw Error('Session drain not confirmed')
   return {status:'draining',drainUntil:p.drain_until}
  }
  const media=await plan('media')
@@ -27,7 +29,7 @@ export async function fulfillDeletion(client,{target,operation,phase}){
  for(let i=0;i<media.objects.length;i+=50)
   await result(client.storage.from('workoutboard-progress').remove(media.objects.slice(i,i+50)),'storage removal')
  const final=await plan('finalize')
- if(final?.ready!==true)throw Error('Final readiness not confirmed')
+ if(final?.ready!==true||!Number.isFinite(Date.parse(final.authorized_until))||Date.parse(final.authorized_until)<=Date.now())throw Error('Final readiness not confirmed')
  const deletion=await client.auth.admin.deleteUser(target,false)
  if(deletion.error&&!missing(deletion.error))throw Error('Auth deletion not confirmed')
  const verify=await client.auth.admin.getUserById(target)
