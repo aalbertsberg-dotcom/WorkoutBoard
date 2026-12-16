@@ -28,7 +28,7 @@ function client(initial,{race=false,readError=null}={}){
     return Promise.resolve({data:[],error:null}).then(resolve,reject);
    }
   };
-  assert.equal(table,op.table);return chain;
+  assert.ok(['hydration_entries','planned_workouts','training_sessions'].includes(table));return chain;
  }};
 }
 test('older diary row is updated using account and timestamp filters',async()=>{
@@ -114,4 +114,27 @@ test('legacy diary records without base revision acknowledge exact retries only'
   assert.equal((await replayDiaryEdit(c,legacy)).error.code,'WORKSET_REPLAY_CONFLICT');
   assert.equal(c.writes,0);
  }
+});
+
+test('explicit workout revisions protect autosaves, cancellation and completed plans from concurrent edits',async()=>{
+ for(const status of ['started','skipped','completed']){
+  const local={...op,table:'planned_workouts',payload:{id:'entry',user_id:'owner',status,updated_at:now,workout:{exercises:[{name:'Squat'}]}}};
+  const remote={...local.payload,status:'completed',updated_at:later,workout:{exercises:[{name:'Bench'}]}};
+  const c=client(remote);
+  assert.equal(isRevisionGuarded(local),true);
+  assert.equal((await replayDiaryEdit(c,local)).error.code,'WORKSET_REPLAY_CONFLICT');
+  assert.equal(c.writes,0);assert.deepEqual(c.row,remote);
+  const unchanged=client({...local.payload,updated_at:old});
+  assert.equal((await replayDiaryEdit(unchanged,local)).error,null);
+  assert.equal(unchanged.row.status,status);
+ }
+});
+test('a newly created plan inserts only and cannot replace an existing plan with the same id',async()=>{
+ const local={...op,table:'planned_workouts',baseRevision:{kind:'insert'},payload:{id:'entry',user_id:'owner',updated_at:now,status:'started'}};
+ const c=client(null);
+ assert.equal((await replayDiaryEdit(c,local)).error,null);
+ assert.equal((await replayDiaryEdit(c,local)).alreadyApplied,true);
+ const different=client({...local.payload,status:'completed',updated_at:later});
+ assert.equal((await replayDiaryEdit(different,local)).error.code,'WORKSET_REPLAY_CONFLICT');
+ assert.equal(different.writes,0);
 });
