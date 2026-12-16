@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { MetconTracker } from './advancedFeatures'
 import LibraryWorkoutTimer,{libraryElapsed} from './LibraryWorkoutTimer.jsx'
-import { offlineUuid, queueUpsert, queueUpserts, pendingCompletedWorkouts, upsertOfflineFirst, isOfflineError, readOfflineState, writeOfflineState } from './offline'
+import { offlineUuid, queueUpsert, queueUpserts, pendingCompletedWorkouts, upsertOfflineFirst, isOfflineError, readOfflineState, writeOfflineState, syncOfflineQueue, readOwnedRecoveryQueue } from './offline'
 import {diaryBaseRevision} from './offlineDiaryRevision.js'
 import { OutdoorTracker, emptyOutdoorTrack, outdoorActivityKind, outdoorMetrics } from './outdoorTracking'
 import {describeOutdoorGps} from './gpsStatus.js'
@@ -962,8 +962,8 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     // Persist the exact final snapshot before attempting any network completion.
     // Keep the draft if saving fails; only clear after confirmed save or durable queue.
     await persistWorkoutDraft(planned.user_id,planned.id,finalWorkout)
-    const finishLocally=async(sessionId,sessionBase={kind:'insert'},needsReview=false)=>{
-      try {
+    // Persist the entire completion before sending it. The queue calls one
+    // transaction RPC online or on reconnect; there is no per-row fallback.
       const operations=[{
         userId:planned.user_id,
         completionGroup:planned.id,
@@ -976,11 +976,10 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         userId:planned.user_id,
         completionGroup:planned.id,
         table:'training_sessions',
-        payload:finishPayload(sessionId),
+        payload:finishPayload(generatedSessionId),
         onConflict:'id',
-        dedupeKey:'training:'+sessionId,
-        baseRevision:sessionBase,
-        needsReview,
+        dedupeKey:'training:'+generatedSessionId,
+        baseRevision:{kind:'insert'},
       }]
       if(sharedSessionId){
         operations.push({
@@ -1001,74 +1000,18 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
           dedupeKey:'session-result:'+sharedSessionId+':'+planned.user_id,
         })
       }
-      await queueUpserts(operations)
-      await clearWorkoutDraft(planned.user_id,planned.id)
-      clearWorkoutFocus(planned.user_id,planned.id)
-      }catch(error){
-        setSaveState('Finish not saved: '+(error?.message||'Storage unavailable')+'. Retry Finish.')
-        finishRequestedRef.current=false
-        setFinishing(false)
-        return
-      }
-      setSaveState('Saved offline')
-      onFinished?.({
-        title:planned.title,
-        program:planned.source_program_name||'Custom workout',
-        exercises:completedExercises,
-        sets:completedSets,
-        volume:Math.round(totalVolume),
-        strengthBaseline:Boolean(finalWorkout.strength_baseline),
-        baselinePath:finalWorkout.baseline_path||null,
-        baselineResults,
-        challengeTestResults,challengeTestWeek:Number(planned.source_week)||null,
-        trainingSessionId:sessionId,
-        sessionDate:planned.scheduled_date,completedAt:now,workout:finalWorkout,
-        outdoor:completionOutdoor,
-        offline:true,
-      })
-      setFinishing(false)
+    const added=await queueUpserts(operations)
+    let pending=true
+    if(navigator.onLine!==false){
+      try{
+        await syncOfflineQueue(supabase,planned.user_id)
+        const remaining=await readOwnedRecoveryQueue(planned.user_id)
+        pending=remaining.some(op=>op.completionGroup===planned.id||added.some(item=>item.id===op.id))
+      }catch{/* durable batch remains available for retry */}
     }
-    if(navigator.onLine===false){
-      await finishLocally(generatedSessionId)
-      return
-    }
-    const existing=await supabase.from('training_sessions').select('id').eq('planned_workout_id',planned.id).eq('user_id',planned.user_id).maybeSingle()
-    if(existing.error&&isOfflineError(existing.error)){
-      await finishLocally(generatedSessionId)
-      return
-    }
-    if(existing.error)throw existing.error
-    // Finishing from a different device must not overwrite an existing
-    // completed workout. Explicit history corrections use their own audited RPC.
-    let trainingSessionId=existing.data?.id||generatedSessionId
-    const sessionBase=existing.data?.id?{kind:'unknown'}:{kind:'insert'}
-    const completion=await upsertOfflineFirst(supabase,{
-      userId:planned.user_id,table:'training_sessions',
-      payload:finishPayload(trainingSessionId),onConflict:'id',
-      dedupeKey:'training:'+trainingSessionId,baseRevision:sessionBase,
-    })
-    let error=completion.error||null
-    if(completion.offline&&!error){
-      await finishLocally(trainingSessionId,sessionBase,Boolean(completion.conflict))
-      return
-    }
-    if(!error&&!completion.data?.id)error=new Error('Workout save could not be confirmed')
-    if (!error) {
-      const plannedResult=await upsertOfflineFirst(supabase,{
-        userId:planned.user_id,
-        table:'planned_workouts',
-        payload:{...planned,status:'completed',workout:finalWorkout,updated_at:now},
-        onConflict:'id',
-        dedupeKey:'planned:'+planned.id,
-        baseRevision:planRevision(),
-      })
-      if(plannedResult.error){
-        setSaveState('Finish failed: '+plannedResult.error.message+'. Retry Finish.')
-        finishRequestedRef.current=false
-        setFinishing(false)
-        return
-      }
-
+    const trainingSessionId=generatedSessionId
+    if(!pending){
+      try{
       if(trainingSessionId){
         const {data:communityProfile}=await supabase.from('profiles')
           .select('display_name,community_opt_in,community_display_name,community_share_bodyweight')
@@ -1095,42 +1038,19 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
           },{onConflict:'training_session_id'})
         }
       }
-      if(sharedSessionId){
-        await supabase.from('session_results').upsert({
-          session_id:sharedSessionId,
-          user_id:planned.user_id,
-          workout:withoutExerciseFeedback({
-            ...finalWorkout,
-            shared_template:planned.workout?.shared_template||planned.workout,
-            shared_meta:planned.workout?.shared_meta||null,
-          }),
-          total_volume:Math.round(totalVolume),
-          estimated_1rm:challengeTestEstimate||bestEstimated1rm||null,
-          completed_at:now,
-          updated_at:now,
-        },{onConflict:'session_id,user_id'})
-      }
-      await clearWorkoutDraft(planned.user_id,planned.id)
-      clearWorkoutFocus(planned.user_id,planned.id)
-      setSaveState(plannedResult.offline?'Saved offline':'Saved')
-      onFinished?.({
-        title:planned.title,
-        program:planned.source_program_name||'Custom workout',
-        exercises:completedExercises,
-        sets:completedSets,
-        volume:Math.round(totalVolume),
-        strengthBaseline:Boolean(finalWorkout.strength_baseline),
-        baselinePath:finalWorkout.baseline_path||null,
-        baselineResults:baselineResults,
-        challengeTestResults,challengeTestWeek:Number(planned.source_week)||null,
-        trainingSessionId,
-        sessionDate:planned.scheduled_date,completedAt:now,workout:finalWorkout,
-        outdoor:completionOutdoor,offline:Boolean(plannedResult.offline),
-      })
-    } else {
-      setSaveState('Finish failed: '+error.message+'. Retry Finish.')
-      finishRequestedRef.current=false
+      }catch{/* optional community sharing must not undo a confirmed workout */}
     }
+    await clearWorkoutDraft(planned.user_id,planned.id)
+    clearWorkoutFocus(planned.user_id,planned.id)
+    setSaveState(pending?'Saved offline':'Saved')
+    onFinished?.({
+      title:planned.title,program:planned.source_program_name||'Custom workout',
+      exercises:completedExercises,sets:completedSets,volume:Math.round(totalVolume),
+      strengthBaseline:Boolean(finalWorkout.strength_baseline),baselinePath:finalWorkout.baseline_path||null,
+      baselineResults,challengeTestResults,challengeTestWeek:Number(planned.source_week)||null,
+      trainingSessionId,sessionDate:planned.scheduled_date,completedAt:now,workout:finalWorkout,
+      outdoor:completionOutdoor,offline:pending,
+    })
     } catch(error){
       finishRequestedRef.current=false
       setSaveState('Finish not confirmed: '+(error?.message||'Connection unavailable')+'. Retry Finish; keep this workout open.')
