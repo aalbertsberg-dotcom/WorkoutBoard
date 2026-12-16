@@ -9,6 +9,8 @@ on:
       - 'docs/account-deletion-final-guard.sql'
       - 'docs/account-deletion-claim.sql'
       - 'docs/account-deletion-service.sql'
+      - 'docs/workout-correction-revision.sql'
+      - 'tests/sql/workout-correction-revision.sql'
       - 'docs/community-moderation-enforcement.sql'
       - 'tests/sql/account-deletion-admin-preflight.sql'
       - 'tests/sql/account-deletion-lock-race.sh'
@@ -89,3 +91,16 @@ jobs:
         env:
           PGPASSWORD: test-only
         run: bash tests/sql/account-deletion-lock-race.sh
+
+  workout-correction-revision:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify workout revision authorization and audit
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/workout-correction-revision.sql
