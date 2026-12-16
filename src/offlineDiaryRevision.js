@@ -52,6 +52,6 @@ export async function replayDiaryEdit(client,op,{canWrite=()=>true}={}){
  }
  if(base.kind!=='insert')return fail()
  const result=await client.from(table).upsert(payload,{onConflict:'id',ignoreDuplicates:true}).select('*')
- if(result.error)return result
+ if(result.error)return table==='training_sessions'&&result.error.code==='23505'?fail():result
  return result.data?.length===1&&result.data[0].id===payload.id?{data:result.data[0],error:null}:fail()
 }
