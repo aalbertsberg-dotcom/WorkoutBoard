@@ -841,7 +841,7 @@ export function PlatformProgress({
       </>}    </>:<>
       {ready===false?<div className="setup-needed"><span className="card-label">PLATFORM UPDATE NEEDED</span><h2>Community is ready in the app</h2><p>Run the platform-foundation SQL migration once to enable it.</p></div>:<>
         <section className="community-control">
-          <div><span className="card-label">PRIVACY</span><h3>{profile?.community_opt_in?'Community sharing is ON':'Community sharing is OFF'}</h3><p>Off is the default. Turning it on shares future workout summaries, not your email.</p></div>
+          <div><span className="card-label">PRIVACY</span><h3>{profile?.community_opt_in?'Community sharing is ON':'Community sharing is OFF'}</h3><p>Off is the default. Turning it on shares future workout summaries, your public display name and shared workout count, and lets other community members send friend requests. Your email is not shown.</p></div>
           <button className={profile?.community_opt_in?'on':''} onClick={()=>toggleCommunity(!profile?.community_opt_in)}>{profile?.community_opt_in?'Turn off':'Opt in'}</button>
         </section>
         {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>Off unless you explicitly enable it.</span></div><input type="checkbox" checked={Boolean(profile?.community_share_bodyweight)} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
