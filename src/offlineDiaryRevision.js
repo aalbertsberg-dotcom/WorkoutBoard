@@ -1,7 +1,7 @@
-// Optimistic concurrency for explicitly revision-aware diary edits.
+// Optimistic concurrency for diary edits, including legacy queued records.
 // Never infer an observed server revision from the timestamp of the new edit.
 const tables=new Set(['nutrition_entries','hydration_entries','nutrition_foods'])
-export const isRevisionGuarded=op=>tables.has(op?.table)&&op?.onConflict==='id'&&op?.baseRevision!=null
+export const isRevisionGuarded=op=>tables.has(op?.table)&&op?.onConflict==='id'
 const validTime=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))
 // PostgreSQL timestamps can carry six fractional digits. Date.parse alone
 // truncates to milliseconds; preserve the remaining precision when comparing.
@@ -30,7 +30,8 @@ function applied(row,payload){
 // An edit may have been written before the network acknowledgement was lost.
 // Accept only an exact match; otherwise a changed/deleted row is a conflict.
 export async function replayDiaryEdit(client,op,{canWrite=()=>true}={}){
- const {table,userId,payload,baseRevision:base}=op
+ const {table,userId,payload,baseRevision}=op
+ const base=baseRevision||{kind:'unknown'}
  const fail=()=>({data:null,error:replayConflict()})
  const ownerError=()=>({data:null,error:new Error('Account or queued edit changed. Pending edits remain saved.')})
  if(!isRevisionGuarded(op)||!payload?.id||payload.user_id!==userId||!validTime(payload.updated_at))return fail()
