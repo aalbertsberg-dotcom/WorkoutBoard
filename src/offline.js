@@ -1,6 +1,6 @@
 import {durableRead,durableWrite} from './durableStore.js'
 import {assertCloudNutrition} from './deviceNutrition.js'
-import {isRevisionGuarded,replayDiaryEdit,diaryBaseRevision,sameReviewedDiaryRow} from './offlineDiaryRevision.js'
+import {isRevisionGuarded,replayDiaryEdit,diaryBaseRevision,sameReviewedDiaryRow,guardedQueueOperation,isGuardedQueuedWorkout,replayConflict} from './offlineDiaryRevision.js'
 
 // Every pending upsert is persisted before the UI reports "Saved offline".
 // The v1 localStorage queue is imported automatically on first 2.6.6 run.
@@ -257,7 +257,10 @@ export function syncOfflineQueue(supabase,userId){
       try{
         assertQueueOwner(userId,op.payload)
         assertCloudNutrition(op.table,op.payload)
-        const result=isRevisionGuarded(op)?await replayDiaryEdit(supabase,op,{canWrite:()=>maySyncOwner(userId)&&queueRead().some(item=>item.id===op.id)}):await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
+        const guarded=guardedQueueOperation(op)
+        // A known workout conflict stays paused until explicit recovery.
+        if(isGuardedQueuedWorkout(op)&&op.needsReview){lastError=replayConflict(op.table);continue}
+        const result=isRevisionGuarded(guarded)?await replayDiaryEdit(supabase,guarded,{canWrite:()=>maySyncOwner(userId)&&queueRead().some(item=>item.id===op.id)}):await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
         if(result.error){
           lastError=result.error
           if(result.error.code==='WORKSET_REPLAY_CONFLICT'){
@@ -295,12 +298,18 @@ export function syncOfflineQueue(supabase,userId){
 
 // Conflict review is read-only until the user explicitly chooses a version.
 // An operation ID identifies the exact local edit reviewed, not just its row.
-const reviewable=(userId,opId)=>queueRead().find(op=>op.id===opId&&op.userId===userId&&op.payload?.user_id===userId&&op.needsReview&&isRevisionGuarded(op))
+const reviewable=(userId,opId)=>queueRead().find(op=>op.id===opId&&op.userId===userId&&op.payload?.user_id===userId&&op.needsReview&&isRevisionGuarded(guardedQueueOperation(op)))
 const requireReviewOwner=userId=>{if(activeSyncOwner!==userId||!isOnline())throw Error('Reconnect with the original account to review this edit.')}
 async function readReviewRow(client,op){
  const reply=await client.from(op.table).select('*').eq('id',op.payload.id).eq('user_id',op.userId).maybeSingle()
  if(reply.error)throw Error('Could not read the account version. Your edit is still saved.')
  if(reply.data&&(reply.data.id!==op.payload.id||reply.data.user_id!==op.userId))throw Error('Unexpected account record')
+ if(!reply.data&&op.table==='training_sessions'&&op.payload.planned_workout_id){
+  const related=await client.from(op.table).select('*').eq('planned_workout_id',op.payload.planned_workout_id).eq('user_id',op.userId).maybeSingle()
+  if(related.error)throw Error('Could not read the related account workout. Your edit is still saved.')
+  if(related.data&&(related.data.user_id!==op.userId||related.data.planned_workout_id!==op.payload.planned_workout_id))throw Error('Unexpected account workout')
+  return related.data??null
+ }
  return reply.data??null
 }
 export async function inspectDiaryConflict(client,userId,opId){
@@ -331,6 +340,7 @@ export async function resolveDiaryConflict(client,{userId,review,choice,persistA
   requireReviewOwner(userId)
   await refreshQueue()
   if(!reviewable(userId,op.id)||!sameReviewedDiaryRow(server,review.server))throw Error('A version changed. Review it again.')
+  if(isGuardedQueuedWorkout(op))throw Error('Use workout recovery to resolve this record without bypassing the history audit.')
   if(choice==='device'){
    // A physically missing row could be a deliberate deletion. Never recreate
    // it silently; the user can instead copy its details into a new entry.
@@ -347,6 +357,55 @@ export async function resolveDiaryConflict(client,{userId,review,choice,persistA
   requireReviewOwner(userId)
   await writeQueue(queueRead().filter(item=>item.id!==op.id))
   return {queued:false}
+ }))
+}
+
+// Workout recovery is intentionally separate from raw diary replacement.
+// Save the full local edit in an account-scoped recovery copy before retiring
+// a conflicted operation; never update completed history outside its audit RPC.
+const workoutRecoveryKey='workout-conflict-recovery-v1'
+export function readWorkoutRecoveryCopies(userId){
+ if(activeSyncOwner!==userId||!userId)return []
+ const copies=readOfflineState(userId,workoutRecoveryKey,[])
+ return Array.isArray(copies)?copies.filter(item=>item?.local?.user_id===userId):[]
+}
+export async function keepAccountWorkoutConflict(client,{userId,review}){
+ requireReviewOwner(userId)
+ return browserLock('workset-offline-sync-v2:'+userId,()=>exclusive(async()=>{
+  requireReviewOwner(userId);await refreshQueue()
+  const op=reviewable(userId,review?.id)
+  if(!op||!isGuardedQueuedWorkout(op)||op.table!==review.table||!sameReviewedDiaryRow(op.payload,review.local))throw Error('This workout edit changed. Review it again.')
+  const server=await readReviewRow(client,op)
+  requireReviewOwner(userId);await refreshQueue();requireReviewOwner(userId)
+  if(!reviewable(userId,op.id)||!sameReviewedDiaryRow(server,review.server))throw Error('The account workout changed. Review it again.')
+  const archived={id:op.id,table:op.table,local:op.payload,savedAt:new Date().toISOString()}
+  const copies=readWorkoutRecoveryCopies(userId)
+  if(!writeOfflineState(userId,workoutRecoveryKey,[archived,...copies.filter(item=>item.id!==op.id)]))throw Error('Could not retain the recovery copy. Your pending workout is unchanged.')
+  // Remove stale cache projections, not unrelated workouts. Root refresh
+  // will load the authoritative account records again after resolution.
+  const core=readOfflineState(userId,'app-core',null)
+  if(core){
+   const next={...core}
+   if(op.table==='planned_workouts'){
+    for(const field of ['plannedToday','resumeStandalonePlan'])if(next[field]?.id===op.payload.id)next[field]=null
+   }else{
+    for(const field of ['todayCompletedWorkouts','completedTrainingSessions'])if(Array.isArray(next[field]))
+     next[field]=next[field].filter(row=>row.id!==op.payload.id)
+   }
+   if(!writeOfflineState(userId,'app-core',next))throw Error('Could not refresh the local workout cache. Your pending workout is unchanged.')
+  }
+  requireReviewOwner(userId)
+  // Related pending completion records must be reviewed independently,
+  // rather than published automatically when their counterpart is retired.
+  const planId=op.table==='planned_workouts'?op.payload.id:op.payload.planned_workout_id
+  const next=queueRead().filter(item=>item.id!==op.id).map(item=>{
+   if(item.userId!==userId||!planId)return item
+   const related=item.table==='planned_workouts'&&item.payload?.id===planId||
+    item.table==='training_sessions'&&item.payload?.planned_workout_id===planId
+   return related?{...item,needsReview:true}:item
+  })
+  await writeQueue(next)
+  return archived
  }))
 }
 
