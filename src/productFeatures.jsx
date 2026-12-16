@@ -966,6 +966,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       try {
       const operations=[{
         userId:planned.user_id,
+        completionGroup:planned.id,
         table:'planned_workouts',
         payload:{...planned,status:'completed',workout:finalWorkout,updated_at:now},
         onConflict:'id',
@@ -973,6 +974,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         baseRevision:planRevision(),
       },{
         userId:planned.user_id,
+        completionGroup:planned.id,
         table:'training_sessions',
         payload:finishPayload(sessionId),
         onConflict:'id',
@@ -983,6 +985,8 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       if(sharedSessionId){
         operations.push({
           userId:planned.user_id,
+          completionGroup:planned.id,
+          baseRevision:{kind:'insert'},
           table:'session_results',
           payload:{
             session_id:sharedSessionId,
