@@ -1,6 +1,6 @@
 import {durableRead,durableWrite} from './durableStore.js'
 import {assertCloudNutrition} from './deviceNutrition.js'
-import {isRevisionGuarded,replayDiaryEdit,diaryBaseRevision,sameReviewedDiaryRow,guardedQueueOperation,isGuardedQueuedWorkout,replayConflict} from './offlineDiaryRevision.js'
+import {isRevisionGuarded,replayDiaryEdit,diaryBaseRevision,sameReviewedDiaryRow,guardedQueueOperation,isGuardedQueuedWorkout,replayConflict,isStrengthMaxTable} from './offlineDiaryRevision.js'
 
 // Every pending upsert is persisted before the UI reports "Saved offline".
 // The v1 localStorage queue is imported automatically on first 2.6.6 run.
@@ -146,12 +146,12 @@ export async function queueUpserts(operations){
     await refreshQueue()
     let queue=[...queueRead()]
     const added=[]
-    for(const {userId,table,payload,onConflict='id',dedupeKey=null,baseRevision=null,needsReview=false,completionGroup=null} of operations){
+    for(const {userId,table,payload,onConflict='id',dedupeKey=null,baseRevision=null,needsReview=false,completionGroup=null,strengthGroup=false} of operations){
       const key=dedupeKey||('upsert:'+table+':'+(payload.id||payload.measured_on||offlineUuid()))
       const previous=queue.find(op=>op.userId===userId&&op.table===table&&op.dedupeKey===key)
       // Consecutive edits of the same unsynced row retain its original base.
       const base=previous?.baseRevision||(previous&&baseRevision?{kind:'unknown'}:baseRevision)
-      const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString(),...(base?{baseRevision:base}:{}),...((completionGroup||previous?.completionGroup)?{completionGroup:completionGroup||previous.completionGroup}:{}),...((needsReview||previous?.needsReview)?{needsReview:true}:{})}
+      const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString(),...(base?{baseRevision:base}:{}),...((completionGroup||previous?.completionGroup)?{completionGroup:completionGroup||previous.completionGroup}:{}),...((strengthGroup||previous?.strengthGroup)?{strengthGroup:true}:{}),...((needsReview||previous?.needsReview)?{needsReview:true}:{})}
       queue=queue.filter(op=>!(op.userId===userId&&op.table===table&&op.dedupeKey===key))
       queue.push(next);added.push(next)
     }
@@ -246,6 +246,7 @@ function relatedWorkoutOperations(seed,queue){
  const owned=queue.filter(op=>op.userId===seed.userId&&op.payload?.user_id===seed.userId&&isGuardedQueuedWorkout(op))
  const tokens=op=>[
   op.completionGroup?'plan:'+op.completionGroup:null,
+  isStrengthMaxTable(op.table)?'strength:'+op.userId:null,
   op.table==='planned_workouts'&&op.payload.id?'plan:'+op.payload.id:null,
   op.table==='training_sessions'&&op.payload.planned_workout_id?'plan:'+op.payload.planned_workout_id:null,
   op.table==='training_sessions'&&op.payload.shared_session_id?'shared:'+op.payload.shared_session_id:null,
@@ -303,6 +304,24 @@ async function replayCompletionBatch(client,batch,userId){
   return {error:new Error('Workout completion receipt was not confirmed; saved locally.')}
  return {error:null}
 }
+function strengthBatch(op,queue){
+ if(!isStrengthMaxTable(op.table)||!op.strengthGroup)return null
+ const rows=queue.filter(item=>item.userId===op.userId&&isStrengthMaxTable(item.table))
+ const one=rows.find(item=>item.table==='one_rep_maxes')
+ const training=rows.find(item=>item.table==='training_maxes')
+ const valid=rows.length===2&&one&&training&&rows.every(item=>item.strengthGroup&&!item.needsReview&&item.payload?.user_id===op.userId&&['insert','update'].includes(item.baseRevision?.kind))&&one.payload.updated_at===training.payload.updated_at
+ return {rows,one,training,valid}
+}
+async function replayStrengthBatch(client,batch,userId){
+ if(!batch.valid)return {error:replayConflict('one_rep_maxes')}
+ if(!maySyncOwner(userId)||!batch.rows.every(row=>queueRead().some(item=>item.id===row.id)))return {error:ownerChangedError()}
+ const result=await client.rpc('workset_save_strength_maxes',{
+  p_one:batch.one.payload,p_one_base:batch.one.baseRevision,
+  p_training:batch.training.payload,p_training_base:batch.training.baseRevision
+ })
+ if(result.error)return ['40001','23505','42501'].includes(result.error.code)?{error:replayConflict('one_rep_maxes')}:result
+ return result.data?.committed===true&&result.data.user_id===userId?{error:null}:{error:new Error('Strength maxima save not confirmed; saved locally.')}
+}
 export function syncOfflineQueue(supabase,userId){
   if(!userId)return Promise.resolve({synced:0,pending:0})
   if(syncInFlight.has(userId))return syncInFlight.get(userId)
@@ -327,9 +346,9 @@ export function syncOfflineQueue(supabase,userId){
             await markWorkoutReview(op);lastError=replayConflict(op.table);continue
           }
         }
-        const batch=completionBatch(op,queueRead())
+        const batch=completionBatch(op,queueRead())||strengthBatch(op,queueRead())
         if(batch){
-          const result=await replayCompletionBatch(supabase,batch,userId)
+          const result=await (batch.one?replayStrengthBatch:replayCompletionBatch)(supabase,batch,userId)
           if(result.error){
             lastError=result.error
             if(result.error.code==='WORKSET_REPLAY_CONFLICT'){await markWorkoutReview(op);continue}
@@ -385,7 +404,7 @@ export function syncOfflineQueue(supabase,userId){
 const reviewable=(userId,opId)=>queueRead().find(op=>op.id===opId&&op.userId===userId&&op.payload?.user_id===userId&&op.needsReview&&(isGuardedQueuedWorkout(op)||isRevisionGuarded(guardedQueueOperation(op))))
 const requireReviewOwner=userId=>{if(activeSyncOwner!==userId||!isOnline())throw Error('Reconnect with the original account to review this edit.')}
 async function readReviewRow(client,op){
- const key=op.table==='session_results'?'session_id':'id'
+ const key=isStrengthMaxTable(op.table)?'user_id':op.table==='session_results'?'session_id':'id'
  if(!op.payload[key])throw Error('The saved edit is missing its record identity. Export the device copy instead.')
  const reply=await client.from(op.table).select('*').eq(key,op.payload[key]).eq('user_id',op.userId).maybeSingle()
  if(reply.error)throw Error('Could not read the account version. Your edit is still saved.')
