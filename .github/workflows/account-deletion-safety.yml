@@ -6,6 +6,7 @@ on:
       - 'docs/account-deletion-shared-record-guard.sql'
       - 'docs/account-deletion-request-schema.sql'
       - 'docs/account-deletion-admin-preflight.sql'
+      - 'docs/account-deletion-final-guard.sql'
       - 'tests/sql/account-deletion-admin-preflight.sql'
       - 'docs/community-reporting-schema.sql'
       - 'docs/community-blocking-schema.sql'
