@@ -43,14 +43,14 @@ test('offline queue rejects another account owner in any pending operation',asyn
 
 test('offline deduplication preserves different tables and retries an interrupted sync',async()=>{
  const userId='user-a-400', key='same-id'
- await queueUpsert({userId,table:'nutrition_entries',dedupeKey:key,
-   payload:{id:'food',user_id:userId,calories:200}})
+ await queueUpsert({userId,table:'planned_workouts',dedupeKey:key,
+   payload:{id:'plan',user_id:userId,total_volume:200}})
  await queueUpsert({userId,table:'training_sessions',dedupeKey:key,
    payload:{id:'workout',user_id:userId,title:'Today'}})
- await queueUpsert({userId,table:'nutrition_entries',dedupeKey:key,
-   payload:{id:'food',user_id:userId,calories:250}})
+ await queueUpsert({userId,table:'planned_workouts',dedupeKey:key,
+   payload:{id:'plan',user_id:userId,total_volume:250}})
  assert.equal(getPendingOfflineCount(userId),2,
-   'Updating food must not erase pending workout')
+   'Updating a plan must not erase pending workout')
  let fail=true
  const sent=[]
  const client={from(table){return {upsert:async(payload)=>{
@@ -64,9 +64,9 @@ test('offline deduplication preserves different tables and retries an interrupte
  result=await syncOfflineQueue(client,userId)
  assert.equal(result.synced,2)
  assert.equal(result.pending,0)
- assert.deepEqual(sent.slice(-2).map(x=>x.table),['training_sessions','nutrition_entries'],
+ assert.deepEqual(sent.slice(-2).map(x=>x.table),['training_sessions','planned_workouts'],
    'Both different table updates were synced')
- assert.equal(sent.at(-1).payload.calories,250)
+ assert.equal(sent.at(-1).payload.total_volume,250)
 })
 
 
