@@ -141,7 +141,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     const load=async()=>{
       try{
         const ops=await readOwnedRecoveryQueue(userId);
-        if(live&&activeUser.current===userId)setConflictOps(ops.filter(op=>op.needsReview&&['nutrition_entries','nutrition_foods','hydration_entries'].includes(op.table)));
+        if(live&&activeUser.current===userId)setConflictOps(ops.filter(op=>op.userId===userId&&op.needsReview&&['nutrition_entries','nutrition_foods','hydration_entries'].includes(op.table)));
       }catch{}
     };
     void load();
@@ -782,13 +782,13 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         <button type="button" key={key} className={view===key?'active':''} aria-pressed={view===key} onClick={()=>{if(key!=='search'){cancelSearch();setSearching(false);setScanning(false);++foodDetailsRequest.current;setVerifyingFood(false)}setNotice('');setView(key)}}>{label}</button>)}
     </div>
     {notice&&<p className="nutrition-status" role="status">{notice}</p>}
-    {conflictOps.length>0&&<section className="nutrition-review-alert" aria-label="Saved edits needing review">
+    {conflictOps.some(op=>op.userId===userId)&&<section className="nutrition-review-alert" aria-label="Saved edits needing review">
       <strong>Saved edits needing review ({conflictOps.length})</strong>
-      <p>Choose which version to keep. Nothing is overwritten automatically.</p>
-      {conflictOps.map(op=><div key={op.id}>
+      <p>Choose which version to keep. Keeping the account version discards this pending device edit; keeping the device version requests a conditional update. Nothing is overwritten automatically.</p>
+      {conflictOps.filter(op=>op.userId===userId).map(op=><div key={op.id}>
         <button type="button" disabled={conflictBusy} onClick={()=>openConflict(op.id)}>Review {op.table==='hydration_entries'?fmt(op.payload.amount_oz)+' oz water':op.payload.name||'food entry'}</button>
       </div>)}
-      {conflictReview&&<div>
+      {conflictReview?.local?.user_id===userId&&<div>
         <p><strong>Device version</strong></p>
         <p>{describeConflict(conflictReview.local,conflictReview.table)}</p>
         <p><strong>Account version</strong></p>
