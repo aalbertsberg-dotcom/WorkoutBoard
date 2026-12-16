@@ -1,6 +1,6 @@
 import {useRef,useState} from 'react'
 import {supabase} from './supabase'
-export function BlockMember({userId,peerId,onChanged}){
+export function BlockMember({userId,peerId,peerName,onChanged}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const pending=useRef(false)
  if(!userId||!peerId||userId===peerId)return null
@@ -8,7 +8,7 @@ export function BlockMember({userId,peerId,onChanged}){
   if(pending.current)return
   pending.current=true;setBusy(true);setMessage('')
   try{
-   const {data,error}=await supabase.rpc('workset_set_user_block',{p_peer:peerId,p_block:true,p_expected_user:userId})
+   const {data,error}=await supabase.rpc('workset_set_user_block',{p_peer:peerId,p_block:true,p_expected_user:userId,p_label:peerName||null})
    if(error||data!==true)throw error||Error('Unconfirmed block')
    setOpen(false);setMessage('Member blocked.')
    window.dispatchEvent(new CustomEvent('workset:block-changed',{detail:{userId,peerId,blocked:true}}))
@@ -25,7 +25,7 @@ export function BlockedMembers({userId}){
   if(pending.current)return
   pending.current=true;setBusy(true);setMessage('');setRows(null)
   try{
-   const {data,error}=await supabase.from('workset_user_blocks').select('blocked_user_id,created_at').eq('blocker_user_id',userId).order('created_at',{ascending:false})
+   const {data,error}=await supabase.from('workset_user_blocks').select('blocked_user_id,blocked_display_name,created_at').eq('blocker_user_id',userId).order('created_at',{ascending:false})
    if(error||!Array.isArray(data))throw error||Error('Invalid list')
    setRows(data)
   }catch{setMessage('Unable to load blocked members.')}
@@ -42,5 +42,5 @@ export function BlockedMembers({userId}){
   }catch{setMessage('Could not confirm the unblock.')}
   finally{pending.current=false;setBusy(false)}
  }
- return <section className="simple-card" aria-label="Blocked members"><h3>Blocked members</h3><p className="helper-text">Unblocking restores access to prior conversations and relationships if the other member has not also blocked you.</p><button type="button" className="secondary-action" disabled={busy} onClick={load}>Load blocked members</button>{message&&<p role="status">{message}</p>}{rows&&<div>{rows.length?rows.map(r=><article key={r.blocked_user_id}><small>Account {r.blocked_user_id}</small><p>Blocked {new Date(r.created_at).toLocaleDateString()}</p><button type="button" className="secondary-action" disabled={busy} onClick={()=>unblock(r.blocked_user_id)}>Unblock</button></article>):<p>No blocked members.</p>}</div>}</section>
+ return <section className="simple-card" aria-label="Blocked members"><h3>Blocked members</h3><p className="helper-text">Unblocking restores access to prior conversations and relationships if the other member has not also blocked you.</p><button type="button" className="secondary-action" disabled={busy} onClick={load}>Load blocked members</button>{message&&<p role="status">{message}</p>}{rows&&<div>{rows.length?rows.map(r=><article key={r.blocked_user_id}><strong>{r.blocked_display_name||'WorkSet member'}</strong><p>Blocked {new Date(r.created_at).toLocaleDateString()}</p><button type="button" className="secondary-action" disabled={busy} onClick={()=>unblock(r.blocked_user_id)}>Unblock</button></article>):<p>No blocked members.</p>}</div>}</section>
 }
