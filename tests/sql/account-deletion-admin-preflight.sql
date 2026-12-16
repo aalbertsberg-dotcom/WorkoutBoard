@@ -1,0 +1,57 @@
+\set ON_ERROR_STOP on
+create role anon nologin;
+create role authenticated nologin;
+create schema auth;
+create table auth.users(id uuid primary key);
+create table auth.sessions(id uuid primary key,user_id uuid,created_at timestamptz,not_after timestamptz);
+create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;
+create function public.is_workout_admin() returns boolean language sql stable as $$select auth.uid()='00000000-0000-4000-8000-000000000003'::uuid$$;
+grant usage on schema auth to authenticated;
+grant execute on function auth.uid(),auth.jwt(),public.is_workout_admin() to authenticated;
+create table public.program_groups(id uuid primary key,owner_user_id uuid not null);
+create table public.shared_sessions(id uuid primary key,host_user_id uuid not null);
+create table public.workset_chats(id uuid primary key,created_by uuid not null,program_group_id uuid);
+create table public.program_group_posts(id uuid primary key,group_id uuid not null);
+create table public.training_sessions(id uuid primary key,user_id uuid not null);
+create table public.program_group_members(group_id uuid,user_id uuid);
+create table public.program_group_results(post_id uuid,user_id uuid,training_session_id uuid);
+create table public.program_group_invites(group_id uuid,inviter_user_id uuid,recipient_user_id uuid);
+create table public.session_participants(session_id uuid,user_id uuid);
+create table public.session_results(session_id uuid,user_id uuid);
+create table public.together_invites(session_id uuid,sender_user_id uuid,recipient_user_id uuid);
+create table public.workset_chat_members(chat_id uuid,user_id uuid);
+create table public.workset_chat_messages(chat_id uuid,sender_user_id uuid);
+create table public.community_activity(training_session_id uuid,user_id uuid);
+create table public.workout_edit_audit(session_id uuid,user_id uuid);
+create schema storage;
+create table storage.objects(id uuid primary key default gen_random_uuid(),owner uuid,owner_id text);
+create table public.progress_photos(id uuid primary key default gen_random_uuid(),user_id uuid);
+\ir ../../docs/account-deletion-shared-record-guard.sql
+\ir ../../docs/account-deletion-request-schema.sql
+\ir ../../docs/account-deletion-admin-preflight.sql
+insert into auth.users values ('00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002'),('00000000-0000-4000-8000-000000000003');
+insert into public.account_deletion_requests(user_id) values('00000000-0000-4000-8000-000000000001');
+insert into public.program_groups values('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000001');
+insert into public.program_group_members values('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000002');
+insert into public.progress_photos(user_id) values('00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002');
+insert into storage.objects(owner,owner_id) values('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001'),(null,'00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002',null);
+insert into auth.sessions values('00000000-0000-4000-8000-000000000011','00000000-0000-4000-8000-000000000001',now(),null);
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+do $$begin
+ begin perform public.workset_admin_deletion_preflight(auth.uid(),auth.uid());raise exception 'Nonadmin accessed preflight';exception when insufficient_privilege then null;end;
+end$$;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000003',false);
+do $$declare target uuid:='00000000-0000-4000-8000-000000000001';begin
+ if (select affected from public.workset_admin_deletion_preflight(target,auth.uid()) where dependency='group_members')<>1 then raise exception 'Missing shared dependency';end if;
+ if (select affected from public.workset_admin_deletion_preflight(target,auth.uid()) where dependency='owned_storage_objects')<>2 then raise exception 'Missing media count';end if;
+ if (select affected from public.workset_admin_deletion_preflight(target,auth.uid()) where dependency='private_progress_photo_records')<>1 then raise exception 'Missing private photo count';end if;
+ if (select affected from public.workset_admin_deletion_preflight(target,auth.uid()) where dependency='active_auth_sessions')<>1 then raise exception 'Missing active sessions';end if;
+ begin perform public.workset_admin_deletion_preflight('00000000-0000-4000-8000-000000000002',auth.uid());raise exception 'Account without deletion request inspected';exception when invalid_parameter_value then null;end;
+ begin perform public.workset_admin_deletion_preflight(target,target);raise exception 'Wrong operator allowed';exception when insufficient_privilege then null;end;
+end$$;
+reset role;
+do $$begin
+ if (select count(*) from auth.users)<>3 or (select count(*) from storage.objects)<>3 or (select count(*) from public.program_group_members)<>1 then raise exception 'Preflight changed data';end if;
+end$$;
