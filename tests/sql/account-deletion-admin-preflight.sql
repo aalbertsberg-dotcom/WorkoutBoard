@@ -66,6 +66,8 @@ end$$;
 do $$begin
  if has_function_privilege('authenticated','public.workset_claim_account_deletion(uuid,uuid)','execute')
  or has_function_privilege('anon','public.workset_claim_account_deletion(uuid,uuid)','execute')
+ or has_function_privilege('authenticated','public.workset_deletion_service_plan(uuid,uuid,text)','execute')
+ or has_function_privilege('anon','public.workset_deletion_service_plan(uuid,uuid,text)','execute')
  or has_table_privilege('authenticated','workset_private.account_deletion_claims','select') then raise exception 'Claim exposed to app users';end if;
 end$$;
 begin;
@@ -98,7 +100,10 @@ do $$declare target uuid:='00000000-0000-4000-8000-000000000001'; op uuid:='0000
  if result->>'ready'<>'true' or jsonb_array_length(result->'objects')<>1 then raise exception 'Media plan failed';end if;
  begin perform public.workset_deletion_service_plan(target,op,'finalize');raise exception 'Media not removed';exception when check_violation then null;end;
  delete from storage.objects where name=target::text||'/orphan.jpg';
- perform public.workset_deletion_service_plan(target,op,'finalize');
+ result:=public.workset_deletion_service_plan(target,op,'finalize');
+ if (result->>'authorized_until')::timestamptz<=clock_timestamp() then raise exception 'Final authorization missing';end if;
+ perform public.workset_deletion_service_plan(target,op,'revoke');
+ if exists(select 1 from workset_private.account_deletion_claims where user_id=target and final_authorized_until is not null) then raise exception 'Revocation failed to invalidate approval';end if;
  if exists(select 1 from public.progress_photos where user_id=target) then raise exception 'Photo metadata not removed';end if;
 end$$;
 rollback;
@@ -114,14 +119,37 @@ do $$declare target uuid:='00000000-0000-4000-8000-000000000001'; other_user uui
  perform public.workset_claim_account_deletion(target,'00000000-0000-4000-8000-000000000099');
  begin delete from auth.users where id=target;raise exception 'Shared dependency deletion succeeded';exception when check_violation then null;end;
  perform workset_private.transfer_departing_group(target,'00000000-0000-4000-8000-000000000010',other_user);
- begin delete from auth.users where id=target;raise exception 'Deletion with media succeeded';exception when check_violation then null;end;
+ begin delete from auth.users where id=target;raise exception 'Unbanned deletion succeeded';exception when check_violation then null;end;
+ update auth.users set banned_until=now()+interval '365 days' where id=target;
+ perform public.workset_deletion_service_plan(target,'00000000-0000-4000-8000-000000000099','revoke');
+ begin delete from auth.users where id=target;raise exception 'Drain bypassed';exception when check_violation then null;end;
+ update workset_private.account_deletion_claims set drain_until=now()-interval '1 second' where user_id=target;
+ begin delete from auth.users where id=target;raise exception 'Missing final authorization accepted';exception when check_violation then null;end;
  -- Synthetic storage rows only; production removes actual blobs via Storage API.
- delete from public.progress_photos where user_id=target;
  delete from storage.objects where owner=target or owner_id=target::text;
- begin delete from auth.users where id=target;raise exception 'Ownerless photo was missed';exception when check_violation then null;end;
+ begin perform public.workset_deletion_service_plan(target,'00000000-0000-4000-8000-000000000099','finalize');raise exception 'Ownerless media bypassed';exception when check_violation then null;end;
  delete from storage.objects where bucket_id='workoutboard-progress' and split_part(name,'/',1)=target::text;
- begin delete from auth.users where id=target;raise exception 'Active session deletion succeeded';exception when check_violation then null;end;
+ begin perform public.workset_deletion_service_plan(target,'00000000-0000-4000-8000-000000000098','finalize');raise exception 'Wrong operation authorized';exception when insufficient_privilege then null;end;
+ perform public.workset_deletion_service_plan(target,'00000000-0000-4000-8000-000000000099','finalize');
+ update workset_private.account_deletion_claims set final_authorized_until=now()-interval '1 second' where user_id=target;
+ begin delete from auth.users where id=target;raise exception 'Expired approval accepted';exception when check_violation then null;end;
+ perform public.workset_deletion_service_plan(target,'00000000-0000-4000-8000-000000000099','finalize');
+ insert into auth.sessions values(gen_random_uuid(),target,now(),now()-interval '1 second');
+ begin delete from auth.users where id=target;raise exception 'Reappeared expired session accepted';exception when check_violation then null;end;
  delete from auth.sessions where user_id=target;
+ insert into storage.objects(bucket_id,name) values('workoutboard-progress',target::text||'/late.jpg');
+ begin delete from auth.users where id=target;raise exception 'New private media accepted';exception when check_violation then null;end;
+ delete from storage.objects where name=target::text||'/late.jpg';
+ insert into public.program_group_members values('00000000-0000-4000-8000-000000000010',target);
+ -- A newly created owned group with another member must stop final deletion.
+ insert into public.program_groups values('00000000-0000-4000-8000-000000000019',target);
+ insert into public.program_group_members values('00000000-0000-4000-8000-000000000019',other_user);
+ begin delete from auth.users where id=target;raise exception 'Late shared dependency accepted';exception when check_violation then null;end;
+ delete from public.program_group_members where group_id='00000000-0000-4000-8000-000000000019';
+ delete from public.program_groups where id='00000000-0000-4000-8000-000000000019';
+ update auth.users set banned_until=null where id=target;
+ begin delete from auth.users where id=target;raise exception 'Lifted ban accepted';exception when check_violation then null;end;
+ update auth.users set banned_until=now()+interval '365 days' where id=target;
  delete from auth.users where id=target;
  if exists(select 1 from auth.users where id=target) or exists(select 1 from public.account_deletion_requests where user_id=target) then raise exception 'Synthetic deletion incomplete';end if;
  if not exists(select 1 from auth.users where id=other_user) or not exists(select 1 from public.program_groups where owner_user_id=other_user)
