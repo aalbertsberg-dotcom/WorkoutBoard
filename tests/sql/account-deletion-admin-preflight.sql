@@ -62,20 +62,20 @@ do $$begin
 end$$;
 
 -- Verify the service boundary and durable claim semantics independently.
-do $begin
+do $$begin
  if has_function_privilege('authenticated','public.workset_claim_account_deletion(uuid,uuid)','execute')
  or has_function_privilege('anon','public.workset_claim_account_deletion(uuid,uuid)','execute')
  or has_table_privilege('authenticated','workset_private.account_deletion_claims','select') then raise exception 'Claim exposed to app users';end if;
-end$;
+end$$;
 begin;
 set local role service_role;
-do $declare target uuid:='00000000-0000-4000-8000-000000000001'; op uuid:='00000000-0000-4000-8000-000000000099'; stamp timestamptz;begin
+do $$declare target uuid:='00000000-0000-4000-8000-000000000001'; op uuid:='00000000-0000-4000-8000-000000000099'; stamp timestamptz;begin
  begin perform public.workset_claim_account_deletion('00000000-0000-4000-8000-000000000002',op);raise exception 'Unrequested claim succeeded';exception when invalid_parameter_value then null;end;
  stamp:=public.workset_claim_account_deletion(target,op);
  if stamp is null or public.workset_claim_account_deletion(target,op) is distinct from stamp then raise exception 'Claim retry changed receipt';end if;
  begin perform public.workset_claim_account_deletion(target,'00000000-0000-4000-8000-000000000098');raise exception 'Competing claim succeeded';exception when object_not_in_prerequisite_state then null;end;
  if (select status from public.account_deletion_requests where user_id=target)<>'processing' then raise exception 'Claim did not transition request';end if;
-end$;
+end$$;
 rollback;
 
 -- Exercise the last-transaction guard with disposable users, not a live Auth
