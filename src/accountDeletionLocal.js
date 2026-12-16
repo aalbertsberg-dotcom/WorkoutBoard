@@ -10,7 +10,8 @@ export function accountLocalDeletionKeys(storage,userId){
  const exact=new Set([
   'workset:device-nutrition:v1:'+userId,
   'workset:nutrition:meal:'+userId,
-  'workset:random-wod:'+userId
+  'workset:random-wod:'+userId,
+  'workset:me-shortcuts:'+userId
  ]);
  const prefixes=[
   'workset-offline-state-v1:'+userId+':',
