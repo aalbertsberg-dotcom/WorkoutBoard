@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {queueUpserts,queueUpsert,readOwnedRecoveryQueue,syncOfflineQueue,getPendingOfflineCount,setOfflineSyncOwner} from '../src/offline.js'
+import {queueUpserts,queueUpsert,readOwnedRecoveryQueue,syncOfflineQueue,getPendingOfflineCount,setOfflineSyncOwner,inspectDiaryConflict,resolveDiaryConflict} from '../src/offline.js'
 const storage=new Map()
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)}})
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:true}})
@@ -40,4 +40,40 @@ test('legacy unversioned diary operations remain recoverable without blocking un
  const result=await syncOfflineQueue(client,userId);
  assert.equal(result.synced,1);assert.equal(result.pending,1);assert.equal(result.error.code,'WORKSET_REPLAY_CONFLICT');assert.equal(writes,1);
  assert.equal((await readOwnedRecoveryQueue(userId))[0].payload.amount_oz,12);
+});
+
+test('review requires exact owner and unchanged device and server versions; explicit rebase is durable',async()=>{
+ const userId='review-owner',id='review-water',stamp='2026-12-15T10:00:00Z';
+ setOfflineSyncOwner(userId);
+ const op=await queueUpsert({userId,table:'hydration_entries',needsReview:true,baseRevision:{kind:'unknown'},payload:{id,user_id:userId,amount_oz:12,updated_at:edit}});
+ let remote={id,user_id:userId,amount_oz:24,updated_at:stamp},writes=0;
+ const client={from(){
+  const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:{...remote},error:null}),update:()=>{writes++;throw Error('Unexpected write during review')}};
+  return q;
+ }};
+ const review=await inspectDiaryConflict(client,userId,op.id);
+ assert.equal(review.local.amount_oz,12);assert.equal(review.server.amount_oz,24);
+ setOfflineSyncOwner('different-user');
+ await assert.rejects(resolveDiaryConflict(client,{userId,review,choice:'device'}),/original account/);
+ setOfflineSyncOwner(userId);
+ remote={...remote,amount_oz:32,updated_at:later};
+ await assert.rejects(resolveDiaryConflict(client,{userId,review,choice:'device'}),/version changed/);
+ const refreshed=await inspectDiaryConflict(client,userId,op.id);
+ assert.deepEqual(await resolveDiaryConflict(client,{userId,review:refreshed,choice:'device'}),{queued:true});
+ const [pending]=await readOwnedRecoveryQueue(userId);
+ assert.equal(pending.payload.amount_oz,12);assert.equal(pending.baseRevision.updatedAt,later);
+ assert.equal(pending.needsReview,false);assert.notEqual(pending.id,op.id);assert.equal(writes,0);
+ await assert.rejects(resolveDiaryConflict(client,{userId,review:refreshed,choice:'account',persistAccountVersion:()=>true}),/edit changed/);
+});
+test('keeping account version requires successful cache persistence; missing rows are never automatically restored',async()=>{
+ const userId='account-choice-owner';setOfflineSyncOwner(userId);
+ const op=await queueUpsert({userId,table:'nutrition_entries',needsReview:true,payload:{id:'missing',user_id:userId,name:'Test',updated_at:edit}});
+ const client={from(){const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:null,error:null})};return q}};
+ const review=await inspectDiaryConflict(client,userId,op.id);
+ await assert.rejects(resolveDiaryConflict(client,{userId,review,choice:'device'}),/missing/);
+ await assert.rejects(resolveDiaryConflict(client,{userId,review,choice:'account',persistAccountVersion:()=>false}),/still preserved/);
+ assert.equal(getPendingOfflineCount(userId),1);
+ let persisted=false;
+ await resolveDiaryConflict(client,{userId,review,choice:'account',persistAccountVersion:value=>{assert.equal(value.row,null);assert.equal(value.id,'missing');persisted=true;return true}});
+ assert.equal(persisted,true);assert.equal(getPendingOfflineCount(userId),0);
 });
