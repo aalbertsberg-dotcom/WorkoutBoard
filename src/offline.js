@@ -155,6 +155,34 @@ export async function queueUpserts(operations){
     return added
   })
 }
+// Candidate account-deletion helper: only after authenticated server
+// confirmation and after the root lifecycle has stopped this account's writes.
+// Retain other accounts' operations in both queue formats.
+export async function purgeDeletedAccountOfflineQueue({userId,confirmedDeletedUserId}={}){
+  if(typeof userId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)||confirmedDeletedUserId!==userId)
+    throw Error('Account deletion must be confirmed by the server first')
+  if(activeSyncOwner===undefined||activeSyncOwner===userId)throw Error('Stop the deleted account before cleaning its queue')
+  await syncInFlight.get(userId)?.catch(()=>{})
+  return browserLock('workset-offline-sync-v2:'+userId,()=>exclusive(async()=>{
+    if(activeSyncOwner===userId)throw Error('Deleted account is still active')
+    await refreshQueue()
+    const before=queueRead()
+    const owns=op=>op?.userId===userId&&(!op.payload?.user_id||op.payload.user_id===userId)
+    const retained=before.filter(op=>!owns(op))
+    const legacy=legacyQueue()
+    const legacyRetained=legacy.filter(op=>!owns(op))
+    const saved=await writeQueue(retained)
+    const legacyOK=storageSet(LEGACY_QUEUE_KEY,JSON.stringify(legacyRetained))
+    // Verify every existing persistence layer. A partial cleanup must be retried.
+    const local=localSnapshot()
+    const durable=await durableRead(DURABLE_QUEUE_KEY)
+    const complete=legacyOK&&!legacyQueue().some(op=>op.userId===userId)
+      &&local.rev===saved.rev&&!local.ops.some(op=>op.userId===userId)
+      &&(typeof indexedDB==='undefined'||(durable?.rev===saved.rev&&!durable.ops.some(op=>op.userId===userId)))
+      &&!retained.some(op=>op.userId===userId)
+    return {removed:before.length-retained.length,complete}
+  }))
+}
 export async function queueUpsert(operation){return (await queueUpserts([operation]))[0]}
 export function pendingUpsertsForTable(userId,table){
   if(!userId||!table)return []
