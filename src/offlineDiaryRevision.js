@@ -1,9 +1,10 @@
 // Optimistic concurrency for diary edits, including legacy queued records.
 // Never infer an observed server revision from the timestamp of the new edit.
 const tables=new Set(['nutrition_entries','hydration_entries','nutrition_foods'])
-const workoutTables=new Set(['planned_workouts','training_sessions','session_results'])
-const identityKey=table=>table==='session_results'?'session_id':'id'
-const conflictKey=table=>table==='session_results'?'session_id,user_id':'id'
+export const isStrengthMaxTable=table=>['one_rep_maxes','training_maxes'].includes(table)
+const workoutTables=new Set(['planned_workouts','training_sessions','session_results','one_rep_maxes','training_maxes'])
+const identityKey=table=>isStrengthMaxTable(table)?'user_id':table==='session_results'?'session_id':'id'
+const conflictKey=table=>isStrengthMaxTable(table)?'user_id':table==='session_results'?'session_id,user_id':'id'
 export const isRevisionGuarded=op=>op?.onConflict===conflictKey(op?.table)&&(tables.has(op.table)||(workoutTables.has(op.table)&&op.baseRevision!=null))
 // Old persisted workout writes did not record the observed revision. Never
 // promote them to a new insert or an unconditional update during recovery.
@@ -54,13 +55,13 @@ export async function replayDiaryEdit(client,op,{canWrite=()=>true}={}){
   if(!matches(row))return fail()
   if(applied(row,payload))return {data:row,error:null,alreadyApplied:true}
   // Completed history corrections must use the audited correction RPC.
-  if(table==='training_sessions'||table==='session_results')return fail()
+  if(table==='training_sessions'||table==='session_results'||isStrengthMaxTable(table))return fail()
   if(base.kind!=='update'||!validTime(base.updatedAt)||!validTime(row.updated_at)||!sameTime(base.updatedAt,row.updated_at))return fail()
   const result=await client.from(table).update(payload).eq('id',payload.id).eq('user_id',userId).eq('updated_at',row.updated_at).select('*')
   if(result.error)return result
   return result.data?.length===1&&matches(result.data[0])?{data:result.data[0],error:null}:fail()
  }
- if(base.kind!=='insert')return fail()
+ if(base.kind!=='insert'||isStrengthMaxTable(table))return fail()
  const result=await client.from(table).upsert(payload,{onConflict:conflictKey(table),ignoreDuplicates:true}).select('*')
  if(result.error)return table==='training_sessions'&&result.error.code==='23505'?fail():result
  return result.data?.length===1&&matches(result.data[0])?{data:result.data[0],error:null}:fail()
