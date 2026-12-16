@@ -25,3 +25,19 @@ test('repeated edits preserve original base; conflict stays durable while unrela
  assert.equal((await readOwnedRecoveryQueue(owner))[0].payload.amount_oz,24)
  assert.equal(getPendingOfflineCount('other'),0)
 })
+
+
+test('legacy unversioned diary operations remain recoverable without blocking unrelated workout replay',async()=>{
+ const userId='legacy-diary-owner';setOfflineSyncOwner(userId);
+ await queueUpsert({userId,table:'hydration_entries',payload:{id:'legacy-water',user_id:userId,updated_at:edit,amount_oz:12}});
+ await queueUpsert({userId,table:'training_sessions',payload:{id:'independent-workout',user_id:userId}});
+ let writes=0;
+ const client={from(table){
+  if(table==='training_sessions')return {upsert:async()=>{writes++;return {error:null}}};
+  const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:{id:'legacy-water',user_id:userId,updated_at:old,amount_oz:24},error:null}),upsert:()=>{throw Error('Unexpected legacy overwrite')},update:()=>{throw Error('Unexpected legacy update')}};
+  return q;
+ }};
+ const result=await syncOfflineQueue(client,userId);
+ assert.equal(result.synced,1);assert.equal(result.pending,1);assert.equal(result.error.code,'WORKSET_REPLAY_CONFLICT');assert.equal(writes,1);
+ assert.equal((await readOwnedRecoveryQueue(userId))[0].payload.amount_oz,12);
+});
