@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import {weeklyConsistency} from './weeklyConsistency.js'
 import {ProgramSuggestions} from './TrainingGuidance.jsx'
 import SmartProgramBuilder from './SmartProgramBuilder.jsx'
 import {progressWorkoutLink} from './historyNavigation.js'
@@ -274,20 +275,12 @@ export function PlatformProgress({
   const thisMonth=progress.completed.filter(r=>String(r.completed_at).slice(0,7)===monthKey).length+
     flexSessions.filter(r=>String(r.completed_at||r.session_date).slice(0,7)===monthKey).length
 
-  const weekKey=value=>{
-    const d=new Date(value); const dow=d.getDay(); d.setDate(d.getDate()+(dow===0?-6:1-dow)); d.setHours(0,0,0,0); return localDateKey(d)
-  }
-  const activeWeeks=new Set([
-    ...progress.completed.map(r=>weekKey(r.completed_at)),
-    ...flexSessions.map(r=>weekKey(r.completed_at||r.session_date))
-  ])
-  let activeWeekStreak=0
-  const cursor=startOfWeek()
-  if(!activeWeeks.has(isoDate(cursor)))cursor.setDate(cursor.getDate()-7)
-  while(activeWeeks.has(isoDate(cursor))){
-    activeWeekStreak++
-    cursor.setDate(cursor.getDate()-7)
-  }
+  const consistency=weeklyConsistency([
+    ...progress.completed.map(r=>localDateKey(r.completed_at)),
+    ...flexSessions.map(r=>r.session_date||localDateKey(r.completed_at))
+  ],localDateKey())
+  const activeWeekStreak=consistency.activeWeeks.current
+  const goalWeekStreak=consistency.goalWeeks.current
 
   const completedLiftSets=useMemo(()=>
     completedMainLiftSets([...progress.completed,...flexSessions])
@@ -495,7 +488,7 @@ export function PlatformProgress({
 
   const completedDateKeys=useMemo(()=>new Set([
     ...progress.completed.map(row=>localDateKey(row.completed_at)),
-    ...flexSessions.map(row=>localDateKey(row.completed_at||row.session_date)),
+    ...flexSessions.map(row=>row.session_date||localDateKey(row.completed_at)),
   ].filter(Boolean)),[progress.completed,flexSessions])
   const consistencyDays=useMemo(()=>Array.from({length:84},(_,index)=>{
     const d=new Date()
@@ -512,12 +505,12 @@ export function PlatformProgress({
   const milestoneItems=useMemo(()=>{
     const items=[]
     if(recentPrs[0])items.push({icon:'★',label:'Personal best',value:recentPrs[0].label,detail:recentPrs[0].set?recentPrs[0].set.weight+' × '+recentPrs[0].set.reps:'e1RM '+formatWeight(recentPrs[0].e1rm)+' lb'})
-    if(activeWeekStreak>=2)items.push({icon:'◆',label:'Consistency',value:activeWeekStreak+' week streak',detail:'At least one completed workout each week'})
+    if(goalWeekStreak>=2)items.push({icon:'◆',label:'Consistency',value:goalWeekStreak+' week streak',detail:'3 distinct training days each week'})
     const totalMilestone=[100,75,50,25,10].find(mark=>totalWorkouts>=mark)
     if(totalMilestone)items.push({icon:'✓',label:'Training milestone',value:totalMilestone+' workouts',detail:totalWorkouts+' completed workouts recorded'})
     if(outdoor30.miles>=5)items.push({icon:'↗',label:'Outdoor work',value:outdoor30.miles.toFixed(1)+' miles',detail:'Last 30 days'})
     return items.slice(0,4)
-  },[recentPrs,activeWeekStreak,totalWorkouts,outdoor30.miles,formatWeight])
+  },[recentPrs,goalWeekStreak,totalWorkouts,outdoor30.miles,formatWeight])
 
 
   const saveQuickWeight=async e=>{
@@ -586,7 +579,7 @@ export function PlatformProgress({
       <section className="summary-grid progress-home-kpis progress-summary-kpis">
         <div><span>Workouts this month</span><strong>{thisMonth}</strong></div>
         <div><span>30-day volume</span><strong>{formatWeight(volume30)} lb</strong></div>
-        <div><span>Consecutive weeks</span><strong>{activeWeekStreak} wk</strong><small style={{display:'block',marginTop:4,color:'#74849c',fontSize:9,lineHeight:1.25}}>1+ completed workout each week</small></div>
+        <div><span>Active weeks</span><strong>{activeWeekStreak} wk</strong><small style={{display:'block',marginTop:4,color:'#74849c',fontSize:9,lineHeight:1.25}}>1+ completed workout each week</small></div>
         <div className="progress-weight-kpi"><span>Current weight</span><strong>{latestBodyweight?latestBodyweight+' lb':'—'}</strong><button type="button" onClick={onOpenWeight}>Log weight</button></div>
       </section>
       <div className="progress-summary-pr">
@@ -629,7 +622,7 @@ export function PlatformProgress({
           <div className="progress-hero-kpis">
             <div><span>Workouts</span><strong>{thisMonth}</strong><small>This month</small></div>
             <div><span>Volume</span><strong>{formatWeight(volume30)}</strong><small>Last 30 days · lb</small></div>
-            <div><span>Streak</span><strong>{activeWeekStreak}</strong><small>Consecutive weeks</small></div>
+            <div><span>Consistency streak</span><strong>{goalWeekStreak}</strong><small>3 training days/week</small></div>
             <div><span>Outdoor</span><strong>{outdoor30.miles?outdoor30.miles.toFixed(1):'0'}</strong><small>Miles · 30 days</small></div>
           </div>
         </section>
@@ -640,12 +633,13 @@ export function PlatformProgress({
             {consistencyDays.map(day=><span key={day.key} className={day.done?'done':''} title={day.label+(day.done?' · workout completed':'')}/>)}
           </div>
           <div className="consistency-legend"><span>12 weeks ago</span><span>Today</span></div>
+          <p className="helper-text">This week: {consistency.currentDays} / {consistency.goal} training days · Current streak: {goalWeekStreak} weeks · Best recorded: {consistency.goalWeeks.best} weeks. Rest days count toward recovery, not missed sessions. The current week stays open until Sunday ends.</p>
         </section>
 
         <section className="summary-grid progress-home-kpis">
           <div><span>Workouts this month</span><strong>{thisMonth}</strong></div>
           <div><span>30-day volume</span><strong>{formatWeight(volume30)} lb</strong></div>
-          <div><span>Consecutive weeks</span><strong>{activeWeekStreak} wk</strong><small style={{display:'block',marginTop:4,color:'#74849c',fontSize:9,lineHeight:1.25}}>1+ completed workout each week</small></div>
+          <div><span>Active weeks</span><strong>{activeWeekStreak} wk</strong><small style={{display:'block',marginTop:4,color:'#74849c',fontSize:9,lineHeight:1.25}}>1+ completed workout each week</small></div>
           <div><span>Current weight</span><strong>{latestBodyweight?latestBodyweight+' lb':'—'}</strong></div>
         </section>
 
