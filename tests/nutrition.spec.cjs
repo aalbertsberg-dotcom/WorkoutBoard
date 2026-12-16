@@ -7,7 +7,7 @@ async function mockOnlineDiary(page){
   const tables=new Map(),reads=new Set(),writes=[];
   const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
   const reply=(route,status,body)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
-  await page.route('https://example.supabase.co/rest/v1/**',async route=>{
+  await page.route(/\/rest\/v1\//,async route=>{
     const req=route.request(),url=new URL(req.url()),table=url.pathname.split('/').at(-1);
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
     if(!tables.has(table))tables.set(table,new Map());
@@ -30,7 +30,7 @@ async function mockOnlineDiary(page){
     }
     return reply(route,405,{message:'Unexpected diary fixture method'});
   });
-  return writes;
+  return {writes,tables};
 }
 
 async function visitOffline(page){
@@ -88,7 +88,7 @@ test('Custom food logs macros and supports confirmation before deleting',async({
 
 
 test('Public food search matches query and empty calorie meter is not a green button',async({page})=>{
-  const diaryWrites=await mockOnlineDiary(page);
+  const {writes:diaryWrites}=await mockOnlineDiary(page);
   const calls=[];
   await page.route('https://search.openfoodfacts.org/search**',async route=>{
     const url=new URL(route.request().url());
@@ -867,4 +867,33 @@ test('FatSecret Premier logs verified servings locally and never writes raw rows
  await page.getByRole('button',{name:'Switch nutrition account'}).click();
  await expect(page.locator('.nutrition-food-diary')).toContainText('Bacon breakfast bowl');
  expect(writes).toEqual([]);
+});
+
+test('Offline water entries persist when a concurrent server edit causes a conflict',async({page})=>{
+ const owner='00000000-0000-4000-8000-000000000087';
+ const {tables,writes}=await mockOnlineDiary(page);
+ await page.goto('/tests/fixtures/nutrition.html');
+ const water=page.locator('.nutrition-water-card');
+ await page.getByRole('button',{name:'+ 8 oz'}).click();
+ await expect(water).toContainText('8 / 64 oz');
+ const original=writes.find(write=>write.table==='hydration_entries').row;
+ const server={...original,amount_oz:24,updated_at:new Date(Date.parse(original.updated_at)+1000).toISOString()};
+ tables.get('hydration_entries').set(original.id,server);
+ await water.locator('summary').click();
+ await water.getByRole('button',{name:'Edit',exact:true}).click();
+ await water.getByPlaceholder('Amount in oz').fill('12');
+ await water.getByRole('button',{name:'Save edit'}).click();
+ await expect(water).toContainText('12 / 64 oz');
+ await expect(page.getByText('Another device changed this entry. Your edit is preserved locally for review.',{exact:true})).toBeVisible();
+ expect(tables.get('hydration_entries').get(original.id)).toEqual(server);
+ expect(writes.filter(write=>write.table==='hydration_entries')).toHaveLength(1);
+ const pending=await page.evaluate(async({owner,id})=>{
+   const {readOwnedRecoveryQueue}=await import('/src/offline.js');
+   return (await readOwnedRecoveryQueue(owner)).find(op=>op.table==='hydration_entries'&&op.payload.id===id);
+ },{owner,id:original.id});
+ expect(pending.payload.amount_oz).toBe(12);
+ expect(pending.baseRevision).toEqual({kind:'update',updatedAt:original.updated_at});
+ await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false}));
+ await page.reload();
+ await expect(water).toContainText('12 / 64 oz');
 });
