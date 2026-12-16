@@ -104,8 +104,8 @@ test('offline cold reopen recovers a newly queued workout absent from the older 
  assert.equal(reconcileCachedWorkouts('different-owner',cached,day).plannedToday,null)
  assert.equal(reconcileCachedWorkouts(userId,cached,day,{cancelledIds:[id]}).plannedToday,null)
  assert.equal(reconcileCachedWorkouts(userId,cached,day,{cancelledBefore:Date.parse(day+'T13:00:00Z')}).plannedToday,null)
- await queueUpserts([{userId,table:'planned_workouts',payload:{...row,status:'completed'},dedupeKey:'planned:'+id},
- {userId,table:'training_sessions',payload:{id,user_id:userId,planned_workout_id:id,completed_at:day+'T13:00:00Z',session_date:day}}])
+ await queueUpserts([newQueuedRow(userId,'planned_workouts',{...row,status:'completed'},{dedupeKey:'planned:'+id}),
+ newQueuedRow(userId,'training_sessions',{id,planned_workout_id:id,completed_at:day+'T13:00:00Z',session_date:day})])
  const recovered=reconcileCachedWorkouts(userId,{...cached,plannedToday:row},day,{preferredId:id})
  assert.equal(recovered.plannedToday,null)
  assert.equal(recovered.completedTrainingSessions.length,1)
