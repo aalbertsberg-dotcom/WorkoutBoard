@@ -31,6 +31,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let storedMaxes={squat:null,bench:197.33,deadlift:261.33,press:160}
   let storedAliases=[]
   let correctedSession=null
+  const initialCorrectionRevision='2026-12-15T10:00:00.000001+00:00'
   let finishedTestSession=null
   const workoutWrites=[]
   const maxWrites=[]
@@ -176,9 +177,12 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(finishedTestSession?[finishedTestSession,...rows]:rows)})
       return
     }
-    if(withStrengthSession && method==='POST' && url.includes('/rpc/update_my_training_session')){
+    if(withStrengthSession && method==='POST' && url.includes('/rpc/workset_correct_training_session')){
       const d=req.postDataJSON()
-      correctedSession={title:d.new_title,workout:d.new_workout,total_volume:d.new_total_volume,estimated_1rm:d.new_estimated_1rm,bodyweight:d.new_bodyweight}
+      if(d.expected_revision!==(correctedSession?.updated_at||initialCorrectionRevision)){
+        await route.fulfill({status:409,contentType:'application/json',headers,body:JSON.stringify({code:'40001',message:'Workout changed on another device'})});return
+      }
+      correctedSession={title:d.new_title,workout:d.new_workout,total_volume:d.new_total_volume,estimated_1rm:d.new_estimated_1rm,bodyweight:d.new_bodyweight,updated_at:new Date().toISOString()}
       await route.fulfill({status:200,contentType:'application/json',headers,body:'null'})
       return
     }
@@ -203,7 +207,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       const row={
         id:'00000000-0000-4000-8000-000000000004',user_id:userId,
         title:'Bench workout',primary_lift:'Bench',program:'Test strength',
-        session_date:now.slice(0,10),completed_at:now,legacy_log_id:null,
+        session_date:now.slice(0,10),completed_at:now,legacy_log_id:null,updated_at:initialCorrectionRevision,
         total_volume:990,estimated_1rm:0,
         workout:{version:2,type:'flexible',exercises:[
           {id:'bench',name:'Bench Press',result:'',setProgress:[
