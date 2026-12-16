@@ -8,6 +8,8 @@ on:
       - 'docs/account-deletion-admin-preflight.sql'
       - 'docs/account-deletion-final-guard.sql'
       - 'docs/account-deletion-claim.sql'
+      - 'docs/account-deletion-service.sql'
+      - 'docs/community-moderation-enforcement.sql'
       - 'tests/sql/account-deletion-admin-preflight.sql'
       - 'docs/community-reporting-schema.sql'
       - 'docs/community-blocking-schema.sql'
