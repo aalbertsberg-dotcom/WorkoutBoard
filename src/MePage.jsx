@@ -9,6 +9,7 @@ import WorksetInbox from './WorksetInbox.jsx'
 import {ScreenErrorBoundary} from './WorksetErrorBoundary.jsx'
 import ExerciseHistoryManager from './ExerciseHistoryManager.jsx'
 import WhatsNewPage from './WhatsNewPage.jsx'
+import AchievementsPage from './AchievementsPage.jsx'
 import {HelpTips} from './WelcomeTour.jsx'
 import {downloadDiagnostics} from './diagnostics.js'
 
@@ -139,6 +140,10 @@ export default function MePage({
         <span><strong>Progress &amp; Analytics</strong><small>Records, charts and training trends</small></span>
         <b aria-hidden="true">›</b>
       </button>
+      <button type="button" onClick={()=>openMeView('achievements')}>
+        <span className="me-shortcut-icon" aria-hidden="true">★</span>
+        <span><strong>Achievements</strong><small>WOD badges, consistency and workout milestones</small></span><b aria-hidden="true">›</b>
+      </button>
       <button type="button" onClick={onOpenNutrition}>
         <span className="me-shortcut-icon" aria-hidden="true">◈</span>
         <span><strong>Food &amp; Water</strong><small>Meals, hydration, calories and macro goals</small></span>
@@ -169,6 +174,9 @@ export default function MePage({
     </button>}
 
 
+    </>:meView==='achievements'?<>
+    <div className="me-subpage-header"><button type="button" className="me-subpage-back" onClick={()=>openMeView('home')} aria-label="Back to Me">← Me</button><h2>Achievements</h2><p>Celebrate your progress.</p></div>
+    <AchievementsPage key={session.user.id} userId={session.user.id}/>
     </>:meView==='help'?<>
     <div className="me-subpage-header">
       <button type="button" className="me-subpage-back" onClick={()=>openMeView('home')} aria-label="Back to Me">← Me</button>
