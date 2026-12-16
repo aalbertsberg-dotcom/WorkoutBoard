@@ -1,5 +1,6 @@
 import {durableRead,durableWrite} from './durableStore.js'
 import {assertCloudNutrition} from './deviceNutrition.js'
+import {isRevisionGuarded,replayDiaryEdit} from './offlineDiaryRevision.js'
 
 // Every pending upsert is persisted before the UI reports "Saved offline".
 // The v1 localStorage queue is imported automatically on first 2.6.6 run.
@@ -145,9 +146,12 @@ export async function queueUpserts(operations){
     await refreshQueue()
     let queue=[...queueRead()]
     const added=[]
-    for(const {userId,table,payload,onConflict='id',dedupeKey=null} of operations){
+    for(const {userId,table,payload,onConflict='id',dedupeKey=null,baseRevision=null} of operations){
       const key=dedupeKey||('upsert:'+table+':'+(payload.id||payload.measured_on||offlineUuid()))
-      const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString()}
+      const previous=queue.find(op=>op.userId===userId&&op.table===table&&op.dedupeKey===key)
+      // Consecutive edits of the same unsynced row retain its original base.
+      const base=previous?.baseRevision||(previous&&baseRevision?{kind:'unknown'}:baseRevision)
+      const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString(),...(base?{baseRevision:base}:{})}
       queue=queue.filter(op=>!(op.userId===userId&&op.table===table&&op.dedupeKey===key))
       queue.push(next);added.push(next)
     }
@@ -204,8 +208,8 @@ const queueNetworkFailure=async opts=>{
     return {data:opts.payload,error:null,offline:true}
   }catch(error){return {data:null,error,offline:false}}
 }
-export async function upsertOfflineFirst(supabase,{userId,table,payload,onConflict='id',dedupeKey=null,select=false,single=false}){
-  const opts={userId,table,payload,onConflict,dedupeKey}
+export async function upsertOfflineFirst(supabase,{userId,table,payload,onConflict='id',dedupeKey=null,select=false,single=false,baseRevision=null}){
+  const opts={userId,table,payload,onConflict,dedupeKey,baseRevision}
   try{assertQueueOwner(userId,payload);assertCloudNutrition(table,payload);await hydrateOfflineQueue();await exclusive(refreshQueue)}catch(error){return {data:null,error,offline:false}}
   if(!isOnline()||!maySyncOwner(userId))return queueNetworkFailure(opts)
   // Drain previous offline edits before sending a newer online edit. Otherwise
@@ -216,6 +220,15 @@ export async function upsertOfflineFirst(supabase,{userId,table,payload,onConfli
   }
   if(!maySyncOwner(userId))return queueNetworkFailure(opts)
   try{
+    if(isRevisionGuarded(opts)){
+      const result=await replayDiaryEdit(supabase,opts,{canWrite:()=>maySyncOwner(userId)})
+      if(result.error?.code==='WORKSET_REPLAY_CONFLICT'){
+        const queued=await queueNetworkFailure(opts)
+        return {...queued,conflict:!queued.error}
+      }
+      if(result.error&&isOfflineError(result.error))return queueNetworkFailure(opts)
+      return {...result,offline:false}
+    }
     let query=supabase.from(table).upsert(payload,{onConflict})
     if(select)query=query.select('*')
     if(single)query=query.single()
@@ -244,8 +257,8 @@ export function syncOfflineQueue(supabase,userId){
       try{
         assertQueueOwner(userId,op.payload)
         assertCloudNutrition(op.table,op.payload)
-        const result=await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
-        if(result.error){lastError=result.error;break}
+        const result=isRevisionGuarded(op)?await replayDiaryEdit(supabase,op,{canWrite:()=>maySyncOwner(userId)&&queueRead().some(item=>item.id===op.id)}):await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
+        if(result.error){lastError=result.error;if(result.error.code==='WORKSET_REPLAY_CONFLICT')continue;break}
         // Don't remove a newer edit that replaced the same dedupe key while
         // this network request was in flight.
         await exclusive(async()=>{
