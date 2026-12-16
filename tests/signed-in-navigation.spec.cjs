@@ -33,6 +33,8 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let correctedSession=null
   const initialCorrectionRevision='2026-12-15T10:00:00.000001+00:00'
   let finishedTestSession=null
+  let storedRunnerPlan=null
+  const runnerRevision='2026-12-15T10:00:00.000001+00:00'
   const workoutWrites=[]
   const maxWrites=[]
   const trackingWrites=[]
@@ -99,20 +101,29 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       finishedTestSession=Array.isArray(payload)?payload[0]:payload
       workoutWrites.push(finishedTestSession)
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
-      await route.fulfill({status:201,contentType:'application/json',headers,body:JSON.stringify(singular?{id:finishedTestSession.id}:[{id:finishedTestSession.id}])})
+      await route.fulfill({status:201,contentType:'application/json',headers,body:JSON.stringify(singular?finishedTestSession:[finishedTestSession])})
       return
     }
     if(withStartedStrength&&method==='GET'&&url.includes('/rest/v1/training_sessions')&&url.includes('planned_workout_id=eq.')){
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(finishedTestSession?[{id:finishedTestSession.id}]:[])})
       return
     }
+    if((withStartedStrength||withStartedWalk||withOvernightWalk)&&method==='PATCH'&&url.includes('/rest/v1/planned_workouts')){
+      const params=new URL(url).searchParams;
+      const patch=req.postDataJSON();
+      if(!storedRunnerPlan||params.get('id')!=='eq.'+storedRunnerPlan.id||params.get('user_id')!=='eq.'+userId||params.get('updated_at')!=='eq.'+storedRunnerPlan.updated_at){
+        await route.fulfill({status:200,contentType:'application/json',headers,body:'[]'});return
+      }
+      storedRunnerPlan={...storedRunnerPlan,...patch};
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([storedRunnerPlan])});return
+    }
     if(withStartedStrength && method==='GET' && url.includes('/rest/v1/planned_workouts')){
-      if(finishedTestSession){await route.fulfill({status:200,contentType:'application/json',headers,body:'[]'});return}
+      if(finishedTestSession&&!new URL(url).searchParams.has('id')){await route.fulfill({status:200,contentType:'application/json',headers,body:'[]'});return}
       const now=new Date().toISOString()
       const row={
         id:'00000000-0000-4000-8000-000000000099',user_id:userId,
         title:'Strength set test',scheduled_date:now.slice(0,10),status:'started',
-        created_at:now,updated_at:now,source_program_name:'Test Workout',
+        created_at:runnerRevision,updated_at:runnerRevision,source_program_name:'Test Workout',
         workout:{version:2,type:'flexible',standalone:true,started_explicitly:true,
           exercises:[{id:'test-press',name:'Strict press',prescription:'4x4',
             done:false,setProgress:[
@@ -124,8 +135,10 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
           metcon:{activity:'',duration:'',distance:''}}
       }
       if(withAlternatingStrength)row.workout.exercises.push({id:'test-row',name:'Dumbbell Row',prescription:'3x10',done:false,setProgress:[1,2,3].map(set=>({set,reps:10,done:false,weight:'45'}))})
+      storedRunnerPlan??=row;
+      const requestedId=new URL(url).searchParams.get('id');
       await route.fulfill({status:200,contentType:'application/json',headers,
-        body:JSON.stringify([row])})
+        body:JSON.stringify(!requestedId||requestedId==='eq.'+storedRunnerPlan.id?[storedRunnerPlan]:[])})
       return
     }
     if(withOvernightWalk && method==='GET' && url.includes('/rest/v1/planned_workouts')){
@@ -135,16 +148,17 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       const now=new Date().toISOString()
       const row={id:'00000000-0000-4000-8000-000000000007',user_id:userId,
         title:'Walk',scheduled_date:y,status:'started',
-        created_at:new Date(Date.now()-30*60*1000).toISOString(),updated_at:now,
+        created_at:new Date(Date.now()-30*60*1000).toISOString(),updated_at:runnerRevision,
         workout:{version:2,type:'flexible',standalone:true,started_explicitly:true,
           quick_cardio:true,quick_cardio_kind:'walk',exercises:[],
           quick_timer_started_at:new Date(Date.now()-60*1000).toISOString(),
           quick_timer_elapsed_seconds:40,
           metcon:{activity:'Walk',intensity:'Light',duration:'',distance:''}}
       }
-      const isPreviousDateRequest=url.includes('scheduled_date=eq.'+y)
+      storedRunnerPlan??=row;
+      const isPreviousDateRequest=url.includes('scheduled_date=eq.'+y)||url.includes('id=eq.'+row.id)
       await route.fulfill({status:200,contentType:'application/json',headers,
-        body:JSON.stringify(isPreviousDateRequest?[row]:[])})
+        body:JSON.stringify(isPreviousDateRequest?[storedRunnerPlan]:[])})
       return
     }
     if(withStartedWalk && method==='GET' && url.includes('/rest/v1/planned_workouts')){
@@ -152,7 +166,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       const row={
         id:'00000000-0000-4000-8000-000000000002',user_id:userId,
         title:'Walk',scheduled_date:now.slice(0,10),status:'started',
-        created_at:now,updated_at:now,
+        created_at:runnerRevision,updated_at:runnerRevision,
         workout:{
           version:2,type:'flexible',standalone:true,started_explicitly:true,
           quick_cardio:true,quick_cardio_kind:'walk',
@@ -174,7 +188,9 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
           {set:1,done:true,weight:40+i*5,actual_reps:10}
         ]}]}
       }))
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(finishedTestSession?[finishedTestSession,...rows]:rows)})
+      const id=new URL(url).searchParams.get('id');
+      const list=finishedTestSession?[finishedTestSession,...rows]:rows;
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(id?list.filter(row=>'eq.'+row.id===id):list)})
       return
     }
     if(withStrengthSession && method==='POST' && url.includes('/rpc/workset_correct_training_session')){
