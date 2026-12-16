@@ -10,6 +10,8 @@ on:
       - 'docs/account-deletion-claim.sql'
       - 'docs/account-deletion-service.sql'
       - 'docs/workout-correction-revision.sql'
+      - 'docs/workout-atomic-completion.sql'
+      - 'tests/sql/workout-atomic-completion.sql'
       - 'tests/sql/workout-correction-revision.sql'
       - 'docs/community-moderation-enforcement.sql'
       - 'tests/sql/account-deletion-admin-preflight.sql'
@@ -104,3 +106,16 @@ jobs:
         env:
           PGPASSWORD: test-only
         run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/workout-correction-revision.sql
+
+  workout-atomic-completion:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify atomic completion rollback and retry
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/workout-atomic-completion.sql
