@@ -1,11 +1,10 @@
 import {dailyWorkout,utcDay} from './whiteboardWorkouts.js'
-const dayMs=86400000
+import {weeklyConsistency} from './weeklyConsistency.js'
 const dayValue=value=>{
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null
  const time=Date.parse(value+'T00:00:00Z')
  return Number.isFinite(time)&&utcDay(new Date(time))===value?time:null
 }
-const monday=time=>time-((new Date(time).getUTCDay()+6)%7)*dayMs
 export function achievementProgress(rows,userId){
  const seen=new Set(),wodDays=new Set(),activeDays=new Set()
  let total=0,team=0
@@ -27,14 +26,8 @@ export function achievementProgress(rows,userId){
   if(time!==null&&challengeDay<=completed&&challengeDay===started&&row.workout?.library_workout_id===dailyWorkout(new Date(time))?.id)
    wodDays.add(challengeDay)
  }
- const weeks=new Map()
- for(const date of activeDays){const week=monday(dayValue(date));weeks.set(week,(weeks.get(week)||0)+1)}
- let streak=0,best=0,previous=null
- for(const week of [...weeks.keys()].sort((a,b)=>a-b)){
-  if(weeks.get(week)<3){streak=0;previous=null;continue}
-  streak=previous!==null&&week-previous===7*dayMs?streak+1:1
-  best=Math.max(best,streak);previous=week
- }
+ const dateKeys=[...activeDays].sort()
+ const best=dateKeys.length?weeklyConsistency(dateKeys,dateKeys.at(-1)).goalWeeks.best:0
  return {total,team,wod:wodDays.size,bestWeeks:best}
 }
 export const ACHIEVEMENTS=[
