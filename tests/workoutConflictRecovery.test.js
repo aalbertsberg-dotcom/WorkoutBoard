@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {queueUpsert,readOwnedRecoveryQueue,syncOfflineQueue,inspectDiaryConflict,keepAccountWorkoutConflict,readWorkoutRecoveryCopies,setOfflineSyncOwner,writeOfflineState,readOfflineState} from '../src/offline.js'
+import {queueUpsert,queueUpserts,keepDeviceActiveWorkout,readOwnedRecoveryQueue,syncOfflineQueue,inspectDiaryConflict,keepAccountWorkoutConflict,readWorkoutRecoveryCopies,setOfflineSyncOwner,writeOfflineState,readOfflineState} from '../src/offline.js'
 import {newQueuedRow,versionedQueueClient,testRevision} from './helpers/versionedQueueClient.js'
 const storage=new Map()
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)}})
@@ -79,4 +79,46 @@ test('legacy shared results cannot overwrite another device or silently recreate
  await keepAccountWorkoutConflict(client,{userId,review})
  assert.equal(readWorkoutRecoveryCopies(userId)[0].local.total_volume,100)
  assert.equal((await readOwnedRecoveryQueue(userId)).length,0)
+})
+
+test('active draft recovery rebases progress only and never reopens a terminal plan',async()=>{
+ const userId='active-recovery-owner';setOfflineSyncOwner(userId)
+ const local={id:'active-plan',user_id:userId,status:'started',updated_at:testRevision,workout:{note:'saved progress'},title:'Old title'}
+ const server={...local,title:'New title',updated_at:'2026-12-15T11:00:00Z',workout:{note:'account progress'}}
+ const op=await queueUpsert({userId,table:'planned_workouts',payload:local,needsReview:true})
+ const client=versionedQueueClient({rows:new Map([['planned_workouts:active-plan',server]])})
+ const review=await inspectDiaryConflict(client,userId,op.id)
+ client.rows.set('planned_workouts:active-plan',{...server,status:'completed'})
+ await assert.rejects(keepDeviceActiveWorkout(client,{userId,review}),/changed/)
+ const terminal=await inspectDiaryConflict(client,userId,op.id)
+ await assert.rejects(keepDeviceActiveWorkout(client,{userId,review:terminal}),/changed/)
+ client.rows.set('planned_workouts:active-plan',server)
+ await keepDeviceActiveWorkout(client,{userId,review})
+ const [pending]=await readOwnedRecoveryQueue(userId)
+ assert.equal(pending.payload.title,'New title');assert.equal(pending.payload.workout.note,'saved progress')
+ assert.equal(pending.baseRevision.updatedAt,server.updated_at)
+ assert.equal((await syncOfflineQueue(client,userId)).pending,0)
+ assert.equal(client.rows.get('planned_workouts:active-plan').workout.note,'saved progress')
+ assert.equal(readWorkoutRecoveryCopies(userId)[0].local.title,'Old title')
+})
+test('completion groups use one RPC and retain every row until a verified receipt',async()=>{
+ const userId='atomic-queue-owner';setOfflineSyncOwner(userId)
+ const id='atomic-plan'
+ await queueUpserts([newQueuedRow(userId,'planned_workouts',{id,status:'completed'},{completionGroup:id}),newQueuedRow(userId,'training_sessions',{id:'atomic-history',planned_workout_id:id},{completionGroup:id})])
+ let calls=0
+ const client={from(){throw Error('Unexpected individual write')},rpc:async(name,args)=>{
+  calls++;assert.equal(name,'workset_complete_workout');assert.equal(args.p_plan.id,id);assert.equal(args.p_session.planned_workout_id,id)
+  return calls===1?{data:null,error:{message:'Network acknowledgement lost'}}:{data:{committed:true,session_id:'atomic-history'},error:null}
+ }}
+ assert.equal((await syncOfflineQueue(client,userId)).pending,2)
+ assert.equal((await syncOfflineQueue(client,userId)).pending,0);assert.equal(calls,2)
+})
+test('transaction conflict marks entire group for review; no individual fallback',async()=>{
+ const userId='atomic-conflict-owner';setOfflineSyncOwner(userId)
+ const id='conflict-plan'
+ await queueUpserts([newQueuedRow(userId,'planned_workouts',{id,status:'completed'},{completionGroup:id}),newQueuedRow(userId,'training_sessions',{id:'conflict-history',planned_workout_id:id},{completionGroup:id})])
+ const client={from(){throw Error('Unexpected partial write')},rpc:async()=>({data:null,error:{code:'40001',message:'Plan changed'}})}
+ const result=await syncOfflineQueue(client,userId)
+ assert.equal(result.synced,0);assert.equal(result.pending,2)
+ assert.equal((await readOwnedRecoveryQueue(userId)).every(op=>op.needsReview),true)
 })
