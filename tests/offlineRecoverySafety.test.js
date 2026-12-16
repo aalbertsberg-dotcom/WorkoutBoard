@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {newQueuedRow,versionedQueueClient,testRevision} from './helpers/versionedQueueClient.js'
 import {persistWorkoutDraft,recoverWorkoutDraft,clearWorkoutDraft} from '../src/durableStore.js'
 import {queueUpsert,queueUpserts,pendingCompletedWorkouts,mergePendingHistory,getPendingOfflineCount,syncOfflineQueue,reconcileCachedWorkouts,capturePendingWorkoutReads,mergePendingWorkoutReads} from '../src/offline.js'
 
@@ -43,21 +44,14 @@ test('offline queue rejects another account owner in any pending operation',asyn
 
 test('offline deduplication preserves different tables and retries an interrupted sync',async()=>{
  const userId='user-a-400', key='same-id'
- await queueUpsert({userId,table:'planned_workouts',dedupeKey:key,
-   payload:{id:'plan',user_id:userId,total_volume:200}})
- await queueUpsert({userId,table:'training_sessions',dedupeKey:key,
-   payload:{id:'workout',user_id:userId,title:'Today'}})
- await queueUpsert({userId,table:'planned_workouts',dedupeKey:key,
-   payload:{id:'plan',user_id:userId,total_volume:250}})
+ await queueUpsert(newQueuedRow(userId,'planned_workouts',{id:'plan',user_id:userId,total_volume:200},{dedupeKey:key}))
+ await queueUpsert(newQueuedRow(userId,'training_sessions',{id:'workout',user_id:userId,title:'Today'},{dedupeKey:key}))
+ await queueUpsert(newQueuedRow(userId,'planned_workouts',{id:'plan',user_id:userId,total_volume:250},{dedupeKey:key}))
  assert.equal(getPendingOfflineCount(userId),2,
    'Updating a plan must not erase pending workout')
  let fail=true
  const sent=[]
- const client={from(table){return {upsert:async(payload)=>{
-   sent.push({table,payload})
-   if(fail){fail=false;return {error:new Error('Network temporarily unavailable')}}
-   return {error:null}
- }}}}
+ const client=versionedQueueClient({onWrite:async(table,payload)=>{sent.push({table,payload});if(fail){fail=false;return new Error('Network temporarily unavailable')}return null}})
  let result=await syncOfflineQueue(client,userId)
  assert.equal(result.synced,0)
  assert.equal(result.pending,2)
@@ -72,17 +66,17 @@ test('offline deduplication preserves different tables and retries an interrupte
 
 test('finished workout queues its plan and history together and remains visible while offline',async()=>{
  const userId='finish-batch-user',id='finish-batch-plan'
- await queueUpserts([{userId,table:'planned_workouts',payload:{id,user_id:userId,status:'completed'},dedupeKey:'planned:'+id},{userId,table:'training_sessions',payload:{id,user_id:userId,planned_workout_id:id,completed_at:'2026-12-05T10:00:00Z',total_volume:18720,workout:{exercises:[{name:'Leg press'}]}},dedupeKey:'training:'+id}])
+ await queueUpserts([newQueuedRow(userId,'planned_workouts',{id,status:'completed'},{dedupeKey:'planned:'+id}),newQueuedRow(userId,'training_sessions',{id,planned_workout_id:id,completed_at:'2026-12-05T10:00:00Z',total_volume:18720,workout:{exercises:[{name:'Leg press'}]}},{dedupeKey:'training:'+id})])
  const pending=pendingCompletedWorkouts(userId)
  assert.equal(pending.length,1)
  assert.equal(pending[0].total_volume,18720)
  assert.equal(pending[0].__pendingSync,true)
  assert.equal(pendingCompletedWorkouts('other-user').length,0)
  assert.equal(mergePendingHistory([{id,completed_at:'2026-12-05T10:00:00Z'}],pending).length,1)
- const failed=await syncOfflineQueue({from:()=>({upsert:async()=>({error:new Error('network unavailable')})})},userId)
+ const failed=await syncOfflineQueue(versionedQueueClient({onWrite:async()=>new Error('network unavailable')}),userId)
  assert.equal(failed.pending,2)
  assert.equal(pendingCompletedWorkouts(userId).length,1)
- await syncOfflineQueue({from:()=>({upsert:async()=>({error:null})})},userId)
+ await syncOfflineQueue(versionedQueueClient(),userId)
  assert.equal(pendingCompletedWorkouts(userId).length,0)
 })
 
@@ -90,20 +84,20 @@ test('finished workout queues its plan and history together and remains visible 
 test('offline reopen cannot resume a completed plan from a stale app-core snapshot',async()=>{
  const userId='abrupt-close-user',id='abrupt-close-plan',day='2026-12-05';
  const cached={plannedToday:{id,user_id:userId,status:'started'},resumeStandalonePlan:{id,user_id:userId,status:'started'},todayCompletedWorkouts:[],completedTrainingSessions:[]};
- await queueUpserts([{userId,table:'planned_workouts',payload:{id,user_id:userId,status:'completed'}},{userId,table:'training_sessions',payload:{id,user_id:userId,planned_workout_id:id,completed_at:day+'T10:00:00Z',session_date:day,total_volume:1180}}]);
+ await queueUpserts([newQueuedRow(userId,'planned_workouts',{id,status:'completed'}),newQueuedRow(userId,'training_sessions',{id,planned_workout_id:id,completed_at:day+'T10:00:00Z',session_date:day,total_volume:1180})]);
  const recovered=reconcileCachedWorkouts(userId,cached,day);
  assert.equal(recovered.plannedToday,null);assert.equal(recovered.resumeStandalonePlan,null);
  assert.equal(recovered.todayCompletedWorkouts.length,1);assert.equal(recovered.completedTrainingSessions[0].total_volume,1180);
  assert.equal(reconcileCachedWorkouts('unrelated',cached,day).completedTrainingSessions.length,0);
- await syncOfflineQueue({from:()=>({upsert:async()=>({error:null})})},userId);
+ await syncOfflineQueue(versionedQueueClient(),userId);
 });
 
 test('offline cold reopen recovers a newly queued workout absent from the older screen cache',async()=>{
  const userId='new-offline-plan-user',day='2026-12-11',id='new-offline-plan'
  const workout={standalone:true,started_explicitly:true,exercises:[{name:'Bench Press',sets:[{weight:135,reps:8}]}]}
- const row={id,user_id:userId,status:'started',scheduled_date:day,created_at:day+'T12:00:00Z',workout}
+ const row={id,user_id:userId,status:'started',scheduled_date:day,created_at:day+'T12:00:00Z',updated_at:testRevision,workout}
  const cached={plannedToday:null,resumeStandalonePlan:null,completedTrainingSessions:[],todayCompletedWorkouts:[]}
- await queueUpsert({userId,table:'planned_workouts',payload:row,dedupeKey:'planned:'+id})
+ await queueUpsert(newQueuedRow(userId,'planned_workouts',row,{dedupeKey:'planned:'+id}))
  assert.deepEqual(reconcileCachedWorkouts(userId,cached,day).plannedToday,row)
  assert.deepEqual(reconcileCachedWorkouts(userId,cached,'2026-12-12',{preferredId:id}).plannedToday,row)
  assert.equal(reconcileCachedWorkouts(userId,cached,'2026-12-12').plannedToday,null)
@@ -116,26 +110,26 @@ test('offline cold reopen recovers a newly queued workout absent from the older 
  assert.equal(recovered.plannedToday,null)
  assert.equal(recovered.completedTrainingSessions.length,1)
  const server=new Map()
- const client={from:table=>({upsert:async payload=>{server.set(table+':'+payload.id,payload);return {error:null}}})}
+ const client=versionedQueueClient({rows:server})
  await Promise.all([syncOfflineQueue(client,userId),syncOfflineQueue(client,userId)])
  assert.equal([...server.keys()].filter(k=>k.startsWith('training_sessions:')).length,1)
  assert.equal(getPendingOfflineCount(userId),0)
 })
 test('a queued but not explicitly started scheduled workout is not auto-resumed',async()=>{
  const userId='scheduled-only-user',day='2026-12-11'
- await queueUpsert({userId,table:'planned_workouts',payload:{id:'scheduled-only',user_id:userId,status:'planned',scheduled_date:day,workout:{tracking_program_key:'archive:example'}}})
+ await queueUpsert(newQueuedRow(userId,'planned_workouts',{id:'scheduled-only',status:'planned',scheduled_date:day,workout:{tracking_program_key:'archive:example'}}))
  assert.equal(reconcileCachedWorkouts(userId,{},day).plannedToday,null)
  assert.equal(reconcileCachedWorkouts(userId,{plannedToday:{id:'foreign',user_id:'other',status:'started'}},day).plannedToday,null)
- await syncOfflineQueue({from:()=>({upsert:async()=>({error:null})})},userId)
+ await syncOfflineQueue(versionedQueueClient(),userId)
 })
 
 test('a server read started before replay cannot hide a locally completed workout or reopen its plan',async()=>{
  const userId='read-race-owner',day='2026-12-11',id='read-race-plan'
  const stale={id,user_id:userId,status:'started',scheduled_date:day,workout:{started_explicitly:true}}
- const result={id,user_id:userId,planned_workout_id:id,session_date:day,completed_at:day+'T12:00:00Z',total_volume:1337}
- await queueUpserts([{userId,table:'planned_workouts',payload:{...stale,status:'completed'}},{userId,table:'training_sessions',payload:result}])
+ const result={id,user_id:userId,planned_workout_id:id,session_date:day,completed_at:day+'T12:00:00Z',updated_at:testRevision,total_volume:1337}
+ await queueUpserts([newQueuedRow(userId,'planned_workouts',{...stale,status:'completed'}),newQueuedRow(userId,'training_sessions',result)])
  const before=await capturePendingWorkoutReads(userId)
- await syncOfflineQueue({from:()=>({upsert:async()=>({error:null})})},userId)
+ await syncOfflineQueue(versionedQueueClient(),userId)
  assert.equal(getPendingOfflineCount(userId),0)
  const merged=mergePendingWorkoutReads(userId,{activeRows:[stale],completedRows:[],today:day,before})
  assert.equal(merged.activeRows.length,0)
@@ -155,5 +149,5 @@ test('a newer server plan is not overwritten by a pending older active snapshot'
  assert.deepEqual(mergePendingWorkoutReads(userId,{activeRows:[server],today:day,before}).activeRows,[server])
  assert.deepEqual(mergePendingWorkoutReads(userId,{today:day,before}).activeRows,[base])
  assert.equal(mergePendingWorkoutReads(userId,{today:'2026-12-12',before}).activeRows.length,0)
- await syncOfflineQueue({from:()=>({upsert:async()=>({error:null})})},userId)
+ await syncOfflineQueue(versionedQueueClient(),userId)
 })
