@@ -5,7 +5,7 @@ create schema auth;
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
 grant usage on schema auth to authenticated;
 grant execute on function auth.uid() to authenticated;
-create table public.training_sessions(id uuid primary key,user_id uuid not null,updated_at timestamptz,title text,workout jsonb,total_volume numeric,estimated_1rm numeric,bodyweight numeric);
+create table public.training_sessions(id uuid primary key,user_id uuid not null,updated_at timestamptz,title text,workout jsonb,total_volume numeric,estimated_1rm numeric,bodyweight numeric,planned_workout_id uuid);
 create table public.workout_edit_audit(session_id uuid,before_workout jsonb,after_workout jsonb);
 alter table public.training_sessions enable row level security;
 grant select,update on public.training_sessions to authenticated;
@@ -18,7 +18,7 @@ begin
  update public.training_sessions set title=new_title,workout=new_workout,total_volume=new_total_volume,estimated_1rm=new_estimated_1rm,bodyweight=new_bodyweight,updated_at=clock_timestamp() where id=target_session;
 end$$;
 \ir ../../docs/workout-correction-revision.sql
-insert into public.training_sessions values
+insert into public.training_sessions(id,user_id,updated_at,title,workout,total_volume,estimated_1rm,bodyweight) values
  ('00000000-0000-4000-8000-000000000011','00000000-0000-4000-8000-000000000001','2026-12-15 10:00:00.000001+00','First','{}',0,0,null),
  ('00000000-0000-4000-8000-000000000012','00000000-0000-4000-8000-000000000002','2026-12-15 10:00:00.000001+00','Other','{}',0,0,null);
 set role authenticated;
@@ -36,4 +36,13 @@ do $$begin
  if not exists(select 1 from public.training_sessions where id='00000000-0000-4000-8000-000000000011' and title='Corrected' and total_volume=100) then raise exception 'Correction not applied';end if;
  if not exists(select 1 from public.training_sessions where id='00000000-0000-4000-8000-000000000012' and title='Other') then raise exception 'Other account changed';end if;
  if has_function_privilege('anon','public.workset_correct_training_session(uuid,timestamptz,text,jsonb,numeric,numeric,numeric)','execute') then raise exception 'Anonymous correction allowed';end if;
+end$$;
+
+do $$begin
+ update public.training_sessions set planned_workout_id='00000000-0000-4000-8000-000000000020' where id='00000000-0000-4000-8000-000000000011';
+ begin
+  insert into public.training_sessions(id,user_id,planned_workout_id) values('00000000-0000-4000-8000-000000000013','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000020');
+  raise exception 'Duplicate owner-plan record accepted';
+ exception when unique_violation then null;end;
+ update public.training_sessions set planned_workout_id='00000000-0000-4000-8000-000000000020' where id='00000000-0000-4000-8000-000000000012';
 end$$;
