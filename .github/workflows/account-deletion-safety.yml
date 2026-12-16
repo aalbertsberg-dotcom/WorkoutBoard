@@ -5,6 +5,8 @@ on:
     paths:
       - 'docs/account-deletion-shared-record-guard.sql'
       - 'docs/account-deletion-request-schema.sql'
+      - 'docs/account-deletion-admin-preflight.sql'
+      - 'tests/sql/account-deletion-admin-preflight.sql'
       - 'docs/community-reporting-schema.sql'
       - 'docs/community-blocking-schema.sql'
       - 'tests/sql/community-blocking.sql'
@@ -96,3 +98,23 @@ jobs:
         env:
           PGPASSWORD: test-only
         run: psql -h localhost -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-blocking.sql
+  deletion-admin-preflight:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: workset_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify administrator deletion preflight authorization and counts
+        env:
+          PGPASSWORD: test-only
+        run: psql -h localhost -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/account-deletion-admin-preflight.sql
