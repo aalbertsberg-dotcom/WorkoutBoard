@@ -13,6 +13,9 @@ create table public.workset_content_reports(
  content_id uuid not null,
  reason text not null check(reason in ('harassment','spam','inappropriate','other')),
  evidence text not null check(char_length(evidence)<=2000),
+ status text not null default 'pending' check(status in ('pending','dismissed','removed')),
+ resolved_at timestamptz,
+ resolved_by uuid references auth.users(id) on delete set null,
  created_at timestamptz not null default now(),
  unique(reporter_user_id,content_kind,content_id),
  check(reporter_user_id<>reported_user_id)
@@ -63,4 +66,47 @@ returns uuid language sql security invoker set search_path='' as $$
 $$;
 revoke all on function public.workset_report_content(text,uuid,text,uuid) from public,anon,authenticated;
 grant execute on function public.workset_report_content(text,uuid,text,uuid) to authenticated;
+
+-- Deliberate, report-scoped administrator decisions; no general deletion API.
+create function workset_moderation_private.resolve_report(p_report uuid,p_action text,p_expected_user uuid)
+returns text language plpgsql security definer set search_path='' as $$
+declare caller uuid:=auth.uid(); report public.workset_content_reports%rowtype; chat uuid; removed_body text;
+begin
+ if caller is null or caller is distinct from p_expected_user or not public.is_workout_admin()
+ or p_action is null or p_action not in ('dismissed','removed') then
+  raise exception 'Administrator authorization required' using errcode='42501';
+ end if;
+ select * into report from public.workset_content_reports where id=p_report for update;
+ if not found then raise exception 'Report unavailable' using errcode='22023'; end if;
+ if report.status<>'pending' then
+  if report.status=p_action then return report.status; end if;
+  raise exception 'Report already resolved' using errcode='22023';
+ end if;
+ if p_action='removed' then
+  if report.content_kind='message' then
+   delete from public.workset_chat_messages where id=report.content_id and sender_user_id=report.reported_user_id
+   returning chat_id,body into chat,removed_body;
+   -- Remove stale previews of this specific message without touching other chats.
+   if chat is not null then
+    delete from public.workset_notifications where kind='message' and related_id=chat
+     and actor_user_id=report.reported_user_id and body=left(removed_body,140);
+   end if;
+  else
+   -- Only the shared post, never the underlying completed workout.
+   delete from public.community_activity where id=report.content_id and user_id=report.reported_user_id;
+  end if;
+ end if;
+ update public.workset_content_reports set status=p_action,resolved_at=now(),resolved_by=caller where id=p_report;
+ return p_action;
+end
+$$;
+revoke all on function workset_moderation_private.resolve_report(uuid,text,uuid) from public,anon,authenticated;
+grant execute on function workset_moderation_private.resolve_report(uuid,text,uuid) to authenticated;
+create function public.workset_resolve_content_report(p_report uuid,p_action text,p_expected_user uuid)
+returns text language sql security invoker set search_path='' as $$
+ select workset_moderation_private.resolve_report(p_report,p_action,p_expected_user)
+$$;
+revoke all on function public.workset_resolve_content_report(uuid,text,uuid) from public,anon,authenticated;
+grant execute on function public.workset_resolve_content_report(uuid,text,uuid) to authenticated;
+
 commit;
