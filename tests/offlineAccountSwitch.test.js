@@ -7,7 +7,7 @@ test('account switch during replay stops subsequent requests, preserves pending 
  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)}})
  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:true}})
  const a='account-a',b='account-b'
- const operation=(userId,id)=>({userId,table:'hydration_entries',payload:{id,user_id:userId,amount_oz:8}})
+ const operation=(userId,id)=>({userId,table:'planned_workouts',payload:{id,user_id:userId,status:'started'}})
  setOfflineSyncOwner(a)
  await queueUpserts([operation(a,'a-first'),operation(a,'a-second'),operation(b,'b-first')])
  const calls=[]
