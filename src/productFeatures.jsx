@@ -962,7 +962,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     // Persist the exact final snapshot before attempting any network completion.
     // Keep the draft if saving fails; only clear after confirmed save or durable queue.
     await persistWorkoutDraft(planned.user_id,planned.id,finalWorkout)
-    const finishLocally=async(sessionId)=>{
+    const finishLocally=async(sessionId,sessionBase={kind:'insert'},needsReview=false)=>{
       try {
       const operations=[{
         userId:planned.user_id,
@@ -977,6 +977,8 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         payload:finishPayload(sessionId),
         onConflict:'id',
         dedupeKey:'training:'+sessionId,
+        baseRevision:sessionBase,
+        needsReview,
       }]
       if(sharedSessionId){
         operations.push({
@@ -1032,28 +1034,21 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       return
     }
     if(existing.error)throw existing.error
-    let error=null
-    let trainingSessionId=existing.data?.id||null
-    if (trainingSessionId) {
-      const result=await supabase.from('training_sessions').update({
-        title:planned.title,program:planned.source_program_name||'Custom workout',week:planned.source_week||null,
-        primary_lift:planned.source_day||null,session_date:planned.scheduled_date,workout:finalWorkout,
-        total_volume:Math.round(totalVolume),bodyweight:Number(workout.bodyweight||0)||null,
-        estimated_1rm:challengeTestEstimate||bestEstimated1rm||null,
-        shared_session_id:sharedSessionId||null,
-        completed_at:now,updated_at:now
-      }).eq('id',trainingSessionId).eq('user_id',planned.user_id).select('id').single()
-      error=result.error||(!result.data?.id?new Error('Workout save could not be confirmed'):null)
-      trainingSessionId=result.data?.id||trainingSessionId
-    } else {
-      const result=await supabase.from('training_sessions').insert(finishPayload(generatedSessionId)).select('id').single()
-      error=result.error||(!result.data?.id?new Error('Workout save could not be confirmed'):null)
-      trainingSessionId=result.data?.id||generatedSessionId
-    }
-    if(error&&isOfflineError(error)){
-      await finishLocally(trainingSessionId||generatedSessionId)
+    // Finishing from a different device must not overwrite an existing
+    // completed workout. Explicit history corrections use their own audited RPC.
+    let trainingSessionId=existing.data?.id||generatedSessionId
+    const sessionBase=existing.data?.id?{kind:'unknown'}:{kind:'insert'}
+    const completion=await upsertOfflineFirst(supabase,{
+      userId:planned.user_id,table:'training_sessions',
+      payload:finishPayload(trainingSessionId),onConflict:'id',
+      dedupeKey:'training:'+trainingSessionId,baseRevision:sessionBase,
+    })
+    let error=completion.error||null
+    if(completion.offline&&!error){
+      await finishLocally(trainingSessionId,sessionBase,Boolean(completion.conflict))
       return
     }
+    if(!error&&!completion.data?.id)error=new Error('Workout save could not be confirmed')
     if (!error) {
       const plannedResult=await upsertOfflineFirst(supabase,{
         userId:planned.user_id,
