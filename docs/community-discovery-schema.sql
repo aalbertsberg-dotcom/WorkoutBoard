@@ -12,8 +12,44 @@ returns text language sql immutable security invoker set search_path='' as $$
 $$;
 revoke all on function workset_social_private.public_name(text,text) from public,anon,authenticated;
 
+alter table public.profiles add column community_share_badges boolean not null default false;
+-- A separate explicit opt-in is required. Only badge identifiers are projected,
+-- never the underlying dates, workout JSON, or personal records.
+create function workset_social_private.member_badges(p_user uuid)
+returns text[] language sql stable security invoker set search_path='' as $
+ with completed as (
+   select distinct on (coalesce('legacy:'||t.legacy_log_id::text,'session:'||t.id::text))
+     t.id,t.shared_session_id,t.workout,
+     coalesce(t.session_date,(t.completed_at at time zone 'UTC')::date) as training_day,
+     (coalesce(t.started_at,t.completed_at) at time zone 'UTC')::date as start_day,
+     (t.completed_at at time zone 'UTC')::date as finish_day
+   from public.training_sessions t where t.user_id=p_user and t.completed_at is not null
+   order by coalesce('legacy:'||t.legacy_log_id::text,'session:'||t.id::text),t.id
+ ), stats as (
+   select count(*) as total,count(*) filter(where shared_session_id is not null) as team,
+     count(distinct start_day) filter(where start_day<=finish_day
+       and coalesce(nullif(workout->>'library_daily_date',''),start_day::text)=start_day::text
+       and workout->>'library_workout_id'=(array['wb-369','wb-wallball-intervals','wb-hop-squat','wb-snatch-box','wb-he-aint-heavy','wb-team-three','wb-carry-snatch','wb-run-wallball','wb-run-sandbag'])[1+mod(mod(start_day-date '1970-01-01',9)+9,9)]) as wod
+   from completed
+ ), goal_weeks as (
+   select date_trunc('week',training_day::timestamp)::date as week
+   from completed group by 1 having count(distinct training_day)>=3
+ ), runs as (
+   select week-(7*row_number() over(order by week))::integer as streak_group from goal_weeks
+ ), best as (
+   select coalesce(max(n),0) as weeks from (select count(*) n from runs group by streak_group) x
+ )
+ select coalesce(array_agg(b.id order by b.seq) filter(where b.earned),'{}'::text[])
+ from stats cross join best cross join lateral (values
+  (1,'wod-first',stats.wod>=1),(2,'wod-10',stats.wod>=10),(3,'wod-25',stats.wod>=25),(4,'wod-50',stats.wod>=50),
+  (5,'training-10',stats.total>=10),(6,'training-25',stats.total>=25),(7,'training-50',stats.total>=50),
+  (8,'team-10',stats.team>=10),(9,'consistency-4',best.weeks>=4)
+ ) b(seq,id,earned)
+$;
+revoke all on function workset_social_private.member_badges(uuid) from public,anon,authenticated;
+
 create function workset_social_private.community_people(p_query text,p_limit integer)
-returns table(user_id uuid,display_name text,completed_workouts bigint,relationship text)
+returns table(user_id uuid,display_name text,completed_workouts bigint,relationship text,badge_ids text[])
 language plpgsql stable security definer set search_path='' as $$
 declare caller uuid:=auth.uid();
 begin
@@ -27,7 +63,8 @@ begin
   case when f.status='accepted' then 'friends'
        when f.status='pending' and f.requester_user_id=caller then 'pending'
        when f.status='pending' then 'incoming'
-       when f.status='declined' then 'unavailable' else 'none' end
+       when f.status='declined' then 'unavailable' else 'none' end,
+  case when p.community_share_badges then workset_social_private.member_badges(p.id) else '{}'::text[] end
  from public.profiles p
  cross join lateral (select workset_social_private.public_name(p.community_display_name,p.display_name) as name) n
  left join public.workset_friendships f on least(f.requester_user_id,f.addressee_user_id)=least(caller,p.id)
@@ -69,7 +106,7 @@ $$;
 revoke all on function workset_social_private.community_people(text,integer),workset_social_private.request_community_friend(uuid) from public,anon,authenticated;
 grant execute on function workset_social_private.community_people(text,integer),workset_social_private.request_community_friend(uuid) to authenticated;
 create function public.workset_community_people(p_query text default '',p_limit integer default 30)
-returns table(user_id uuid,display_name text,completed_workouts bigint,relationship text)
+returns table(user_id uuid,display_name text,completed_workouts bigint,relationship text,badge_ids text[])
 language sql stable security invoker set search_path='' as $$
  select * from workset_social_private.community_people(p_query,p_limit)
 $$;
