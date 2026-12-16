@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Only called by the disposable PostgreSQL CI job. No production endpoint.
 set -euo pipefail
-db=(psql -h localhost -U postgres -d workset_test -v ON_ERROR_STOP=1 -X -q)
+db=(psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -X -q)
 "${db[@]}" <<'SQL'
 insert into auth.users(id,banned_until) values('00000000-0000-4000-8000-000000000091',now()+interval '365 days');
 insert into public.account_deletion_requests(user_id) values('00000000-0000-4000-8000-000000000091');
