@@ -1,12 +1,14 @@
 // Optimistic concurrency for diary edits, including legacy queued records.
 // Never infer an observed server revision from the timestamp of the new edit.
 const tables=new Set(['nutrition_entries','hydration_entries','nutrition_foods'])
-const workoutTables=new Set(['planned_workouts','training_sessions'])
-export const isRevisionGuarded=op=>op?.onConflict==='id'&&(tables.has(op.table)||(workoutTables.has(op.table)&&op.baseRevision!=null))
+const workoutTables=new Set(['planned_workouts','training_sessions','session_results'])
+const identityKey=table=>table==='session_results'?'session_id':'id'
+const conflictKey=table=>table==='session_results'?'session_id,user_id':'id'
+export const isRevisionGuarded=op=>op?.onConflict===conflictKey(op?.table)&&(tables.has(op.table)||(workoutTables.has(op.table)&&op.baseRevision!=null))
 // Old persisted workout writes did not record the observed revision. Never
 // promote them to a new insert or an unconditional update during recovery.
-export const isGuardedQueuedWorkout=op=>op?.onConflict==='id'&&workoutTables.has(op.table)
-export const guardedQueueOperation=op=>isGuardedQueuedWorkout(op)&&!op.baseRevision?{...op,baseRevision:{kind:'unknown'}}:op
+export const isGuardedQueuedWorkout=op=>workoutTables.has(op?.table)
+export const guardedQueueOperation=op=>isGuardedQueuedWorkout(op)?{...op,onConflict:op.onConflict??conflictKey(op.table),baseRevision:op.baseRevision??{kind:'unknown'}}:op
 const validTime=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))
 // PostgreSQL timestamps can carry six fractional digits. Date.parse alone
 // truncates to milliseconds; preserve the remaining precision when comparing.
@@ -38,26 +40,28 @@ function applied(row,payload){
 export async function replayDiaryEdit(client,op,{canWrite=()=>true}={}){
  const {table,userId,payload,baseRevision}=op
  const base=baseRevision||{kind:'unknown'}
+ const key=identityKey(table)
+ const matches=row=>row?.[key]===payload?.[key]&&row?.user_id===userId
  const fail=()=>({data:null,error:replayConflict(table)})
  const ownerError=()=>({data:null,error:new Error('Account or queued edit changed. Pending edits remain saved.')})
- if(!isRevisionGuarded(op)||!payload?.id||payload.user_id!==userId||!validTime(payload.updated_at))return fail()
+ if(!isRevisionGuarded(op)||!payload?.[key]||payload.user_id!==userId||!validTime(payload.updated_at))return fail()
  if(!canWrite())return ownerError()
- const read=await client.from(table).select('*').eq('id',payload.id).eq('user_id',userId).maybeSingle()
+ const read=await client.from(table).select('*').eq(key,payload[key]).eq('user_id',userId).maybeSingle()
  if(read.error)return read
  if(!canWrite())return ownerError()
  const row=read.data
  if(row){
-  if(row.id!==payload.id||row.user_id!==userId)return fail()
+  if(!matches(row))return fail()
   if(applied(row,payload))return {data:row,error:null,alreadyApplied:true}
   // Completed history corrections must use the audited correction RPC.
-  if(table==='training_sessions')return fail()
+  if(table==='training_sessions'||table==='session_results')return fail()
   if(base.kind!=='update'||!validTime(base.updatedAt)||!validTime(row.updated_at)||!sameTime(base.updatedAt,row.updated_at))return fail()
   const result=await client.from(table).update(payload).eq('id',payload.id).eq('user_id',userId).eq('updated_at',row.updated_at).select('*')
   if(result.error)return result
-  return result.data?.length===1&&result.data[0].id===payload.id?{data:result.data[0],error:null}:fail()
+  return result.data?.length===1&&matches(result.data[0])?{data:result.data[0],error:null}:fail()
  }
  if(base.kind!=='insert')return fail()
- const result=await client.from(table).upsert(payload,{onConflict:'id',ignoreDuplicates:true}).select('*')
+ const result=await client.from(table).upsert(payload,{onConflict:conflictKey(table),ignoreDuplicates:true}).select('*')
  if(result.error)return table==='training_sessions'&&result.error.code==='23505'?fail():result
- return result.data?.length===1&&result.data[0].id===payload.id?{data:result.data[0],error:null}:fail()
+ return result.data?.length===1&&matches(result.data[0])?{data:result.data[0],error:null}:fail()
 }
