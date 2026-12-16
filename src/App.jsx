@@ -1201,6 +1201,8 @@ function App() {
   const [inviteState,setInviteState] = useState('')
   const [log,setLog] = useState(() => makeLog('andy-hybrid-12',1,'Squat',0))
   const classicDraftRef=useRef(null)
+  const latestClassicLogRef=useRef(log)
+  latestClassicLogRef.current=log
   const classicSaveLock=useRef(false)
   const classicHistoryKnownRef=useRef(false)
   const [classicReview,setClassicReview]=useState(null)
@@ -3243,7 +3245,7 @@ function App() {
     if(!draft||review?.key!==classicKey||draft.key!==classicKey||!sameReviewedDiaryRow(log,review.local))return
     try{
       const server=await readClassicAccount()
-      if(classicDraftRef.current!==draft||!sameReviewedDiaryRow(server,review.server))throw Error('Workout changed again. Review the versions.')
+      if(classicDraftRef.current!==draft||!sameReviewedDiaryRow(server,review.server)||!sameReviewedDiaryRow(latestClassicLogRef.current,review.local))throw Error('Workout changed again. Review the versions.')
       if(choice==='device'&&(!server||server.completed_at))throw Error('Missing or completed workouts cannot be overwritten. Use workout history corrections or start a new workout.')
       const archive=readOfflineState(session.user.id,'classic-draft-recovery-v1',[])
       if(!writeOfflineState(session.user.id,'classic-draft-recovery-v1',[{key:classicKey,workout:log,base:draft.base,savedAt:new Date().toISOString()},...(Array.isArray(archive)?archive:[])]))throw Error('Could not preserve the recovery copy.')
@@ -3284,7 +3286,7 @@ function App() {
     if(activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
 
     if (complete && durableSession && profile?.community_opt_in) {
-      await supabase.from('community_activity').upsert({
+      try{await supabase.from('community_activity').upsert({
         user_id:session.user.id,
         training_session_id:durableSession.id,
         display_name:profile?.community_display_name || profile?.display_name || session.user.email?.split('@')[0] || 'Member',
@@ -3300,15 +3302,18 @@ function App() {
           estimated_1rm:workoutMetrics.estimated1rm || null,
           bodyweight:profile?.community_share_bodyweight ? (Number(payload.bodyweight || 0) || null) : null
         }
-      },{onConflict:'training_session_id'})
+      },{onConflict:'training_session_id'})}catch{/* optional sharing */}
     }
 
-    draft.base=classicBase(data);draft.dirty=false;draft.loaded=payload
-    try{localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(draft.base,payload,false)))}catch{}
-    setLog(payload)
+    if(activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
+    const newer=latestClassicLogRef.current!==log
+    const retained=newer?latestClassicLogRef.current:payload
+    draft.base=classicBase(data);draft.dirty=newer;draft.loaded=retained
+    try{localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(draft.base,retained,newer)))}catch{}
+    setLog(retained)
     setHistory(rows => [data,...rows.filter(row => row.id !== data.id && !(row.program === workoutProgram.dbName && row.week === week && row.lift === lift))])
-    setSaveState('Saved')
-    return {...data,durableSession}
+    setSaveState(newer?'Saved draft — newer edits retained':'Saved')
+    return newer?null:{...data,durableSession}
     }catch(error){if(classicDraftRef.current===draft)setSaveState('Saved draft — server save not confirmed');return null}
     finally{classicSaveLock.current=false}
   }
