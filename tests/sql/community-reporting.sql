@@ -9,6 +9,7 @@ grant usage on schema auth to authenticated;
 grant execute on function auth.uid(),public.is_workout_admin() to authenticated;
 create table public.profiles(id uuid primary key,community_opt_in boolean);
 create table public.community_activity(id uuid primary key,user_id uuid,title text);
+create table public.workset_notifications(kind text,related_id uuid,actor_user_id uuid,body text);
 create table public.workset_chat_members(chat_id uuid,user_id uuid);
 create table public.workset_chat_messages(id uuid primary key,chat_id uuid,sender_user_id uuid,body text);
 alter table public.workset_chat_messages enable row level security;
@@ -31,6 +32,7 @@ do $$declare r uuid;begin
  if r is null or r is distinct from public.workset_report_content('message','00000000-0000-4000-8000-000000000011','harassment',auth.uid()) then raise exception 'Duplicate report';end if;
  perform public.workset_report_content('community_post','00000000-0000-4000-8000-000000000021','spam',auth.uid());
  if exists(select 1 from public.workset_content_reports) then raise exception 'Report evidence exposed to regular user';end if;
+ begin perform public.workset_resolve_content_report(r,'removed',auth.uid());raise exception 'Nonadmin removed content';exception when insufficient_privilege then null;end;
  begin perform public.workset_report_content('message','00000000-0000-4000-8000-000000000013','spam',auth.uid());raise exception 'Private chat membership bypass';exception when insufficient_privilege then null;end;
  begin perform public.workset_report_content('message','00000000-0000-4000-8000-000000000012','spam',auth.uid());raise exception 'Self report accepted';exception when insufficient_privilege then null;end;
  begin perform public.workset_report_content('message','00000000-0000-4000-8000-000000000011','spam','00000000-0000-4000-8000-000000000002');raise exception 'Account switch bypass';exception when insufficient_privilege then null;end;
@@ -46,7 +48,20 @@ do $$begin
  if not exists(select 1 from public.workset_content_reports where evidence='Reported text') then raise exception 'Missing evidence';end if;
  if exists(select 1 from public.workset_content_reports where evidence='Private other conversation') then raise exception 'Unauthorized evidence stored';end if;
 end$$;
+do $$declare r uuid;begin
+ select id into r from public.workset_content_reports where content_kind='message';
+ if public.workset_resolve_content_report(r,'removed',auth.uid())<>'removed' then raise exception 'Resolution failed';end if;
+ if public.workset_resolve_content_report(r,'removed',auth.uid())<>'removed' then raise exception 'Resolution retry failed';end if;
+ begin perform public.workset_resolve_content_report(r,'dismissed',auth.uid());raise exception 'Resolution overwritten';exception when invalid_parameter_value then null;end;
+ select id into r from public.workset_content_reports where content_kind='community_post';
+ perform public.workset_resolve_content_report(r,'dismissed',auth.uid());
+end$$;
 reset role;
+do $$begin
+ if (select count(*) from public.workset_chat_messages)<>2 then raise exception 'Unrelated message removed';end if;
+ if (select count(*) from public.community_activity)<>1 then raise exception 'Dismissed post removed';end if;
+ if (select count(*) from public.workset_content_reports where resolved_at is not null and resolved_by='00000000-0000-4000-8000-000000000003')<>2 then raise exception 'Missing resolution audit';end if;
+end$$;
 update public.profiles set community_opt_in=false where id='00000000-0000-4000-8000-000000000002';
 insert into public.community_activity values('00000000-0000-4000-8000-000000000022','00000000-0000-4000-8000-000000000002','Hidden post');
 set role authenticated;
