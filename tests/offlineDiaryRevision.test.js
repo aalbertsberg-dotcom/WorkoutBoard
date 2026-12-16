@@ -84,3 +84,9 @@ test('missing edited row is never resurrected, unknown base fails closed, and ne
  for(const baseRevision of [{kind:'unknown'},{kind:'insert'}])assert.equal((await replayDiaryEdit(existing,{...op,baseRevision})).error.code,'WORKSET_REPLAY_CONFLICT');
  assert.equal(existing.writes,0);
 });
+
+test('distinct PostgreSQL microsecond revisions cannot collapse into the same millisecond',async()=>{
+ const c=client({...op.payload,updated_at:'2026-12-14T17:00:00.000002Z',amount_oz:40});
+ const attempt={...op,baseRevision:{kind:'update',updatedAt:'2026-12-14T17:00:00.000001Z'}};
+ assert.equal((await replayDiaryEdit(c,attempt)).error.code,'WORKSET_REPLAY_CONFLICT');assert.equal(c.writes,0);
+});
