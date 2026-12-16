@@ -72,7 +72,8 @@ test('account change, mismatched owner, invalid timestamp and failed read never 
  const failed=client(null,{readError:Error('network')});
  assert.equal((await replayDiaryEdit(failed,op)).error.message,'network');
  assert.equal(failed.writes,0);
- assert.equal(isRevisionGuarded({...op,table:'training_sessions'}),false);
+ assert.equal(isRevisionGuarded({...op,table:'training_sessions',baseRevision:null}),false);
+ assert.equal(isRevisionGuarded({...op,table:'training_sessions'}),true);
 });
 
 test('a server update older than the new edit but different from the observed revision cannot be overwritten',async()=>{
