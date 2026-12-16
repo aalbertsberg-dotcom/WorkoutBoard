@@ -2,6 +2,10 @@
 -- Keep the existing audited RPC for legacy clients. The new entry point
 -- requires an observed row revision and locks it for the entire audited edit.
 begin;
+-- A completed session has one owner/plan identity. Do not discard any
+-- historical duplicates: index creation fails transactionally if present.
+create unique index workset_training_owner_plan_unique
+ on public.training_sessions(user_id,planned_workout_id) where planned_workout_id is not null;
 create function public.workset_correct_training_session(
  target_session uuid, expected_revision timestamptz, new_title text,
  new_workout jsonb, new_total_volume numeric, new_estimated_1rm numeric,
