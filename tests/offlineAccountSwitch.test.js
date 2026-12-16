@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {newQueuedRow,versionedQueueClient} from './helpers/versionedQueueClient.js'
 import {queueUpserts, getPendingOfflineCount, syncOfflineQueue, upsertOfflineFirst, setOfflineSyncOwner} from '../src/offline.js'
 
 test('account switch during replay stops subsequent requests, preserves pending edits and resumes only for the original owner',async()=>{
@@ -7,18 +8,18 @@ test('account switch during replay stops subsequent requests, preserves pending 
  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)}})
  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:true}})
  const a='account-a',b='account-b'
- const operation=(userId,id)=>({userId,table:'planned_workouts',payload:{id,user_id:userId,status:'started'}})
+ const operation=(userId,id)=>newQueuedRow(userId,'planned_workouts',{id,status:'started'})
  setOfflineSyncOwner(a)
  await queueUpserts([operation(a,'a-first'),operation(a,'a-second'),operation(b,'b-first')])
  const calls=[]
  let release,started
  const firstStarted=new Promise(resolve=>{started=resolve})
  const firstResponse=new Promise(resolve=>{release=resolve})
- const client={from:()=>({upsert:async payload=>{
+ const client=versionedQueueClient({onWrite:async (_,payload)=>{
   calls.push(payload.id)
   if(payload.id==='a-first'){started();await firstResponse}
-  return {error:null}
- }})}
+  return null
+ }})
  const replay=syncOfflineQueue(client,a)
  await firstStarted
  setOfflineSyncOwner(b)
