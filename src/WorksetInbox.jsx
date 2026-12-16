@@ -1,3 +1,4 @@
+import {ContentReport} from './ContentReport.jsx'
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {createVisiblePoll} from './visiblePoll.js'
@@ -461,6 +462,7 @@ function AccountInbox({
             {messages.map(m=><div className={'ws-chat-bubble '+(m.sender_user_id===userId?'mine':'theirs')} key={m.id} data-message-id={m.id}>
               <small>{displaySender(m.sender_user_id)} · {formatTime(m.created_at)}</small>
               <div>{m.body}</div>
+              {m.sender_user_id!==userId&&<ContentReport key={userId+':'+m.id} userId={userId} kind="message" contentId={m.id}/>}
             </div>)}
           </div>
           {awayFromLatest&&<button type="button" className="ws-chat-latest" onClick={scrollLatest}>↓ Latest messages</button>}
