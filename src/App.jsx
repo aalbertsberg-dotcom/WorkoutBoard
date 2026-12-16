@@ -31,7 +31,7 @@ import { archiveProgramById, makePlannedFromArchive } from './archivePrograms'
 import {importedProgramFromLibrary,makePlannedFromImported} from './importedPrograms.js'
 import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalChallengeCycle.js'
 import {classic531TrainingMaxOffset} from './classic531Cycles.js'
-import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts, capturePendingWorkoutReads, mergePendingWorkoutReads, setOfflineSyncOwner, queueUpserts, readOwnedRecoveryQueue } from './offline'
+import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts, capturePendingWorkoutReads, mergePendingWorkoutReads, setOfflineSyncOwner, queueUpserts, readOwnedRecoveryQueue, pendingUpsertsForTable } from './offline'
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
 import WorkoutExport from './WorkoutExport.jsx'
@@ -1851,8 +1851,12 @@ function App() {
         setCompletedTrainingSessions(recovered.completedTrainingSessions)
         setTogetherTracking(cached.togetherTracking||[])
         updateImportedPrograms(cached.importedProgramRows||[])
-        strengthBasesRef.current.set(userId,readOfflineState(userId,'strength-revisions-v1',{one:{kind:'unknown'},training:{kind:'unknown'}}))
-        latestOneRmsRef.current=cached.oneRepMaxes||defaultOneRms
+        const savedStrength=readOfflineState(userId,'strength-revisions-v1',null)
+        const pendingOne=pendingUpsertsForTable(userId,'one_rep_maxes').at(-1)
+        const pendingTraining=pendingUpsertsForTable(userId,'training_maxes').at(-1)
+        const bases={one:pendingOne?diaryBaseRevision(pendingOne):savedStrength?.values?savedStrength.one:{kind:'unknown'},training:pendingTraining?diaryBaseRevision(pendingTraining):savedStrength?.values?savedStrength.training:{kind:'unknown'}}
+        strengthBasesRef.current.set(userId,bases)
+        latestOneRmsRef.current=pendingOne?{Squat:pendingOne.squat??'',Bench:pendingOne.bench??'',Deadlift:pendingOne.deadlift??'',Press:pendingOne.press??''}:savedStrength?.values||cached.oneRepMaxes||defaultOneRms
         oneRmSaveCoordinatorsRef.current.get(userId)?.rebase(latestOneRmsRef.current)
         setOneRepMaxes(latestOneRmsRef.current)
         // Cached training data is usable offline, cached admin privileges are not.
@@ -1902,7 +1906,6 @@ function App() {
       const pendingTraining=pendingStrength.find(op=>op.table==='training_maxes')?.payload
       const strengthBases={one:pendingOne?diaryBaseRevision(pendingOne):oneRmError?{kind:'unknown'}:diaryBaseRevision(oneRmData),training:pendingTraining?diaryBaseRevision(pendingTraining):tmError?{kind:'unknown'}:diaryBaseRevision(tmData)}
       strengthBasesRef.current.set(userId,strengthBases)
-      writeOfflineState(userId,'strength-revisions-v1',strengthBases)
       const displayedOne=pendingOne||oneRmData
       const loadedOneRms=displayedOne ? {
         Squat:displayedOne.squat ?? '',
@@ -1920,6 +1923,7 @@ function App() {
         Deadlift:tmData.deadlift==null?'':round2(Number(tmData.deadlift)/.85),
         Press:tmData.press==null?'':round2(Number(tmData.press)/.85),
       } : defaultOneRms
+      writeOfflineState(userId,'strength-revisions-v1',{...strengthBases,values:loadedOneRms})
 
       if (cancelled) return
       updateImportedPrograms(libraryRows||[])
@@ -2426,7 +2430,7 @@ function App() {
       row.id!==activePlan?.id&&!merged.pendingPlanIds.has(row.id)&&!standaloneWorkoutHasUserProgress(row)
     )
     if(emptyStandalone.length){
-      await Promise.all(emptyStandalone.map(row=>supabase.from('planned_workouts').update({
+      await Promise.all(emptyStandalone.filter(row=>row.updated_at).map(row=>supabase.from('planned_workouts').update({
         status:'skipped',updated_at:new Date().toISOString(),
       }).eq('id',row.id).eq('user_id',userId).eq('status',row.status).eq('updated_at',row.updated_at)))
     }
@@ -3072,10 +3076,10 @@ function App() {
     }
     const tmPayload={
       user_id:session.user.id,
-      squat:cleaned.Squat === '' ? null : round2(Number(cleaned.Squat)*.85),
-      bench:cleaned.Bench === '' ? null : round2(Number(cleaned.Bench)*.85),
-      deadlift:cleaned.Deadlift === '' ? null : round2(Number(cleaned.Deadlift)*.85),
-      press:cleaned.Press === '' ? null : round2(Number(cleaned.Press)*.85),
+      squat:cleaned.Squat === '' ? null : Math.round(Math.round(Number(cleaned.Squat)*100)*85/100)/100,
+      bench:cleaned.Bench === '' ? null : Math.round(Math.round(Number(cleaned.Bench)*100)*85/100)/100,
+      deadlift:cleaned.Deadlift === '' ? null : Math.round(Math.round(Number(cleaned.Deadlift)*100)*85/100)/100,
+      press:cleaned.Press === '' ? null : Math.round(Math.round(Number(cleaned.Press)*100)*85/100)/100,
       updated_at:updatedAt,
     }
     const userId=session.user.id
@@ -3089,7 +3093,7 @@ function App() {
       ])
       const nextBases={one:diaryBaseRevision(oneRmPayload),training:diaryBaseRevision(tmPayload)}
       strengthBasesRef.current.set(userId,nextBases)
-      writeOfflineState(userId,'strength-revisions-v1',nextBases)
+      writeOfflineState(userId,'strength-revisions-v1',{...nextBases,values:cleaned})
     }catch(error){return {error}}
     if(navigator.onLine!==false&&!session.offline){
       try{
@@ -3130,7 +3134,7 @@ function App() {
     if(notify){
       const notice=result?.error
         ? {type:'error',text:'Could not save '+name+' 1RM: '+(result.error.message||'Try again.')}
-        : {type:'success',name,value,text:value===''?name+' 1RM cleared':name+' 1RM saved at '+Number(value).toFixed(2)+' lb'}
+        : {type:'success',name,value,text:(value===''?name+' 1RM cleared':name+' 1RM saved at '+Number(value).toFixed(2)+' lb')+(result?.offline?' — pending synchronization':'')}
       setOneRmNotice(notice)
       setTimeout(()=>setOneRmNotice(current=>current===notice?null:current),2800)
     }
