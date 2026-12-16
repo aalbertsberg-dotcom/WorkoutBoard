@@ -11,6 +11,8 @@ on:
       - 'docs/account-deletion-service.sql'
       - 'docs/workout-correction-revision.sql'
       - 'docs/workout-atomic-completion.sql'
+      - 'docs/strength-maxes-revision.sql'
+      - 'tests/sql/strength-maxes-revision.sql'
       - 'tests/sql/workout-atomic-completion.sql'
       - 'tests/sql/workout-correction-revision.sql'
       - 'docs/community-moderation-enforcement.sql'
@@ -119,3 +121,16 @@ jobs:
         env:
           PGPASSWORD: test-only
         run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/workout-atomic-completion.sql
+
+  strength-maxes-revision:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify paired strength maxima
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/strength-maxes-revision.sql
