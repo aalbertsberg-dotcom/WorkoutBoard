@@ -5,7 +5,7 @@ const {test,expect}=require('@playwright/test')
  // Keep the online path enabled: the revision guard must read before inserting.
 async function mockOnlineDiary(page){
   const tables=new Map(),reads=new Set(),writes=[];
-  const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
+  const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS','access-control-allow-headers':'*'};
   const reply=(route,status,body)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
   await page.route(/\/rest\/v1\//,async route=>{
     const req=route.request(),url=new URL(req.url()),table=url.pathname.split('/').at(-1);
@@ -27,6 +27,14 @@ async function mockOnlineDiary(page){
       if(guarded&&rows.has(key))return reply(route,200,[]);
       rows.set(key,row);writes.push({table,row});
       return reply(route,201,[row]);
+    }
+    if(req.method()==='PATCH'){
+      const row=req.postDataJSON(),previous=rows.get(id);
+      const stamp=url.searchParams.get('updated_at')?.replace(/^eq\./,'');
+      if(!owner||!id||!stamp||!reads.has(table+':'+owner+':'+id))return reply(route,400,{message:'Expected owner-scoped revision CAS'});
+      if(!previous||previous.user_id!==owner||previous.updated_at!==stamp)return reply(route,200,[]);
+      const merged={...previous,...row};rows.set(id,merged);writes.push({table,row:merged});
+      return reply(route,200,[merged]);
     }
     return reply(route,405,{message:'Unexpected diary fixture method'});
   });
@@ -924,5 +932,31 @@ test('Conflicting water edits can explicitly keep the account version without ov
  await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false}));
  await page.reload();
  await expect(water).toContainText('24 / 64 oz');
+ await expect(review).toHaveCount(0);
+});
+
+test('Conflicting water edits can keep the device version through a fresh conditional update',async({page})=>{
+ const {tables,writes}=await mockOnlineDiary(page);
+ await page.goto('/tests/fixtures/nutrition.html');
+ const water=page.locator('.nutrition-water-card');
+ await page.getByRole('button',{name:'+ 8 oz'}).click();
+ await expect(water).toContainText('8 / 64 oz');
+ const original=writes.find(write=>write.table==='hydration_entries').row;
+ const server={...original,amount_oz:24,updated_at:new Date(Date.parse(original.updated_at)+1000).toISOString()};
+ tables.get('hydration_entries').set(original.id,server);
+ await water.locator('summary').click();
+ await water.getByRole('button',{name:'Edit',exact:true}).click();
+ await water.getByPlaceholder('Amount in oz').fill('12');
+ await water.getByRole('button',{name:'Save edit'}).click();
+ await expect(water).toContainText('12 / 64 oz');
+ const review=page.getByRole('region',{name:'Saved edits needing review'});
+ await review.getByRole('button',{name:'Review 12 oz water'}).click();
+ await expect(review).toContainText('24 oz water');
+ await review.getByRole('button',{name:'Keep device version'}).click();
+ await expect.poll(()=>tables.get('hydration_entries').get(original.id).amount_oz).toBe(12);
+ await expect(review).toHaveCount(0);
+ expect(writes.filter(write=>write.table==='hydration_entries')).toHaveLength(2);
+ await page.reload();
+ await expect(water).toContainText('12 / 64 oz');
  await expect(review).toHaveCount(0);
 });
