@@ -1,7 +1,8 @@
 // Optimistic concurrency for diary edits, including legacy queued records.
 // Never infer an observed server revision from the timestamp of the new edit.
 const tables=new Set(['nutrition_entries','hydration_entries','nutrition_foods'])
-export const isRevisionGuarded=op=>tables.has(op?.table)&&op?.onConflict==='id'
+const workoutTables=new Set(['planned_workouts','training_sessions'])
+export const isRevisionGuarded=op=>op?.onConflict==='id'&&(tables.has(op.table)||(workoutTables.has(op.table)&&op.baseRevision!=null))
 const validTime=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))
 // PostgreSQL timestamps can carry six fractional digits. Date.parse alone
 // truncates to milliseconds; preserve the remaining precision when comparing.
@@ -12,7 +13,7 @@ function timestampKey(value){
 }
 const sameTime=(a,b)=>timestampKey(a)!==null&&timestampKey(a)===timestampKey(b)
 export const diaryBaseRevision=row=>!row?{kind:'insert'}:validTime(row.updated_at)?{kind:'update',updatedAt:row.updated_at}:{kind:'unknown'}
-export const replayConflict=()=>Object.assign(new Error('A food or water record changed on another device. Your offline edit is preserved for review.'),{code:'WORKSET_REPLAY_CONFLICT'})
+export const replayConflict=table=>Object.assign(new Error((workoutTables.has(table)?'A workout record':'A food or water record')+' changed on another device. Your offline edit is preserved for review.'),{code:'WORKSET_REPLAY_CONFLICT'})
 function equal(a,b){
  if(a===b)return true
  if(a&&b&&typeof a==='object'&&typeof b==='object'){
@@ -33,7 +34,7 @@ function applied(row,payload){
 export async function replayDiaryEdit(client,op,{canWrite=()=>true}={}){
  const {table,userId,payload,baseRevision}=op
  const base=baseRevision||{kind:'unknown'}
- const fail=()=>({data:null,error:replayConflict()})
+ const fail=()=>({data:null,error:replayConflict(table)})
  const ownerError=()=>({data:null,error:new Error('Account or queued edit changed. Pending edits remain saved.')})
  if(!isRevisionGuarded(op)||!payload?.id||payload.user_id!==userId||!validTime(payload.updated_at))return fail()
  if(!canWrite())return ownerError()
