@@ -50,3 +50,33 @@ test('keeping account retains complete recovery copy, isolates accounts, and ret
  assert.deepEqual(readOfflineState(userId,'app-core').completedTrainingSessions,[{id:'unrelated'}])
  assert.equal((await syncOfflineQueue(client,userId)).pending,1)
 })
+
+test('a conflicted completion pauses its plan and shared result without blocking unrelated work',async()=>{
+ const userId='linked-workout-owner';setOfflineSyncOwner(userId)
+ const planId='plan-group',sharedId='shared-group'
+ await queueUpsert(newQueuedRow(userId,'planned_workouts',{id:planId,status:'completed'},{completionGroup:planId}))
+ await queueUpsert(newQueuedRow(userId,'training_sessions',{id:'session-group',planned_workout_id:planId,shared_session_id:sharedId},{completionGroup:planId,needsReview:true}))
+ await queueUpsert({userId,table:'session_results',onConflict:'session_id,user_id',completionGroup:planId,baseRevision:{kind:'insert'},payload:{session_id:sharedId,user_id:userId,updated_at:testRevision,total_volume:123}})
+ await queueUpsert(newQueuedRow(userId,'planned_workouts',{id:'unrelated-plan',status:'started'}))
+ const writes=[]
+ const client=versionedQueueClient({onWrite:async(table,row)=>{writes.push([table,row.id]);return null}})
+ const result=await syncOfflineQueue(client,userId)
+ assert.equal(result.synced,1);assert.equal(result.pending,3)
+ assert.deepEqual(writes,[['planned_workouts','unrelated-plan']])
+ assert.equal((await readOwnedRecoveryQueue(userId)).every(item=>item.needsReview),true)
+})
+test('legacy shared results cannot overwrite another device or silently recreate a missing result',async()=>{
+ const userId='legacy-shared-owner';setOfflineSyncOwner(userId)
+ const local={session_id:'shared-result',user_id:userId,updated_at:testRevision,total_volume:100}
+ await queueUpsert({userId,table:'session_results',onConflict:'session_id,user_id',payload:local})
+ const remote={...local,total_volume:200}
+ const client=versionedQueueClient({rows:new Map([['session_results:shared-result',remote]]),onWrite:async()=>{throw Error('Unexpected overwrite')}})
+ const result=await syncOfflineQueue(client,userId)
+ assert.equal(result.pending,1);assert.equal(result.error.code,'WORKSET_REPLAY_CONFLICT')
+ const [op]=await readOwnedRecoveryQueue(userId)
+ const review=await inspectDiaryConflict(client,userId,op.id)
+ assert.equal(review.server.total_volume,200)
+ await keepAccountWorkoutConflict(client,{userId,review})
+ assert.equal(readWorkoutRecoveryCopies(userId)[0].local.total_volume,100)
+ assert.equal((await readOwnedRecoveryQueue(userId)).length,0)
+})
