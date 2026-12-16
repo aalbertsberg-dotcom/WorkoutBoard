@@ -158,4 +158,86 @@ create policy blocked_member_visibility on public.workset_chat_members as restri
 create policy blocked_message_visibility on public.workset_chat_messages as restrictive for select to authenticated using(workset_block_private.direct_chat_visible(chat_id) and not workset_block_private.blocked_peer(sender_user_id));
 create policy blocked_notification_visibility on public.workset_notifications as restrictive for select to authenticated using(not workset_block_private.blocked_peer(actor_user_id));
 create policy blocked_community_visibility on public.community_activity as restrictive for select to authenticated using(not workset_block_private.blocked_peer(user_id));
+
+-- Preserve the legacy email invitation API, including its early-return path.
+create or replace function public.request_workset_friend_by_email(target_email text)
+returns table(friendship_id uuid, friendship_status text, friend_user_id uuid, friend_display_name text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  caller uuid := auth.uid();
+  target_user uuid;
+  target_name text;
+  caller_name text;
+  existing public.workset_friendships%rowtype;
+  created_id uuid;
+begin
+  if caller is null then raise exception 'Authentication required'; end if;
+
+  select u.id, coalesce(nullif(p.display_name,''), split_part(u.email,'@',1))
+    into target_user,target_name
+  from auth.users u
+  left join public.profiles p on p.id=u.id
+  where lower(u.email)=lower(trim(target_email))
+  limit 1;
+
+  if target_user is null then raise exception 'No Workset account found for that email'; end if;
+  if target_user=caller then raise exception 'You cannot add yourself as a friend'; end if;
+  -- A pre-existing accepted friendship must not bypass a block on the read/return path.
+  perform workset_block_private.lock_pair(caller,target_user);
+  if workset_block_private.pair_blocked(caller,target_user) then raise exception 'No Workset account found for that email' using errcode='42501'; end if;
+
+  select coalesce(nullif(p.display_name,''),split_part(u.email,'@',1))
+    into caller_name
+  from auth.users u
+  left join public.profiles p on p.id=u.id
+  where u.id=caller;
+
+  select * into existing
+  from public.workset_friendships f
+  where (f.requester_user_id=caller and f.addressee_user_id=target_user)
+     or (f.requester_user_id=target_user and f.addressee_user_id=caller)
+  limit 1;
+
+  if existing.id is not null then
+    if existing.status='accepted' then
+      return query select existing.id,'accepted'::text,target_user,target_name;
+      return;
+    end if;
+
+    if existing.status='pending' and existing.requester_user_id=target_user and existing.addressee_user_id=caller then
+      update public.workset_friendships
+      set status='accepted',responded_at=now()
+      where id=existing.id;
+      return query select existing.id,'accepted'::text,target_user,target_name;
+      return;
+    end if;
+
+    update public.workset_friendships
+    set requester_user_id=caller,
+        addressee_user_id=target_user,
+        requester_display_name=coalesce(caller_name,'Workset user'),
+        addressee_display_name=coalesce(target_name,'Workset user'),
+        status='pending',
+        created_at=now(),
+        responded_at=null
+    where id=existing.id;
+    return query select existing.id,'pending'::text,target_user,target_name;
+    return;
+  end if;
+
+  insert into public.workset_friendships(
+    requester_user_id,addressee_user_id,requester_display_name,addressee_display_name
+  )
+  values(caller,target_user,coalesce(caller_name,'Workset user'),coalesce(target_name,'Workset user'))
+  returning id into created_id;
+
+  return query select created_id,'pending'::text,target_user,target_name;
+end;
+$$;
+
+revoke all on function public.request_workset_friend_by_email(text) from public,anon,authenticated;
+grant execute on function public.request_workset_friend_by_email(text) to authenticated;
 commit;
