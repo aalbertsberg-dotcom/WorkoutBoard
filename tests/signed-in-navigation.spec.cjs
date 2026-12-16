@@ -269,10 +269,18 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       await route.fulfill({status:200,contentType:'application/json',headers,body:'null'})
       return
     }
+    if(method==='POST'&&url.includes('/rpc/workset_save_strength_maxes')){
+      const {p_one,p_training,p_one_base,p_training_base}=req.postDataJSON()
+      expect(p_one.user_id).toBe(userId);expect(p_training.user_id).toBe(userId)
+      expect(['insert','update']).toContain(p_one_base.kind)
+      expect(['insert','update']).toContain(p_training_base.kind)
+      maxWrites.push(p_one);storedMaxes={...storedMaxes,...p_one}
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({committed:true,user_id:userId})});return
+    }
     if(withMissingMaxes && url.includes('/rest/v1/one_rep_maxes')){
       if(method==='POST'){const payload=req.postDataJSON();const row=Array.isArray(payload)?payload[0]:payload;maxWrites.push(row);storedMaxes={...storedMaxes,...row};await route.fulfill({status:201,contentType:'application/json',headers,body:'[]'});return}
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
-      const row={user_id:userId,...storedMaxes}
+      const row={user_id:userId,updated_at:'2026-12-15T10:00:00Z',...storedMaxes}
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(singular?row:[row])});return
     }
     if(withMissingMaxes && url.includes('/rest/v1/program_versions')&&method==='POST'){
@@ -285,7 +293,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     }
     if(withAdmin && url.includes('/rest/v1/one_rep_maxes')){
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
-      const row={user_id:userId,...storedMaxes}
+      const row={user_id:userId,updated_at:'2026-12-15T10:00:00Z',...storedMaxes}
       await route.fulfill({status:200,contentType:'application/json',headers,
         body:JSON.stringify(singular?row:[row])})
       return
