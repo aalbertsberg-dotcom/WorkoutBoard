@@ -12,10 +12,10 @@ revoke all on public.account_deletion_requests from public,anon,authenticated;
 grant select on public.account_deletion_requests to authenticated;
 create policy deletion_request_owner_read on public.account_deletion_requests for select to authenticated using (user_id=(select auth.uid()));
 create policy deletion_request_admin_read on public.account_deletion_requests for select to authenticated using ((select public.is_workout_admin()));
-create schema if not exists workset_private;
-revoke all on schema workset_private from public,anon,authenticated;
-grant usage on schema workset_private to authenticated;
-create function workset_private.request_account_deletion(p_confirmation text)
+create schema if not exists workset_deletion_request_private;
+revoke all on schema workset_deletion_request_private from public,anon,authenticated;
+grant usage on schema workset_deletion_request_private to authenticated;
+create function workset_deletion_request_private.request_account_deletion(p_confirmation text)
 returns timestamptz language plpgsql security definer set search_path='' as $$
 declare
  caller uuid:=auth.uid();
@@ -52,11 +52,11 @@ begin
  return stamp;
 end
 $$;
-revoke all on function workset_private.request_account_deletion(text) from public,anon,authenticated;
-grant execute on function workset_private.request_account_deletion(text) to authenticated;
+revoke all on function workset_deletion_request_private.request_account_deletion(text) from public,anon,authenticated;
+grant execute on function workset_deletion_request_private.request_account_deletion(text) to authenticated;
 create function public.workset_request_account_deletion(p_confirmation text)
 returns timestamptz language sql security invoker set search_path='' as $$
- select workset_private.request_account_deletion(p_confirmation)
+ select workset_deletion_request_private.request_account_deletion(p_confirmation)
 $$;
 revoke all on function public.workset_request_account_deletion(text) from public,anon,authenticated;
 grant execute on function public.workset_request_account_deletion(text) to authenticated;
