@@ -11,7 +11,7 @@ begin
  if current_setting('transaction_isolation') <> 'read committed' then
   raise exception 'Deletion requires read committed isolation' using errcode='25001';
  end if;
- lock table public.account_deletion_requests,
+ lock table public.account_deletion_requests, workset_private.account_deletion_claims,
   public.community_activity, public.program_group_invites, public.program_group_members,
   public.program_group_posts, public.program_group_results, public.program_groups,
   public.progress_photos, public.session_participants, public.session_results,
@@ -20,7 +20,8 @@ begin
   public.workset_chats, auth.sessions, storage.objects
   in share row exclusive mode nowait;
  if not exists(select 1 from public.account_deletion_requests r
-     where r.user_id=old.id and r.status='processing') then
+     where r.user_id=old.id and r.status='processing'
+       and exists(select 1 from workset_private.account_deletion_claims c where c.user_id=r.user_id)) then
   raise exception 'An approved processing request is required' using errcode='42501';
  end if;
  perform workset_private.assert_no_shared_deletion_loss(old.id);
