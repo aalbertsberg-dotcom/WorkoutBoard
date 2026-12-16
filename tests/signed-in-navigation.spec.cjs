@@ -781,7 +781,7 @@ test('Header messages icon opens a full Me inbox page; Me navigation returns hom
   await expect(page.locator('.me-main-menu')).toHaveCount(0)
   await page.getByRole('button',{name:'Me',exact:true}).click()
   await expect(page.locator('.me-view-home')).toBeVisible()
-  await expect(page.locator('.me-main-menu button')).toHaveCount(6)
+  await expect(page.locator('.me-main-menu button')).toHaveCount(7)
   await expect(page.locator('.me-main-menu').getByRole('button',{name:/Help & Tips/})).toBeVisible()
   expect(errors).toEqual([])
 })
@@ -1124,7 +1124,7 @@ test('Review latest workout corrects completed sets, previews volume and confirm
   await page.getByRole('button',{name:'Today',exact:true}).click()
   await expect(page.locator('.today-completed-entry')).toContainText('1,225 lb')
 })
-test('Optional quick actions persist on this device without changing the six Me menu destinations',async({page})=>{
+test('Optional quick actions persist on this device without changing the seven Me menu destinations',async({page})=>{
   await signedIn(page)
   await page.getByRole('button',{name:'Me',exact:true}).click()
   await page.getByRole('button',{name:/Settings & Account/}).click()
@@ -1137,7 +1137,7 @@ test('Optional quick actions persist on this device without changing the six Me 
   const pinned=page.locator('.me-personal-shortcuts')
   await expect(pinned.getByRole('button')).toHaveCount(4)
   for(const name of ['Log bodyweight','Update 1RMs','Log food & water','View progress'])await expect(pinned.getByRole('button',{name:new RegExp(name.replace('&','&'))})).toBeVisible()
-  await expect(page.locator('.me-main-menu button')).toHaveCount(6)
+  await expect(page.locator('.me-main-menu button')).toHaveCount(7)
   await expect(page.locator('.me-main-menu').getByRole('button',{name:/Help & Tips/})).toBeVisible()
   await page.reload()
   await expect(pinned.getByRole('button')).toHaveCount(4)
