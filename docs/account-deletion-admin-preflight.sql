@@ -15,6 +15,7 @@ begin
  return query select d.dependency,d.affected from workset_private.account_deletion_dependencies(p_target) d
  union all select 'private_progress_photo_records',count(*) from public.progress_photos p where p.user_id=p_target
  union all select 'owned_storage_objects',count(*) from storage.objects o where o.owner_id=p_target::text or o.owner=p_target
+  or (o.bucket_id='workoutboard-progress' and split_part(o.name,'/',1)=p_target::text)
  union all select 'active_auth_sessions',count(*) from auth.sessions s where s.user_id=p_target and (s.not_after is null or s.not_after>now());
 end
 $$;
