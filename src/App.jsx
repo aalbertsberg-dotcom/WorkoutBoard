@@ -31,7 +31,7 @@ import { archiveProgramById, makePlannedFromArchive } from './archivePrograms'
 import {importedProgramFromLibrary,makePlannedFromImported} from './importedPrograms.js'
 import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalChallengeCycle.js'
 import {classic531TrainingMaxOffset} from './classic531Cycles.js'
-import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts, capturePendingWorkoutReads, mergePendingWorkoutReads, setOfflineSyncOwner } from './offline'
+import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts, capturePendingWorkoutReads, mergePendingWorkoutReads, setOfflineSyncOwner, queueUpserts, readOwnedRecoveryQueue } from './offline'
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
 import WorkoutExport from './WorkoutExport.jsx'
@@ -42,6 +42,7 @@ import MobilitySession from './mobilitySession'
 import { outdoorDistancePresentation } from './trackingRules'
 import { completedWorkoutSummary } from './workoutHistoryUtils'
 import {createQueuedPatchSaver} from './reliableSaves.js'
+import {diaryBaseRevision} from './offlineDiaryRevision.js'
 import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
 import { androidBackAction } from './androidNavigation'
@@ -1187,6 +1188,7 @@ function App() {
   const [oneRepMaxes,setOneRepMaxes] = useState(defaultOneRms)
   const latestOneRmsRef=useRef(null)
   const oneRmSaveCoordinatorsRef=useRef(new Map())
+  const strengthBasesRef=useRef(new Map())
   const activeOneRmUserRef=useRef(null)
   activeOneRmUserRef.current=session?.user?.id||null
   const [oneRmWeight,setOneRmWeight] = useState('')
@@ -1849,6 +1851,7 @@ function App() {
         setCompletedTrainingSessions(recovered.completedTrainingSessions)
         setTogetherTracking(cached.togetherTracking||[])
         updateImportedPrograms(cached.importedProgramRows||[])
+        strengthBasesRef.current.set(userId,readOfflineState(userId,'strength-revisions-v1',{one:{kind:'unknown'},training:{kind:'unknown'}}))
         latestOneRmsRef.current=cached.oneRepMaxes||defaultOneRms
         oneRmSaveCoordinatorsRef.current.get(userId)?.rebase(latestOneRmsRef.current)
         setOneRepMaxes(latestOneRmsRef.current)
@@ -1870,10 +1873,10 @@ function App() {
       const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const before=await capturePendingWorkoutReads(userId)
       if(cancelled)return
-      const [{data:profileData,error:profileError},{data:oneRmData},{data:tmData},{data:logsData},{data:todayPlans,error:plansError},{data:overnightPlans,error:overnightError},{data:trackingData,error:trackingError},{data:flexCompleted,error:historyError},{data:libraryRows,error:libraryError}] = await readStartupBatch(signal=>Promise.all([
+      const [{data:profileData,error:profileError},{data:oneRmData,error:oneRmError},{data:tmData,error:tmError},{data:logsData},{data:todayPlans,error:plansError},{data:overnightPlans,error:overnightError},{data:trackingData,error:trackingError},{data:flexCompleted,error:historyError},{data:libraryRows,error:libraryError}] = await readStartupBatch(signal=>Promise.all([
         supabase.from('profiles').select('*').eq('id',userId).single().abortSignal(signal),
         supabase.from('one_rep_maxes').select('*').eq('user_id',userId).maybeSingle().abortSignal(signal),
-        supabase.from('training_maxes').select('*').eq('user_id',userId).single().abortSignal(signal),
+        supabase.from('training_maxes').select('*').eq('user_id',userId).maybeSingle().abortSignal(signal),
         supabase.from('workout_logs').select('*').eq('user_id',userId).order('updated_at',{ascending:false}).abortSignal(signal),
         supabase.from('planned_workouts').select('*').eq('user_id',userId).eq('scheduled_date',today).in('status',['planned','started']).order('created_at').abortSignal(signal),
         supabase.from('planned_workouts').select('*').eq('user_id',userId).eq('scheduled_date',previousDay).eq('status','started').limit(20).abortSignal(signal),
@@ -1893,11 +1896,19 @@ function App() {
       }
 
       const savedMetaOneRms=session.user.user_metadata?.one_rep_maxes
-      const loadedOneRms=oneRmData ? {
-        Squat:oneRmData.squat ?? '',
-        Bench:oneRmData.bench ?? '',
-        Deadlift:oneRmData.deadlift ?? '',
-        Press:oneRmData.press ?? '',
+      const pendingStrength=(await readOwnedRecoveryQueue(userId)).filter(op=>['one_rep_maxes','training_maxes'].includes(op.table))
+      if(cancelled)return
+      const pendingOne=pendingStrength.find(op=>op.table==='one_rep_maxes')?.payload
+      const pendingTraining=pendingStrength.find(op=>op.table==='training_maxes')?.payload
+      const strengthBases={one:pendingOne?diaryBaseRevision(pendingOne):oneRmError?{kind:'unknown'}:diaryBaseRevision(oneRmData),training:pendingTraining?diaryBaseRevision(pendingTraining):tmError?{kind:'unknown'}:diaryBaseRevision(tmData)}
+      strengthBasesRef.current.set(userId,strengthBases)
+      writeOfflineState(userId,'strength-revisions-v1',strengthBases)
+      const displayedOne=pendingOne||oneRmData
+      const loadedOneRms=displayedOne ? {
+        Squat:displayedOne.squat ?? '',
+        Bench:displayedOne.bench ?? '',
+        Deadlift:displayedOne.deadlift ?? '',
+        Press:displayedOne.press ?? '',
       } : savedMetaOneRms&&typeof savedMetaOneRms==='object' ? {
         Squat:savedMetaOneRms.Squat ?? '',
         Bench:savedMetaOneRms.Bench ?? '',
@@ -2417,7 +2428,7 @@ function App() {
     if(emptyStandalone.length){
       await Promise.all(emptyStandalone.map(row=>supabase.from('planned_workouts').update({
         status:'skipped',updated_at:new Date().toISOString(),
-      }).eq('id',row.id)))
+      }).eq('id',row.id).eq('user_id',userId).eq('status',row.status).eq('updated_at',row.updated_at)))
     }
     setResumeStandalonePlan(activePlan?.workout?.standalone?null:progressedStandalone)
     if(activePlan?.status==='started')setActiveWorkoutId(session.user.id,activePlan.id)
@@ -2429,15 +2440,15 @@ function App() {
           !plannedWorkoutHasProgress(row)
         )
       : []
-    if(staleAutoPlans.length)await Promise.all(staleAutoPlans.map(row=>supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',row.id)))
+    if(staleAutoPlans.length)await Promise.all(staleAutoPlans.filter(row=>row.updated_at).map(row=>supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',row.id).eq('user_id',userId).eq('status',row.status).eq('updated_at',row.updated_at)))
     const staleTrackedPlan=effectiveCompleted.length>0 && !merged.pendingPlanIds.has(activePlan?.id) &&
       Boolean(activePlan?.workout?.tracking_program_key) &&
       !activePlan?.workout?.started_explicitly &&
       !activePlan?.workout?.scheduled_explicitly &&
       !plannedWorkoutHasProgress(activePlan)
-    if(staleTrackedPlan){
-      await supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',activePlan.id)
-      activePlan=null
+    if(staleTrackedPlan&&activePlan.updated_at){
+      const {data:skipped}=await supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',activePlan.id).eq('user_id',userId).eq('status',activePlan.status).eq('updated_at',activePlan.updated_at).select('id')
+      if(skipped?.length===1)activePlan=null
     }
     setPlannedToday(activePlan)
     if(!completedError)setTodayCompletedWorkouts(effectiveCompleted)
@@ -3067,25 +3078,28 @@ function App() {
       press:cleaned.Press === '' ? null : round2(Number(cleaned.Press)*.85),
       updated_at:updatedAt,
     }
-    const [oneRmResult,tmResult]=await Promise.all([
-      upsertOfflineFirst(supabase,{
-        userId:session.user.id,table:'one_rep_maxes',payload:oneRmPayload,
-        onConflict:'user_id',dedupeKey:'one-rep-maxes:'+session.user.id,
-      }),
-      upsertOfflineFirst(supabase,{
-        userId:session.user.id,table:'training_maxes',payload:tmPayload,
-        onConflict:'user_id',dedupeKey:'training-maxes:'+session.user.id,
-      }),
-    ])
-    // The database is authoritative. Auth profile metadata is a legacy
-    // convenience mirror and must not turn a successful DB save into a failure.
-    if(!oneRmResult.error&&!tmResult.error&&navigator.onLine!==false&&!session.offline){
+    const userId=session.user.id
+    const bases=strengthBasesRef.current.get(userId)||{one:{kind:'unknown'},training:{kind:'unknown'}}
+    let pending=true
+    try{
+      if(activeOneRmUserRef.current!==userId)throw Error('Account changed.')
+      await queueUpserts([
+        {userId,table:'one_rep_maxes',payload:oneRmPayload,onConflict:'user_id',dedupeKey:'one-rep-maxes:'+userId,baseRevision:bases.one,strengthGroup:true},
+        {userId,table:'training_maxes',payload:tmPayload,onConflict:'user_id',dedupeKey:'training-maxes:'+userId,baseRevision:bases.training,strengthGroup:true},
+      ])
+      const nextBases={one:diaryBaseRevision(oneRmPayload),training:diaryBaseRevision(tmPayload)}
+      strengthBasesRef.current.set(userId,nextBases)
+      writeOfflineState(userId,'strength-revisions-v1',nextBases)
+    }catch(error){return {error}}
+    if(navigator.onLine!==false&&!session.offline){
       try{
-        const authResult=await supabase.auth.updateUser({data:{...session.user.user_metadata,one_rep_maxes:cleaned}})
-        if(authResult.error)console.warn('Optional 1RM profile metadata sync did not complete.')
-      }catch{console.warn('Optional 1RM profile metadata sync is unavailable.')}
+        await syncOfflineQueue(supabase,userId)
+        pending=(await readOwnedRecoveryQueue(userId)).some(op=>['one_rep_maxes','training_maxes'].includes(op.table))
+        if(!pending&&activeOneRmUserRef.current===userId)
+          await supabase.auth.updateUser({data:{...session.user.user_metadata,one_rep_maxes:cleaned}})
+      }catch{/* confirmed or durably queued database values remain authoritative */}
     }
-    return {error:oneRmResult.error||tmResult.error||null,offline:Boolean(oneRmResult.offline||tmResult.offline)}
+    return {error:null,offline:pending}
   }
 
   // Each account gets its own ordered save queue. Only confirmed (or
@@ -4828,6 +4842,10 @@ function App() {
             onWorkoutConflictResolved={async review=>{
               const owner=session.user.id
               if(workoutReadOwnerRef.current!==owner||review.local?.user_id!==owner)return
+              if(['one_rep_maxes','training_maxes'].includes(review.table)){
+                setStartupRetry(value=>value+1)
+                return
+              }
               const id=review.local.id
               if(review.table==='planned_workouts'){
                 setPlannedToday(row=>row?.id===id?null:row)
