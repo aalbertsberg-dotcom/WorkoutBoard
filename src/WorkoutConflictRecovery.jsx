@@ -3,10 +3,11 @@ import {supabase} from './supabase'
 import {confirmWorkset} from './worksetDialogs'
 import {readOwnedRecoveryQueue,inspectDiaryConflict,keepAccountWorkoutConflict,keepDeviceActiveWorkout,readWorkoutRecoveryCopies,isOnline} from './offline.js'
 
-const label=table=>table==='planned_workouts'?'Workout plan':table==='session_results'?'Shared workout result':'Completed workout'
+const label=table=>table==='planned_workouts'?'Workout plan':table==='session_results'?'Shared workout result':table==='one_rep_maxes'?'Saved 1RMs':table==='training_maxes'?'Training maxes':'Completed workout'
 const details=row=>!row?'No matching account record':[
- row.title||'Workout',row.status||null,row.session_date||row.scheduled_date,
+ row.title||(Object.hasOwn(row,'squat')?'Strength maxima':'Workout'),row.status||null,row.session_date||row.scheduled_date,
  row.total_volume!=null?Number(row.total_volume).toLocaleString()+' lb':null,
+ Object.hasOwn(row,'squat')?['squat','bench','deadlift','press'].map(k=>k[0].toUpperCase()+k.slice(1)+': '+(row[k]??'—')+' lb').join(' · '):null,
  row.updated_at?'Updated '+new Date(row.updated_at).toLocaleString():null
 ].filter(Boolean).join(' · ')
 function WorkoutVersion({row,title}){
@@ -21,7 +22,7 @@ export default function WorkoutConflictRecovery({userId,onResolved}){
  useEffect(()=>{
   mounted.current=true
   let live=true
-  const load=async()=>{try{const rows=await readOwnedRecoveryQueue(userId);if(live){setOps(rows.filter(op=>op.needsReview&&['planned_workouts','training_sessions','session_results'].includes(op.table)));setCopies(readWorkoutRecoveryCopies(userId))}}catch{if(live)setNotice('Saved edits could not be loaded. They have not been removed.')}}
+  const load=async()=>{try{const rows=await readOwnedRecoveryQueue(userId);if(live){setOps(rows.filter(op=>op.needsReview&&['planned_workouts','training_sessions','session_results','one_rep_maxes','training_maxes'].includes(op.table)));setCopies(readWorkoutRecoveryCopies(userId))}}catch{if(live)setNotice('Saved edits could not be loaded. They have not been removed.')}}
   void load()
   window.addEventListener('workset:offline-change',load)
   window.addEventListener('focus',load)
@@ -69,14 +70,14 @@ export default function WorkoutConflictRecovery({userId,onResolved}){
  const ownedOps=ops.filter(op=>op.userId===userId),ownedCopies=copies.filter(copy=>copy.local?.user_id===userId)
  return <section className="me-inner-card" aria-label="Workout sync recovery">
   <div className="me-inner-heading"><span className="card-label">OFFLINE</span><h4>Workout sync recovery</h4></div>
-  <p>Conflicting workouts are paused here rather than overwriting another device. For completed workouts, use the history correction editor to apply any recovered details after review.</p>
+  <p>Conflicting workouts and strength maxima are paused here rather than overwriting another device. For completed workouts, use the history correction editor to apply any recovered details after review.</p>
   {!ownedOps.length&&<p>No workout edits need review.</p>}
   {ownedOps.map(op=><div key={op.id}><strong>{label(op.table)}: {op.payload.title||'Workout'}</strong><p>{details(op.payload)}</p>
    <button type="button" disabled={busy||!isOnline()} onClick={()=>open(op.id)}>Compare versions</button>
    <button type="button" disabled={busy} onClick={()=>exportCopy({id:op.id,table:op.table,local:op.payload})}>Export device copy</button></div>)}
   {review?.local?.user_id===userId&&<div className="nutrition-review-alert">
    <WorkoutVersion row={review.local} title="Device version"/><WorkoutVersion row={review.server} title="Account version"/>
-   <p>Keep the account version to retire this pending edit while preserving a recovery copy. A missing record will not be recreated automatically.</p>
+   <p>Keep the account version to retire this pending edit while preserving a recovery copy. For saved maxima, review both records before entering your chosen values again in the 1RM editor. A missing record will not be recreated automatically.</p>
    {review.table==='planned_workouts'&&review.local.status==='started'&&['started','planned'].includes(review.server?.status)&&!review.server?.workout?.cancelled_explicitly&&<button type="button" disabled={busy} onClick={keepDevice}>Keep device workout progress</button>}
    <button type="button" disabled={busy} onClick={keep}>Keep account and save recovery copy</button>
    <button type="button" disabled={busy} onClick={()=>setReview(null)}>Review later</button>
