@@ -4833,7 +4833,7 @@ function App() {
                 setPlannedToday(row=>row?.id===id?null:row)
                 setResumeStandalonePlan(row=>row?.id===id?null:row)
                 clearActiveWorkoutId(owner,id)
-              }else{
+              }else if(review.table==='training_sessions'){
                 setCompletedTrainingSessions(rows=>rows.filter(row=>row.id!==id))
                 setTodayCompletedWorkouts(rows=>rows.filter(row=>row.id!==id))
               }
