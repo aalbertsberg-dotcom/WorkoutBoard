@@ -266,7 +266,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     return ()=>cancelAnimationFrame(id);
   },[view,initialView]);
 
-  const save=async(bucket,row)=>{
+  const save=async(bucket,row,observedRow=null)=>{
     if(!userId)return false;
     // Invalidate server reads already in flight before an edit begins. A
     // late snapshot must not replace newer locally saved food or water.
@@ -285,7 +285,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         return true;
       }catch(error){setNotice('Not saved: '+error.message);return false;}
     }
-    const baseRevision=id==='id'?diaryBaseRevision(dataRef.current[bucket]?.find?.(item=>item.id===payload.id)):null;
+    const baseRevision=id==='id'?diaryBaseRevision(observedRow):null;
     const response=await upsertOfflineFirst(supabase,{userId,table,payload,onConflict:id,baseRevision,
       dedupeKey:'nutrition:'+table+':'+(payload.id||userId)});
     if(response.error){setNotice('Not saved: '+response.error.message);return false}
@@ -421,7 +421,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     try{
       const row=makeFoodEntry(selectedForLog,{id:editEntry?.id||offlineUuid(),userId,date,
         meal:selectedMeal,servings,now:editEntry?.created_at||new Date().toISOString()});
-      const result=await save('entries',row);
+      const result=await save('entries',row,editEntry);
       if(result){
         ++foodDetailsRequest.current;setVerifyingFood(false);
         setSelectedFood(null);setEditEntry(null);setServings('1');setView('log');
@@ -434,7 +434,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const remove=async(bucket,row)=>{
     if(!await confirmWorkset('Remove this '+(bucket==='water'?'water entry':bucket==='foods'?'saved food':'food entry')+'?',
       {title:'Remove saved nutrition entry?',confirmLabel:'Remove',cancelLabel:'Keep'}))return;
-    await save(bucket,{...row,deleted_at:new Date().toISOString()});
+    await save(bucket,{...row,deleted_at:new Date().toISOString()},row);
   };
   // Changing diary dates must not carry an edit into another day.
   const changeDate=next=>{setEditingWater(null);setWaterAmount('');setEditEntry(null);setSelectedFood(null);++foodDetailsRequest.current;setVerifyingFood(false);setDate(next)};
@@ -445,7 +445,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     try{
       const row=makeWaterEntry({id:editingWater?.id||offlineUuid(),userId,date:editingWater?.entry_date||date,oz,
         now:editingWater?.created_at||new Date().toISOString()});
-      const ok=await save('water',row);
+      const ok=await save('water',row,editingWater);
       if(ok){setWaterAmount('');setEditingWater(null)}
     }catch(error){setNotice(error.message)}finally{waterSaveLock.current=false;setBusy(false)}
   };
