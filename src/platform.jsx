@@ -1,3 +1,4 @@
+import {AdminDeletionRequests} from './AccountDeletionRequest.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {ProgramSuggestions} from './TrainingGuidance.jsx'
 import SmartProgramBuilder from './SmartProgramBuilder.jsx'
@@ -2149,6 +2150,7 @@ export function AdminPanel({ programs }) {
     const totalWorkouts=users.reduce((sum,u)=>sum+Number(u.workout_count||0),0)
     return <section className="page-section">
       <AdminDashboardSummary />
+      <AdminDeletionRequests />
       <section className="summary-grid"><div><span>Users</span><strong>{users.length}</strong></div><div><span>Completed workouts</span><strong>{totalWorkouts}</strong></div></section>
       <section className="simple-card admin-feedback-inbox">
         <div className="section-heading"><div><span className="card-label">FEEDBACK INBOX</span><h3>User feedback</h3></div><b className="feedback-count">{feedback.filter(row=>row.status!=='resolved').length}</b></div>
