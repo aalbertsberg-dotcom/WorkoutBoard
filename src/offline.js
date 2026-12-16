@@ -146,12 +146,12 @@ export async function queueUpserts(operations){
     await refreshQueue()
     let queue=[...queueRead()]
     const added=[]
-    for(const {userId,table,payload,onConflict='id',dedupeKey=null,baseRevision=null,needsReview=false} of operations){
+    for(const {userId,table,payload,onConflict='id',dedupeKey=null,baseRevision=null,needsReview=false,completionGroup=null} of operations){
       const key=dedupeKey||('upsert:'+table+':'+(payload.id||payload.measured_on||offlineUuid()))
       const previous=queue.find(op=>op.userId===userId&&op.table===table&&op.dedupeKey===key)
       // Consecutive edits of the same unsynced row retain its original base.
       const base=previous?.baseRevision||(previous&&baseRevision?{kind:'unknown'}:baseRevision)
-      const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString(),...(base?{baseRevision:base}:{}),...((needsReview||previous?.needsReview)?{needsReview:true}:{})}
+      const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString(),...(base?{baseRevision:base}:{}),...((completionGroup||previous?.completionGroup)?{completionGroup:completionGroup||previous.completionGroup}:{}),...((needsReview||previous?.needsReview)?{needsReview:true}:{})}
       queue=queue.filter(op=>!(op.userId===userId&&op.table===table&&op.dedupeKey===key))
       queue.push(next);added.push(next)
     }
@@ -240,6 +240,36 @@ export async function upsertOfflineFirst(supabase,{userId,table,payload,onConfli
     return {data:null,error,offline:false}
   }
 }
+// Linked completion rows share a plan identity and, where available, the
+// shared-session identity. A conflict pauses its remaining local counterparts.
+function relatedWorkoutOperations(seed,queue){
+ const owned=queue.filter(op=>op.userId===seed.userId&&op.payload?.user_id===seed.userId&&isGuardedQueuedWorkout(op))
+ const tokens=op=>[
+  op.completionGroup?'plan:'+op.completionGroup:null,
+  op.table==='planned_workouts'&&op.payload.id?'plan:'+op.payload.id:null,
+  op.table==='training_sessions'&&op.payload.planned_workout_id?'plan:'+op.payload.planned_workout_id:null,
+  op.table==='training_sessions'&&op.payload.shared_session_id?'shared:'+op.payload.shared_session_id:null,
+  op.table==='session_results'&&op.payload.session_id?'shared:'+op.payload.session_id:null,
+ ].filter(Boolean)
+ const ids=new Set([seed.id]),keys=new Set(tokens(seed))
+ let changed=true
+ while(changed){
+  changed=false
+  for(const op of owned)if(!ids.has(op.id)&&tokens(op).some(key=>keys.has(key))){
+   ids.add(op.id);for(const key of tokens(op))keys.add(key);changed=true
+  }
+ }
+ return ids
+}
+async function markWorkoutReview(op){
+ await exclusive(async()=>{
+  await refreshQueue()
+  if(!queueRead().some(item=>item.id===op.id))return
+  const ids=relatedWorkoutOperations(op,queueRead())
+  if(queueRead().some(item=>ids.has(item.id)&&!item.needsReview))
+   await writeQueue(queueRead().map(item=>ids.has(item.id)?{...item,needsReview:true}:item))
+ })
+}
 export function syncOfflineQueue(supabase,userId){
   if(!userId)return Promise.resolve({synced:0,pending:0})
   if(syncInFlight.has(userId))return syncInFlight.get(userId)
@@ -258,13 +288,18 @@ export function syncOfflineQueue(supabase,userId){
         assertQueueOwner(userId,op.payload)
         assertCloudNutrition(op.table,op.payload)
         const guarded=guardedQueueOperation(op)
-        // A known workout conflict stays paused until explicit recovery.
-        if(isGuardedQueuedWorkout(op)&&op.needsReview){lastError=replayConflict(op.table);continue}
+        if(isGuardedQueuedWorkout(op)){
+          const group=relatedWorkoutOperations(op,queueRead())
+          if(!isRevisionGuarded(guarded)||queueRead().some(item=>group.has(item.id)&&item.needsReview)){
+            await markWorkoutReview(op);lastError=replayConflict(op.table);continue
+          }
+        }
         const result=isRevisionGuarded(guarded)?await replayDiaryEdit(supabase,guarded,{canWrite:()=>maySyncOwner(userId)&&queueRead().some(item=>item.id===op.id)}):await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
         if(result.error){
           lastError=result.error
           if(result.error.code==='WORKSET_REPLAY_CONFLICT'){
-            await exclusive(async()=>{
+            if(isGuardedQueuedWorkout(op))await markWorkoutReview(op)
+            else await exclusive(async()=>{
               await refreshQueue()
               if(queueRead().some(item=>item.id===op.id&&!item.needsReview))
                 await writeQueue(queueRead().map(item=>item.id===op.id?{...item,needsReview:true}:item))
@@ -298,12 +333,14 @@ export function syncOfflineQueue(supabase,userId){
 
 // Conflict review is read-only until the user explicitly chooses a version.
 // An operation ID identifies the exact local edit reviewed, not just its row.
-const reviewable=(userId,opId)=>queueRead().find(op=>op.id===opId&&op.userId===userId&&op.payload?.user_id===userId&&op.needsReview&&isRevisionGuarded(guardedQueueOperation(op)))
+const reviewable=(userId,opId)=>queueRead().find(op=>op.id===opId&&op.userId===userId&&op.payload?.user_id===userId&&op.needsReview&&(isGuardedQueuedWorkout(op)||isRevisionGuarded(guardedQueueOperation(op))))
 const requireReviewOwner=userId=>{if(activeSyncOwner!==userId||!isOnline())throw Error('Reconnect with the original account to review this edit.')}
 async function readReviewRow(client,op){
- const reply=await client.from(op.table).select('*').eq('id',op.payload.id).eq('user_id',op.userId).maybeSingle()
+ const key=op.table==='session_results'?'session_id':'id'
+ if(!op.payload[key])throw Error('The saved edit is missing its record identity. Export the device copy instead.')
+ const reply=await client.from(op.table).select('*').eq(key,op.payload[key]).eq('user_id',op.userId).maybeSingle()
  if(reply.error)throw Error('Could not read the account version. Your edit is still saved.')
- if(reply.data&&(reply.data.id!==op.payload.id||reply.data.user_id!==op.userId))throw Error('Unexpected account record')
+ if(reply.data&&(reply.data[key]!==op.payload[key]||reply.data.user_id!==op.userId))throw Error('Unexpected account record')
  if(!reply.data&&op.table==='training_sessions'&&op.payload.planned_workout_id){
   const related=await client.from(op.table).select('*').eq('planned_workout_id',op.payload.planned_workout_id).eq('user_id',op.userId).maybeSingle()
   if(related.error)throw Error('Could not read the related account workout. Your edit is still saved.')
@@ -388,7 +425,7 @@ export async function keepAccountWorkoutConflict(client,{userId,review}){
    const next={...core}
    if(op.table==='planned_workouts'){
     for(const field of ['plannedToday','resumeStandalonePlan'])if(next[field]?.id===op.payload.id)next[field]=null
-   }else{
+   }else if(op.table==='training_sessions'){
     for(const field of ['todayCompletedWorkouts','completedTrainingSessions'])if(Array.isArray(next[field]))
      next[field]=next[field].filter(row=>row.id!==op.payload.id)
    }
@@ -397,13 +434,8 @@ export async function keepAccountWorkoutConflict(client,{userId,review}){
   requireReviewOwner(userId)
   // Related pending completion records must be reviewed independently,
   // rather than published automatically when their counterpart is retired.
-  const planId=op.table==='planned_workouts'?op.payload.id:op.payload.planned_workout_id
-  const next=queueRead().filter(item=>item.id!==op.id).map(item=>{
-   if(item.userId!==userId||!planId)return item
-   const related=item.table==='planned_workouts'&&item.payload?.id===planId||
-    item.table==='training_sessions'&&item.payload?.planned_workout_id===planId
-   return related?{...item,needsReview:true}:item
-  })
+  const related=relatedWorkoutOperations(op,queueRead())
+  const next=queueRead().filter(item=>item.id!==op.id).map(item=>related.has(item.id)?{...item,needsReview:true}:item)
   await writeQueue(next)
   return archived
  }))
