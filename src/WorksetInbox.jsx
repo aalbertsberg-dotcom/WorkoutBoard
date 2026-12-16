@@ -1,4 +1,5 @@
 import {ContentReport} from './ContentReport.jsx'
+import {BlockMember} from './BlockMember.jsx'
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {createVisiblePoll} from './visiblePoll.js'
@@ -190,6 +191,18 @@ function AccountInbox({
     setMessagesLoaded(true)
     return true
   },[userId])
+
+  useEffect(()=>{
+    const changed=e=>{
+      if(e.detail?.userId!==userId)return
+      ++messagesVersion.current;++chatsVersion.current
+      setMessages([]);setChats([]);setChatMembers([]);setNotifications([])
+      activeChatRef.current='';setActiveChat('');setMessagesLoaded(false);onNavigation?.('messages')
+      void Promise.all([loadChats(),loadNotifications()])
+    }
+    window.addEventListener('workset:block-changed',changed)
+    return()=>window.removeEventListener('workset:block-changed',changed)
+  },[userId,loadChats,loadNotifications,onNavigation])
 
   useEffect(()=>{
     initialized.current=false; known.current=new Set()
@@ -462,7 +475,7 @@ function AccountInbox({
             {messages.map(m=><div className={'ws-chat-bubble '+(m.sender_user_id===userId?'mine':'theirs')} key={m.id} data-message-id={m.id}>
               <small>{displaySender(m.sender_user_id)} · {formatTime(m.created_at)}</small>
               <div>{m.body}</div>
-              {m.sender_user_id!==userId&&<ContentReport key={userId+':'+m.id} userId={userId} kind="message" contentId={m.id}/>}
+              {m.sender_user_id!==userId&&<div className="workset-safety-actions"><ContentReport key={userId+':'+m.id} userId={userId} kind="message" contentId={m.id}/><BlockMember userId={userId} peerId={m.sender_user_id} peerName={displaySender(m.sender_user_id)}/></div>}
             </div>)}
           </div>
           {awayFromLatest&&<button type="button" className="ws-chat-latest" onClick={scrollLatest}>↓ Latest messages</button>}
