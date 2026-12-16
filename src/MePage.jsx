@@ -1,4 +1,5 @@
 import {AccountDeletionRequest} from './AccountDeletionRequest.jsx'
+import {BlockedMembers} from './BlockMember.jsx'
 import {FeedbackPanel} from './platform'
 import {InstallAppButton,AppUpdateControls,ExportDataButton} from './productFeatures'
 import {AccountSecurityPanel,BackupRestorePanel,WorkoutSettingsPanel} from './advancedFeatures'
@@ -345,6 +346,7 @@ export default function MePage({
         description="Email confirmation and password access" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
         <AccountSecurityPanel session={session} appUrl={appUrl}/>
         <AccountDeletionRequest key={session.user.id} userId={session.user.id}/>
+        <BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/>
       </MeSection>
       <MeSection id="app-data" title="App & Data"
         description="Install, exports, backup and restore" icon="▣" openOnRequest={trackTarget==='app-data'?trackRequest:0}>
