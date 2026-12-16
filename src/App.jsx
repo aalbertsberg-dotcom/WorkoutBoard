@@ -11,6 +11,7 @@ import { DialogPortal,OverlayPortal,confirmWorkset,noticeWorkset } from './works
 import {WelcomeTourController} from './WelcomeTour.jsx'
 import {signupTourMetadata} from './welcomeTourRules.js'
 import ProgramGroups from './ProgramGroups.jsx'
+import CommunityPeople from './CommunityPeople.jsx'
 import {useTeamProgressPublisher} from './useTeamProgressPublisher.js'
 import InboxBell from './InboxBell.jsx'
 import {attemptWorksetInviteEmail} from './inviteDelivery.js'
@@ -4439,6 +4440,7 @@ function App() {
               <ProgramGroups session={session} key={session.user.id} profile={profile} friends={friends} programOptions={togetherProgramOptions} tracks={trackedProgramsInfo} planned={plannedToday}/>
             ) : togetherView==='feed' ? (
               <>
+              <CommunityPeople key={session.user.id} userId={session.user.id} optedIn={Boolean(profile?.community_opt_in)} onFriendsChanged={refreshFriends}/>
               <LiveSessionRecaps session={session}/>
               <PlatformProgress
                 view="community"
@@ -4498,9 +4500,10 @@ function App() {
                       className={selectedFriendIds.includes(friend.user_id)?'selected':''}
                       onClick={()=>setSelectedFriendIds(ids=>ids.includes(friend.user_id)?ids.filter(id=>id!==friend.user_id):[...ids,friend.user_id])}
                     ><strong>{friend.display_name}</strong><span>{selectedFriendIds.includes(friend.user_id)?'Training with you':'Friend'}</span></button>)}
-                  </div>:<p className="helper-text">No Workset friends yet. Add someone by the email they use for Workset.</p>}
+                  </div>:<p className="helper-text">No WorkSet friends yet. Find members in Community or invite someone by email.</p>}
 
                   {friendAddOpen&&<div className="friend-add-panel">
+                    <button type="button" className="secondary-action" onClick={()=>{setFriendAddOpen(false);setTogetherView('feed')}}>Find people in Community</button>
                     <label><span>Friend's email</span><input type="email" value={friendEmail} onChange={e=>{setFriendEmail(e.target.value);setFriendInviteAddress('');setFriendMessage('')}} placeholder="name@example.com"/></label>
                     <div><button type="button" className="secondary-action" onClick={()=>{setFriendAddOpen(false);setFriendEmail('');setFriendMessage('');setFriendInviteAddress('')}}>Cancel</button><button type="button" className="primary-action" onClick={requestWorksetFriend}>Find friend</button></div>
                     {friendInviteAddress&&<div className="friend-email-invite">
