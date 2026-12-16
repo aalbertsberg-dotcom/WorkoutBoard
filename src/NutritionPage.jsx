@@ -1,3 +1,4 @@
+import {diaryBaseRevision} from './offlineDiaryRevision.js';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabase';
 import {confirmWorkset,promptWorkset} from './worksetDialogs';
@@ -284,7 +285,8 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         return true;
       }catch(error){setNotice('Not saved: '+error.message);return false;}
     }
-    const response=await upsertOfflineFirst(supabase,{userId,table,payload,onConflict:id,
+    const baseRevision=id==='id'?diaryBaseRevision(dataRef.current[bucket]?.find?.(item=>item.id===payload.id)):null;
+    const response=await upsertOfflineFirst(supabase,{userId,table,payload,onConflict:id,baseRevision,
       dedupeKey:'nutrition:'+table+':'+(payload.id||userId)});
     if(response.error){setNotice('Not saved: '+response.error.message);return false}
     lastOfflineSave.current=Boolean(response.offline);
@@ -302,7 +304,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     dataRef.current=nextState;
     writeOfflineState(userId,CACHE_KEY,withoutDeviceNutrition(nextState));
     setData(nextState);
-    setNotice(response.offline?'✓ Saved on this device. It will sync when you reconnect.':'✓ Saved to your account.');
+    setNotice(response.conflict?'Another device changed this entry. Your edit is preserved locally for review.':response.offline?'✓ Saved on this device. It will sync when you reconnect.':'✓ Saved to your account.');
     return true;
   };
   useEffect(()=>{
@@ -583,7 +585,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         saveDeviceNutrition(userId,localRows.map(row=>({bucket:'entries',row})));
         const localState=withDeviceNutrition(dataRef.current,userId);dataRef.current=localState;setData(localState);
       }
-      if(cloudRows.length)await queueUpserts(cloudRows.map(payload=>({userId,table:'nutrition_entries',payload,dedupeKey:'nutrition:nutrition_entries:'+payload.id})))
+      if(cloudRows.length)await queueUpserts(cloudRows.map(payload=>({userId,table:'nutrition_entries',payload,baseRevision:{kind:'insert'},dedupeKey:'nutrition:nutrition_entries:'+payload.id})))
       if(activeUser.current!==userId)return
       ++newest.current
       const next={...dataRef.current,entries:[...new Map([...dataRef.current.entries,...rows].map(row=>[row.id,row])).values()]}
