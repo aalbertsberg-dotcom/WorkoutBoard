@@ -45,6 +45,8 @@ export const durableDelete=async key=>(await operate('delete',key)).ok
 
 const draftKey=(userId,plannedId)=>'draft:'+userId+':'+plannedId
 const draftWrites=new Map()
+// In this runtime, stop writes/recovery once server-confirmed deletion cleanup starts.
+const deletedDraftOwners=new Set()
 const enqueueDraftWrite=(key,action)=>{
   const prior=draftWrites.get(key)||Promise.resolve()
   const current=prior.catch(()=>{}).then(action)
@@ -66,7 +68,7 @@ const canReadLegacyDraft=(userId,plannedId)=>{
 }
 
 export async function recoverWorkoutDraft(userId,plannedId,serverTimestamp=0){
-  if(!userId||!plannedId)return null
+  if(!userId||!plannedId||deletedDraftOwners.has(userId))return null
   let local=null,scoped=null
   try{
     const saved=localStorage.getItem(scopedDraftLocalKey(userId,plannedId))
@@ -90,7 +92,7 @@ export async function recoverWorkoutDraft(userId,plannedId,serverTimestamp=0){
   return choices[0]||null
 }
 export async function persistWorkoutDraft(userId,plannedId,workout){
-  if(!userId||!plannedId)return false
+  if(!userId||!plannedId||deletedDraftOwners.has(userId))return false
   const savedAt=Date.now()
   let localOK=false
   try{
@@ -133,4 +135,41 @@ export async function readOwnedDurableDrafts(userId){
   tx.onerror=()=>resolve([])
   tx.onabort=()=>resolve([])
  })}catch{return []}
+}
+
+/**
+ * Post-server-deletion cleanup only. The root lifecycle must already have
+ * stopped the deleted account, including other active tabs, before calling.
+ * Report failure rather than treating an inaccessible database as empty.
+ */
+export async function purgeDeletedAccountDurableDrafts({userId,confirmedDeletedUserId}={}){
+ if(typeof userId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)||confirmedDeletedUserId!==userId)
+  throw Error('Account deletion must be confirmed by the server first')
+ deletedDraftOwners.add(userId)
+ const prefix='draft:'+userId+':'
+ await Promise.allSettled([...draftWrites].filter(([key])=>key.startsWith(prefix)).map(([,pending])=>pending))
+ if(typeof indexedDB==='undefined')return {removed:0,complete:true}
+ const db=await openDatabase()
+ if(!db)return {removed:0,complete:false}
+ try{
+  return await new Promise(resolve=>{
+   let removed=0
+   const tx=db.transaction(STORE,'readwrite')
+   const request=tx.objectStore(STORE).openCursor(IDBKeyRange.bound(prefix,prefix+'\uffff'))
+   request.onsuccess=()=>{
+    const cursor=request.result
+    if(!cursor)return
+    if(typeof cursor.key==='string'&&cursor.key.startsWith(prefix)){
+     const deletion=cursor.delete()
+     deletion.onsuccess=()=>{removed++}
+     deletion.onerror=()=>{try{tx.abort()}catch{}}
+    }
+    cursor.continue()
+   }
+   request.onerror=()=>{try{tx.abort()}catch{}}
+   tx.oncomplete=()=>resolve({removed,complete:true})
+   tx.onerror=()=>resolve({removed:0,complete:false})
+   tx.onabort=()=>resolve({removed:0,complete:false})
+  })
+ }catch{return {removed:0,complete:false}}
 }
