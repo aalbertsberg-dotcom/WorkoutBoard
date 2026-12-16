@@ -12,8 +12,8 @@ export async function fulfillDeletion(client,{target,operation,phase}){
  const args={p_target:target,p_operation:operation}
  const plan=action=>result(client.rpc('workset_deletion_service_plan',{...args,p_action:action}),action)
  // Claim before any privileged external operation; don't take over another worker.
- // A lost deletion acknowledgement is handled by checking the Auth record first
- // only on finish. Never claim that unrelated or unrequested deletion succeeded.
+ // If a hard-delete response is lost and the claim cascades away, stop for
+ // operator reconciliation. Never infer success from a missing claim.
  await result(client.rpc('workset_claim_account_deletion',args),'claim')
  await plan('check')
  if(phase==='prepare'){
