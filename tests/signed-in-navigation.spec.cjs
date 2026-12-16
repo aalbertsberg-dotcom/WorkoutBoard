@@ -96,6 +96,17 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       }else await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(matches?[scheduleRow]:[])})
       return
     }
+    if(method==='POST'&&url.includes('/rpc/workset_complete_workout')){
+      const {p_plan,p_plan_base,p_session,p_shared}=req.postDataJSON()
+      expect(p_plan.user_id).toBe(userId);expect(p_session.user_id).toBe(userId)
+      expect(p_plan.id).toBe(p_session.planned_workout_id)
+      if(storedRunnerPlan&&p_plan_base.kind==='update'&&storedRunnerPlan.updated_at!==p_plan_base.updatedAt){
+        await route.fulfill({status:409,contentType:'application/json',headers,body:JSON.stringify({code:'40001',message:'Plan changed'})});return
+      }
+      if(!finishedTestSession){finishedTestSession=p_session;workoutWrites.push(p_session)}
+      storedRunnerPlan=p_plan
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({committed:true,session_id:p_session.id})});return
+    }
     if(withStartedStrength&&method==='POST'&&url.includes('/rest/v1/training_sessions')){
       const payload=req.postDataJSON()
       finishedTestSession=Array.isArray(payload)?payload[0]:payload
