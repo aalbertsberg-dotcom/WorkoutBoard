@@ -7,6 +7,7 @@ grant usage on schema workset_block_private to authenticated;
 create table public.workset_user_blocks(
  blocker_user_id uuid not null references auth.users(id) on delete cascade,
  blocked_user_id uuid not null references auth.users(id) on delete cascade,
+ blocked_display_name text not null default 'WorkSet member' check(char_length(blocked_display_name) between 1 and 80),
  created_at timestamptz not null default now(),
  primary key(blocker_user_id,blocked_user_id),
  check(blocker_user_id<>blocked_user_id)
@@ -33,7 +34,7 @@ returns void language sql volatile security invoker set search_path='' as $$
  select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('workset-block:'||least(a,b)::text||':'||greatest(a,b)::text,0))
 $$;
 revoke all on function workset_block_private.lock_pair(uuid,uuid) from public,anon,authenticated;
-create function workset_block_private.set_block(p_peer uuid,p_block boolean,p_expected_user uuid)
+create function workset_block_private.set_block(p_peer uuid,p_block boolean,p_expected_user uuid,p_label text default null)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare caller uuid:=auth.uid();
 begin
@@ -41,21 +42,22 @@ begin
  or not exists(select 1 from auth.users u where u.id=p_peer) then raise exception 'Member unavailable' using errcode='42501'; end if;
  perform workset_block_private.lock_pair(caller,p_peer);
  if p_block then
-  insert into public.workset_user_blocks(blocker_user_id,blocked_user_id) values(caller,p_peer) on conflict do nothing;
+  insert into public.workset_user_blocks(blocker_user_id,blocked_user_id,blocked_display_name)
+  values(caller,p_peer,case when nullif(btrim(p_label),'') is not null and strpos(p_label,'@')=0 then left(btrim(p_label),80) else 'WorkSet member' end) on conflict do nothing;
  else
   delete from public.workset_user_blocks where blocker_user_id=caller and blocked_user_id=p_peer;
  end if;
  return p_block;
 end
 $$;
-revoke all on function workset_block_private.set_block(uuid,boolean,uuid) from public,anon,authenticated;
-grant execute on function workset_block_private.set_block(uuid,boolean,uuid) to authenticated;
-create function public.workset_set_user_block(p_peer uuid,p_block boolean,p_expected_user uuid)
+revoke all on function workset_block_private.set_block(uuid,boolean,uuid,text) from public,anon,authenticated;
+grant execute on function workset_block_private.set_block(uuid,boolean,uuid,text) to authenticated;
+create function public.workset_set_user_block(p_peer uuid,p_block boolean,p_expected_user uuid,p_label text default null)
 returns boolean language sql security invoker set search_path='' as $$
- select workset_block_private.set_block(p_peer,p_block,p_expected_user)
+ select workset_block_private.set_block(p_peer,p_block,p_expected_user,p_label)
 $$;
-revoke all on function public.workset_set_user_block(uuid,boolean,uuid) from public,anon,authenticated;
-grant execute on function public.workset_set_user_block(uuid,boolean,uuid) to authenticated;
+revoke all on function public.workset_set_user_block(uuid,boolean,uuid,text) from public,anon,authenticated;
+grant execute on function public.workset_set_user_block(uuid,boolean,uuid,text) to authenticated;
 
 -- Definer RPCs bypass RLS; enforce contact prohibitions at write boundaries.
 create function workset_block_private.guard_contact()
