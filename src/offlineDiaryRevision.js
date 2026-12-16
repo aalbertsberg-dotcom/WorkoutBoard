@@ -22,6 +22,7 @@ function equal(a,b){
  }
  return false
 }
+export const sameReviewedDiaryRow=(a,b)=>equal(a,b)
 function applied(row,payload){
  return Object.entries(payload).every(([key,value])=>value===undefined||
   (['created_at','updated_at','deleted_at'].includes(key)&&validTime(value)&&validTime(row[key])
