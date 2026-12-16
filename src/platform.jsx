@@ -1,4 +1,5 @@
 import {ContentReport,AdminContentReports} from './ContentReport.jsx'
+import {BlockMember} from './BlockMember.jsx'
 import {AdminDeletionRequests} from './AccountDeletionRequest.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {ProgramSuggestions} from './TrainingGuidance.jsx'
@@ -158,14 +159,17 @@ export function PlatformProgress({
   const [communityDeleteId,setCommunityDeleteId] = useState(null)
   const [communityDeleteBusy,setCommunityDeleteBusy] = useState(false)
 
+  const communityLoadVersion=useRef(0)
   const loadData = async () => {
     if (!session?.user) return
+    const version=++communityLoadVersion.current
     if(navigator.onLine===false){
       const cached=readOfflineState(session.user.id,'progress-data',null)
       const toolsCached=readOfflineState(session.user.id,'training-tools-data',null)
       if(cached||toolsCached){
         setReady(true)
-        setCommunity(cached?.community||[])
+        // Social content needs a current block/moderation policy check.
+        setCommunity([])
         setFlexSessions(cached?.flexSessions||[])
         setMeasurements(toolsCached?.measurements||cached?.measurements||[])
         setOneRmHistory(cached?.oneRmHistory||[])
@@ -179,6 +183,7 @@ export function PlatformProgress({
       supabase.from('one_rep_max_history').select('id,lift,old_value,new_value,changed_by,change_source,recorded_at')
         .eq('user_id',session.user.id).order('recorded_at',{ascending:false}).limit(400),
     ])
+    if(version!==communityLoadVersion.current)return
     if (communityError) { setReady(false); return }
     setReady(true)
     const nextCommunity=communityRows||[]
@@ -191,14 +196,19 @@ export function PlatformProgress({
     setFlexSessions(nextSessions)
     setMeasurements(nextMeasurements)
     writeOfflineState(session.user.id,'progress-data',{
-      community:nextCommunity,
+      community:[],
       flexSessions:nextSessions,
       measurements:nextMeasurements,
       oneRmHistory:nextOneRmHistory,
     })
   }
 
-  useEffect(() => { loadData() },[session?.user?.id,effectiveMode])
+  useEffect(() => { loadData();return()=>{communityLoadVersion.current++} },[session?.user?.id,effectiveMode])
+  useEffect(()=>{
+    const changed=e=>{if(e.detail?.userId===session?.user?.id){++communityLoadVersion.current;setCommunity([]);void loadData()}}
+    window.addEventListener('workset:block-changed',changed)
+    return()=>window.removeEventListener('workset:block-changed',changed)
+  },[session?.user?.id,effectiveMode])
   useEffect(() => { setProgressSection(initialSection) },[initialSection])
 
   const selectProgressSection=section=>{
@@ -851,11 +861,11 @@ export function PlatformProgress({
         <div className="community-feed">{community.map(item=><article className="community-card" key={item.id}>
           <div className="community-card-head"><strong>{item.display_name}</strong><span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
           <h3>{item.title}</h3>
-          {item.user_id!==session?.user?.id&&<ContentReport key={session?.user?.id+':'+item.id} userId={session?.user?.id} kind="community_post" contentId={item.id}/>}
+          {item.user_id!==session?.user?.id&&<div className="workset-safety-actions"><ContentReport key={session?.user?.id+':'+item.id} userId={session?.user?.id} kind="community_post" contentId={item.id}/><BlockMember userId={session?.user?.id} peerId={item.user_id} peerName={item.display_name}/></div>}
           {item.user_id===session?.user?.id&&<button type="button" className="community-remove-post" onClick={()=>setCommunityDeleteId(item.id)}>Remove this post</button>}
           <div className="community-stats"><span>{item.summary?.volume?Number(item.summary.volume).toLocaleString()+' lb volume':'Workout complete'}</span>{item.summary?.estimated_1rm?<span>e1RM {Math.round(item.summary.estimated_1rm)} lb</span>:null}{item.summary?.bodyweight?<span>BW {item.summary.bodyweight} lb</span>:null}</div>
         </article>)}
-        {!community.length&&<div className="empty-state">No community workouts yet. Opt in above if you want to share completed workout summaries.</div>}</div>
+        {!community.length&&<div className="empty-state">{navigator.onLine===false?'Reconnect to view current community posts.':'No community workouts yet. Opt in above if you want to share completed workout summaries.'}</div>}</div>
         {communityDeleteId&&<DialogPortal label="Remove shared post?" onDismiss={()=>{if(!communityDeleteBusy)setCommunityDeleteId(null)}}><div className="simple-card community-delete-confirm">
           <h3>Remove this shared post?</h3>
           <p>This removes it from Community, not your workout history.</p>
