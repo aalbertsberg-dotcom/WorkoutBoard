@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {confirmWorkset} from './worksetDialogs'
-import {readOwnedRecoveryQueue,inspectDiaryConflict,keepAccountWorkoutConflict,readWorkoutRecoveryCopies,isOnline} from './offline.js'
+import {readOwnedRecoveryQueue,inspectDiaryConflict,keepAccountWorkoutConflict,keepDeviceActiveWorkout,readWorkoutRecoveryCopies,isOnline} from './offline.js'
 
 const label=table=>table==='planned_workouts'?'Workout plan':table==='session_results'?'Shared workout result':'Completed workout'
 const details=row=>!row?'No matching account record':[
@@ -47,6 +47,20 @@ export default function WorkoutConflictRecovery({userId,onResolved}){
   }catch(error){if(mounted.current)setNotice(error.message)}
   finally{if(mounted.current)setBusy(false)}
  }
+ const keepDevice=async()=>{
+  if(busy||!review)return
+  if(!await confirmWorkset('Apply your saved exercise progress to the reviewed active workout? A newer change or completed workout will still be protected.',{title:'Keep device workout',confirmLabel:'Keep device progress'}))return
+  if(!mounted.current)return
+  setBusy(true)
+  try{
+   await keepDeviceActiveWorkout(supabase,{userId,review})
+   if(!mounted.current)return
+   setReview(null);setNotice('Device progress retained for conditional synchronization.')
+   window.dispatchEvent(new Event('workset:retry-offline-sync'))
+   await onResolved?.(review)
+  }catch(error){if(mounted.current)setNotice(error.message)}
+  finally{if(mounted.current)setBusy(false)}
+ }
  const exportCopy=copy=>{
   if(copy?.local?.user_id!==userId)return
   const url=URL.createObjectURL(new Blob([JSON.stringify({format:'WorkSet workout recovery',version:1,...copy},null,2)],{type:'application/json'}))
@@ -63,6 +77,7 @@ export default function WorkoutConflictRecovery({userId,onResolved}){
   {review?.local?.user_id===userId&&<div className="nutrition-review-alert">
    <WorkoutVersion row={review.local} title="Device version"/><WorkoutVersion row={review.server} title="Account version"/>
    <p>Keep the account version to retire this pending edit while preserving a recovery copy. A missing record will not be recreated automatically.</p>
+   {review.table==='planned_workouts'&&review.local.status==='started'&&['started','planned'].includes(review.server?.status)&&!review.server?.workout?.cancelled_explicitly&&<button type="button" disabled={busy} onClick={keepDevice}>Keep device workout progress</button>}
    <button type="button" disabled={busy} onClick={keep}>Keep account and save recovery copy</button>
    <button type="button" disabled={busy} onClick={()=>setReview(null)}>Review later</button>
   </div>}
