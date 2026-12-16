@@ -11,6 +11,7 @@ import { supabase } from './supabase'
 import { MetconTracker } from './advancedFeatures'
 import LibraryWorkoutTimer,{libraryElapsed} from './LibraryWorkoutTimer.jsx'
 import { offlineUuid, queueUpsert, queueUpserts, pendingCompletedWorkouts, upsertOfflineFirst, isOfflineError, readOfflineState, writeOfflineState } from './offline'
+import {diaryBaseRevision} from './offlineDiaryRevision.js'
 import { OutdoorTracker, emptyOutdoorTrack, outdoorActivityKind, outdoorMetrics } from './outdoorTracking'
 import {describeOutdoorGps} from './gpsStatus.js'
 import GpsStatusBadge from './GpsStatusBadge.jsx'
@@ -221,6 +222,21 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
   const cancelRequestedRef=useRef(false)
   const finishRequestedRef=useRef(false)
   const inFlightSaveRef=useRef(Promise.resolve())
+  // Keep the last version this runner actually observed or saved, not a
+  // background refresh that may contain edits we haven't incorporated.
+  const observedPlanRef=useRef({id:planned?.id,userId:planned?.user_id,base:diaryBaseRevision(planned)});
+  if(observedPlanRef.current.id!==planned?.id||observedPlanRef.current.userId!==planned?.user_id)
+    observedPlanRef.current={id:planned?.id,userId:planned?.user_id,base:diaryBaseRevision(planned)};
+  const planRevision=()=>observedPlanRef.current.base;
+  const acknowledgePlan=(result,payload)=>{
+    if(!result?.error&&observedPlanRef.current.id===payload.id&&observedPlanRef.current.userId===payload.user_id){
+      // The queue keeps the original base through deduplication. This next
+      // local revision is safe only after that pending write has drained.
+      if(!result.conflict)observedPlanRef.current.base=diaryBaseRevision(result.data||payload);
+    }
+    return result;
+  };
+
   const revisionRef=useRef(0)
   const unsavedSinceRef=useRef(0)
   const [draftReady,setDraftReady]=useState(false)
@@ -485,17 +501,18 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       setSaveState('Saving…')
       const updatedAt=new Date().toISOString()
       const revision=revisionRef.current
-      const save=inFlightSaveRef.current.catch(()=>{}).then(()=>upsertOfflineFirst(supabase,{
+      const save=inFlightSaveRef.current.catch(()=>{}).then(async()=>acknowledgePlan(await upsertOfflineFirst(supabase,{
         userId:planned.user_id,
         table:'planned_workouts',
         payload:{...planned,workout,updated_at:updatedAt},
         onConflict:'id',
         dedupeKey:'planned:'+planned.id,
-      }))
+        baseRevision:planRevision(),
+      }),{id:planned.id,user_id:planned.user_id,updated_at:updatedAt}))
       inFlightSaveRef.current=save
       const result=await save
       if(!cancelRequestedRef.current&&!finishRequestedRef.current&&revision===revisionRef.current)
-        setSaveState(result.error?'Save failed: '+result.error.message:result.offline?'Saved offline':'Saved')
+        setSaveState(result.error?'Save failed: '+result.error.message:result.conflict?'Saved offline — review needed':result.offline?'Saved offline':'Saved')
     },autosaveDelayMs(unsavedFor,Boolean(workout.quick_cardio)))
     return ()=>clearTimeout(timer)
   },[workout,planned?.id,saveState,focusDraftReady])
@@ -783,6 +800,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       payload:{...planned,workout:{...workout,cancelled_explicitly:true,cancelled_at:cancelledAt},status:'skipped',updated_at:cancelledAt},
       onConflict:'id',
       dedupeKey:'planned:'+planned.id,
+      baseRevision:planRevision(),
     })
     if(result.error){
       cancelRequestedRef.current=false
@@ -952,6 +970,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         payload:{...planned,status:'completed',workout:finalWorkout,updated_at:now},
         onConflict:'id',
         dedupeKey:'planned:'+planned.id,
+        baseRevision:planRevision(),
       },{
         userId:planned.user_id,
         table:'training_sessions',
@@ -1042,6 +1061,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         payload:{...planned,status:'completed',workout:finalWorkout,updated_at:now},
         onConflict:'id',
         dedupeKey:'planned:'+planned.id,
+        baseRevision:planRevision(),
       })
       if(plannedResult.error){
         setSaveState('Finish failed: '+plannedResult.error.message+'. Retry Finish.')
