@@ -3,7 +3,7 @@ create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin bypassrls;
 create schema auth;
-create table auth.users(id uuid primary key);
+create table auth.users(id uuid primary key,banned_until timestamptz);
 create table auth.sessions(id uuid primary key,user_id uuid,created_at timestamptz,not_after timestamptz);
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
 create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;
@@ -32,7 +32,8 @@ create table public.progress_photos(id uuid primary key default gen_random_uuid(
 \ir ../../docs/account-deletion-request-schema.sql
 \ir ../../docs/account-deletion-admin-preflight.sql
 \ir ../../docs/account-deletion-claim.sql
-insert into auth.users values ('00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002'),('00000000-0000-4000-8000-000000000003');
+\ir ../../docs/account-deletion-service.sql
+insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002'),('00000000-0000-4000-8000-000000000003');
 insert into public.account_deletion_requests(user_id) values('00000000-0000-4000-8000-000000000001');
 insert into public.program_groups values('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000001');
 insert into public.program_group_members values('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000002');
@@ -78,6 +79,29 @@ do $$declare target uuid:='00000000-0000-4000-8000-000000000001'; op uuid:='0000
 end$$;
 rollback;
 
+-- The actual service must check shared dependencies before banning a user.
+begin;
+do $$declare target uuid:='00000000-0000-4000-8000-000000000001'; op uuid:='00000000-0000-4000-8000-000000000099'; result jsonb;begin
+ perform public.workset_claim_account_deletion(target,op);
+ begin perform public.workset_deletion_service_plan(target,op,'check');raise exception 'Shared loss not blocked';exception when check_violation then null;end;
+ perform workset_private.transfer_departing_group(target,'00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000002');
+ begin perform public.workset_deletion_service_plan(target,op,'revoke');raise exception 'Unbanned user revoked';exception when check_violation then null;end;
+ update auth.users set banned_until=now()+interval '365 days' where id=target;
+ result:=public.workset_deletion_service_plan(target,op,'revoke');
+ if result->>'ready'<>'false' or exists(select 1 from auth.sessions where user_id=target) then raise exception 'Revocation or drain failed';end if;
+ if (public.workset_deletion_service_plan(target,op,'media')->>'ready')<>'false' then raise exception 'Drain bypass';end if;
+ update workset_private.account_deletion_claims set drain_until=now()-interval '1 second' where user_id=target;
+ -- The synthetic owner-tagged objects have no known bucket/path; fail closed.
+ begin perform public.workset_deletion_service_plan(target,op,'media');raise exception 'Ambiguous storage accepted';exception when check_violation then null;end;
+ delete from storage.objects where owner=target or owner_id=target::text;
+ result:=public.workset_deletion_service_plan(target,op,'media');
+ if result->>'ready'<>'true' or jsonb_array_length(result->'objects')<>1 then raise exception 'Media plan failed';end if;
+ begin perform public.workset_deletion_service_plan(target,op,'finalize');raise exception 'Media not removed';exception when check_violation then null;end;
+ delete from storage.objects where name=target::text||'/orphan.jpg';
+ perform public.workset_deletion_service_plan(target,op,'finalize');
+ if exists(select 1 from public.progress_photos where user_id=target) then raise exception 'Photo metadata not removed';end if;
+end$$;
+rollback;
 -- Exercise the last-transaction guard with disposable users, not a live Auth
 -- instance. Production fulfillment must use Auth and Storage APIs.
 \ir ../../docs/account-deletion-final-guard.sql
