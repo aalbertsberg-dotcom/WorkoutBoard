@@ -220,8 +220,8 @@ export async function upsertOfflineFirst(supabase,{userId,table,payload,onConfli
   }
   if(!maySyncOwner(userId))return queueNetworkFailure(opts)
   try{
-    if(isRevisionGuarded(opts)){
-      const result=await replayDiaryEdit(supabase,opts,{canWrite:()=>maySyncOwner(userId)})
+    if(isGuardedQueuedWorkout(opts)||isRevisionGuarded(opts)){
+      const result=await replayDiaryEdit(supabase,guardedQueueOperation(opts),{canWrite:()=>maySyncOwner(userId)})
       if(result.error?.code==='WORKSET_REPLAY_CONFLICT'){
         const queued=await queueNetworkFailure({...opts,needsReview:true})
         return {...queued,conflict:!queued.error}
@@ -270,6 +270,39 @@ async function markWorkoutReview(op){
    await writeQueue(queueRead().map(item=>ids.has(item.id)?{...item,needsReview:true}:item))
  })
 }
+// New completion batches must never fall back to three independent writes.
+// Older partial batches are retained for explicit review rather than repaired
+// by guessing which records were committed before an interrupted sync.
+function completionBatch(op,queue){
+ const planId=op.completionGroup
+ if(!planId)return null
+ const rows=queue.filter(item=>item.userId===op.userId&&item.completionGroup===planId)
+ const plan=rows.find(item=>item.table==='planned_workouts')
+ const session=rows.find(item=>item.table==='training_sessions')
+ const shared=rows.find(item=>item.table==='session_results')
+ const valid=plan?.payload?.id===planId&&plan.payload.status==='completed'&&
+  session?.payload?.planned_workout_id===planId&&session.baseRevision?.kind==='insert'&&
+  ['insert','update'].includes(plan.baseRevision?.kind)&&
+  rows.every(item=>item.payload?.user_id===op.userId&&!item.needsReview)&&
+  rows.length===(session?.payload?.shared_session_id?3:2)&&
+  (session?.payload?.shared_session_id?shared?.payload?.session_id===session.payload.shared_session_id&&shared.baseRevision?.kind==='insert':!shared)
+ return {rows,valid,plan,session,shared}
+}
+async function replayCompletionBatch(client,batch,userId){
+ if(!batch.valid)return {error:replayConflict('training_sessions')}
+ if(!maySyncOwner(userId)||!batch.rows.every(row=>queueRead().some(item=>item.id===row.id)))return {error:ownerChangedError()}
+ const response=await client.rpc('workset_complete_workout',{
+  p_plan:batch.plan.payload,p_plan_base:batch.plan.baseRevision,
+  p_session:batch.session.payload,p_shared:batch.shared?.payload??null
+ })
+ if(response.error){
+  if(['40001','23505','23503','42501'].includes(response.error.code))return {error:replayConflict('training_sessions')}
+  return response
+ }
+ if(response.data?.committed!==true||response.data.session_id!==batch.session.payload.id)
+  return {error:new Error('Workout completion receipt was not confirmed; saved locally.')}
+ return {error:null}
+}
 export function syncOfflineQueue(supabase,userId){
   if(!userId)return Promise.resolve({synced:0,pending:0})
   if(syncInFlight.has(userId))return syncInFlight.get(userId)
@@ -293,6 +326,22 @@ export function syncOfflineQueue(supabase,userId){
           if(!isRevisionGuarded(guarded)||queueRead().some(item=>group.has(item.id)&&item.needsReview)){
             await markWorkoutReview(op);lastError=replayConflict(op.table);continue
           }
+        }
+        const batch=completionBatch(op,queueRead())
+        if(batch){
+          const result=await replayCompletionBatch(supabase,batch,userId)
+          if(result.error){
+            lastError=result.error
+            if(result.error.code==='WORKSET_REPLAY_CONFLICT'){await markWorkoutReview(op);continue}
+            break
+          }
+          await exclusive(async()=>{
+            await refreshQueue()
+            const ids=new Set(batch.rows.map(item=>item.id))
+            await writeQueue(queueRead().filter(item=>!ids.has(item.id)))
+          })
+          synced+=batch.rows.length
+          continue
         }
         const result=isRevisionGuarded(guarded)?await replayDiaryEdit(supabase,guarded,{canWrite:()=>maySyncOwner(userId)&&queueRead().some(item=>item.id===op.id)}):await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
         if(result.error){
@@ -406,6 +455,33 @@ export function readWorkoutRecoveryCopies(userId){
  const copies=readOfflineState(userId,workoutRecoveryKey,[])
  return Array.isArray(copies)?copies.filter(item=>item?.local?.user_id===userId):[]
 }
+export async function keepDeviceActiveWorkout(client,{userId,review}){
+ requireReviewOwner(userId)
+ return browserLock('workset-offline-sync-v2:'+userId,()=>exclusive(async()=>{
+  requireReviewOwner(userId);await refreshQueue()
+  const op=reviewable(userId,review?.id)
+  if(!op||op.table!=='planned_workouts'||op.completionGroup||review.table!==op.table||
+     !sameReviewedDiaryRow(op.payload,review.local)||op.payload.status!=='started'||op.payload.workout?.cancelled_explicitly)
+   throw Error('Only an active workout draft can be resumed this way.')
+  const server=await readReviewRow(client,op)
+  requireReviewOwner(userId);await refreshQueue();requireReviewOwner(userId)
+  if(!reviewable(userId,op.id)||!sameReviewedDiaryRow(server,review.server)||
+     !server||!['started','planned'].includes(server.status)||server.workout?.cancelled_explicitly||
+     relatedWorkoutOperations(op,queueRead()).size!==1)
+   throw Error('The account workout changed or has a linked completion. Review it again.')
+  const base=diaryBaseRevision(server)
+  if(base.kind!=='update')throw Error('The account workout has no usable revision.')
+  // Preserve account schedule/metadata and reapply only reviewed workout progress.
+  const replacement={...op,id:offlineUuid(),baseRevision:base,needsReview:false,
+   payload:{...server,status:'started',workout:op.payload.workout,updated_at:new Date().toISOString()}}
+  const archived={id:op.id,table:op.table,local:op.payload,savedAt:new Date().toISOString()}
+  const copies=readWorkoutRecoveryCopies(userId)
+  if(!writeOfflineState(userId,workoutRecoveryKey,[archived,...copies.filter(item=>item.id!==op.id)]))throw Error('Could not retain recovery copy. Pending workout unchanged.')
+  await writeQueue(queueRead().map(item=>item.id===op.id?replacement:item))
+  return {queued:true}
+ }))
+}
+
 export async function keepAccountWorkoutConflict(client,{userId,review}){
  requireReviewOwner(userId)
  return browserLock('workset-offline-sync-v2:'+userId,()=>exclusive(async()=>{
