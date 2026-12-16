@@ -34,7 +34,7 @@ export async function replayDiaryEdit(client,op,{canWrite=()=>true}={}){
  if(row){
   if(row.id!==payload.id||row.user_id!==userId)return fail()
   if(applied(row,payload))return {data:row,error:null,alreadyApplied:true}
-  if(base.kind!=='update'||!validTime(base.updatedAt)||!validTime(row.updated_at)||Date.parse(base.updatedAt)!==Date.parse(row.updated_at))return fail()
+  if(base.kind!=='update'||!validTime(base.updatedAt)||!validTime(row.updated_at)||base.updatedAt!==row.updated_at)return fail()
   const result=await client.from(table).update(payload).eq('id',payload.id).eq('user_id',userId).eq('updated_at',row.updated_at).select('*')
   if(result.error)return result
   return result.data?.length===1&&result.data[0].id===payload.id?{data:result.data[0],error:null}:fail()
