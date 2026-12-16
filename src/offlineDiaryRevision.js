@@ -3,6 +3,10 @@
 const tables=new Set(['nutrition_entries','hydration_entries','nutrition_foods'])
 const workoutTables=new Set(['planned_workouts','training_sessions'])
 export const isRevisionGuarded=op=>op?.onConflict==='id'&&(tables.has(op.table)||(workoutTables.has(op.table)&&op.baseRevision!=null))
+// Old persisted workout writes did not record the observed revision. Never
+// promote them to a new insert or an unconditional update during recovery.
+export const isGuardedQueuedWorkout=op=>op?.onConflict==='id'&&workoutTables.has(op.table)
+export const guardedQueueOperation=op=>isGuardedQueuedWorkout(op)&&!op.baseRevision?{...op,baseRevision:{kind:'unknown'}}:op
 const validTime=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))
 // PostgreSQL timestamps can carry six fractional digits. Date.parse alone
 // truncates to milliseconds; preserve the remaining precision when comparing.
@@ -45,6 +49,8 @@ export async function replayDiaryEdit(client,op,{canWrite=()=>true}={}){
  if(row){
   if(row.id!==payload.id||row.user_id!==userId)return fail()
   if(applied(row,payload))return {data:row,error:null,alreadyApplied:true}
+  // Completed history corrections must use the audited correction RPC.
+  if(table==='training_sessions')return fail()
   if(base.kind!=='update'||!validTime(base.updatedAt)||!validTime(row.updated_at)||!sameTime(base.updatedAt,row.updated_at))return fail()
   const result=await client.from(table).update(payload).eq('id',payload.id).eq('user_id',userId).eq('updated_at',row.updated_at).select('*')
   if(result.error)return result
