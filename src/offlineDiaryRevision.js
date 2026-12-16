@@ -3,6 +3,14 @@
 const tables=new Set(['nutrition_entries','hydration_entries','nutrition_foods'])
 export const isRevisionGuarded=op=>tables.has(op?.table)&&op?.onConflict==='id'&&op?.baseRevision!=null
 const validTime=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))
+// PostgreSQL timestamps can carry six fractional digits. Date.parse alone
+// truncates to milliseconds; preserve the remaining precision when comparing.
+function timestampKey(value){
+ if(!validTime(value))return null
+ const fraction=value.match(/\.(\d+)(?=Z$|[+-]\d{2}(?::?\d{2})?$)/i)?.[1]||''
+ return `${Date.parse(value)}:${fraction.padEnd(6,'0').slice(3)}`
+}
+const sameTime=(a,b)=>timestampKey(a)!==null&&timestampKey(a)===timestampKey(b)
 export const diaryBaseRevision=row=>!row?{kind:'insert'}:validTime(row.updated_at)?{kind:'update',updatedAt:row.updated_at}:{kind:'unknown'}
 export const replayConflict=()=>Object.assign(new Error('A food or water record changed on another device. Your offline edit is preserved for review.'),{code:'WORKSET_REPLAY_CONFLICT'})
 function equal(a,b){
@@ -17,7 +25,7 @@ function equal(a,b){
 function applied(row,payload){
  return Object.entries(payload).every(([key,value])=>value===undefined||
   (['created_at','updated_at','deleted_at'].includes(key)&&validTime(value)&&validTime(row[key])
-   ?Date.parse(value)===Date.parse(row[key]):equal(row[key],value)))
+   ?sameTime(value,row[key]):equal(row[key],value)))
 }
 // An edit may have been written before the network acknowledgement was lost.
 // Accept only an exact match; otherwise a changed/deleted row is a conflict.
@@ -34,7 +42,7 @@ export async function replayDiaryEdit(client,op,{canWrite=()=>true}={}){
  if(row){
   if(row.id!==payload.id||row.user_id!==userId)return fail()
   if(applied(row,payload))return {data:row,error:null,alreadyApplied:true}
-  if(base.kind!=='update'||!validTime(base.updatedAt)||!validTime(row.updated_at)||base.updatedAt!==row.updated_at)return fail()
+  if(base.kind!=='update'||!validTime(base.updatedAt)||!validTime(row.updated_at)||!sameTime(base.updatedAt,row.updated_at))return fail()
   const result=await client.from(table).update(payload).eq('id',payload.id).eq('user_id',userId).eq('updated_at',row.updated_at).select('*')
   if(result.error)return result
   return result.data?.length===1&&result.data[0].id===payload.id?{data:result.data[0],error:null}:fail()
