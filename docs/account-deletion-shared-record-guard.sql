@@ -66,4 +66,24 @@ begin
 end;
 $$;
 revoke all on function workset_private.assert_no_shared_deletion_loss(uuid) from public,anon,authenticated;
+
+-- Internal preservation primitive. A future authenticated deletion workflow
+-- must verify the departing owner and obtain the successor's consent before
+-- calling this. Not a public ownership-transfer RPC.
+create function workset_private.transfer_departing_group(p_user uuid,p_group uuid,p_successor uuid)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if p_user is null or p_group is null or p_successor is null or p_user=p_successor then
+  raise exception 'Distinct owner and successor required' using errcode='22023';
+ end if;
+ perform 1 from public.program_groups g where g.id=p_group and g.owner_user_id=p_user for update;
+ if not found then raise exception 'Group is not owned by departing account' using errcode='42501'; end if;
+ perform 1 from public.program_group_members m where m.group_id=p_group and m.user_id=p_successor for update;
+ if not found then raise exception 'Successor must already belong to the group' using errcode='42501'; end if;
+ update public.program_groups set owner_user_id=p_successor where id=p_group and owner_user_id=p_user;
+ if not found then raise exception 'Group ownership changed' using errcode='40001'; end if;
+end;
+$$;
+revoke all on function workset_private.transfer_departing_group(uuid,uuid,uuid) from public,anon,authenticated;
+
 commit;
