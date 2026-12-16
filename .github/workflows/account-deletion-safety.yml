@@ -11,6 +11,7 @@ on:
       - 'docs/account-deletion-service.sql'
       - 'docs/community-moderation-enforcement.sql'
       - 'tests/sql/account-deletion-admin-preflight.sql'
+      - 'tests/sql/account-deletion-lock-race.sh'
       - 'docs/community-reporting-schema.sql'
       - 'docs/community-blocking-schema.sql'
       - 'tests/sql/community-blocking.sql'
@@ -122,3 +123,8 @@ jobs:
         env:
           PGPASSWORD: test-only
         run: psql -h localhost -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/account-deletion-admin-preflight.sql
+
+      - name: Verify final deletion fails safely during concurrent writes
+        env:
+          PGPASSWORD: test-only
+        run: bash tests/sql/account-deletion-lock-race.sh
