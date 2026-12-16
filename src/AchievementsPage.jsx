@@ -18,6 +18,6 @@ export default function AchievementsPage({userId}){
  return <section className="simple-card achievement-page" aria-label="Your achievements">
   <p className="helper-text">{badges.filter(b=>b.earned).length} of {badges.length} milestones earned from synced workouts. Scaled WODs count, rest days are welcome, and each daily challenge counts once.</p>
   <div className="achievement-grid">{badges.map(b=><article className={'achievement-card'+(b.earned?' earned':'')} key={b.id}><span aria-hidden="true" className="achievement-emblem">{icons[b.icon]}</span><strong>{b.title}</strong><small>{b.description}</small><progress aria-label={b.title+' progress'} max={b.target} value={Math.min(b.target,b.value)}/><small>{b.earned?'Earned':b.value+' / '+b.target}</small></article>)}</div>
-  <p className="helper-text">Private to your account. Progress reflects your saved history; removing a workout may change a milestone.</p>
+  <p className="helper-text">Private by default. You can opt in to showing earned badges on your contact card in Community. Progress reflects your saved history; removing a workout may change a milestone.</p>
  </section>
 }
