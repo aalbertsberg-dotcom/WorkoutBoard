@@ -2897,6 +2897,17 @@ function App() {
     setSelectedFriendIds(ids=>ids.filter(id=>accepted.some(friend=>friend.user_id===id)))
   }
 
+  useEffect(()=>{
+    const changed=e=>{
+      if(e.detail?.userId!==session?.user?.id)return
+      const peer=e.detail.peerId
+      if(e.detail.blocked){setFriends(rows=>rows.filter(r=>r.user_id!==peer));setIncomingFriendRequests(rows=>rows.filter(r=>r.user_id!==peer));setOutgoingFriendRequests(rows=>rows.filter(r=>r.user_id!==peer));setSelectedFriendIds(ids=>ids.filter(id=>id!==peer))}
+      void refreshFriends()
+    }
+    window.addEventListener('workset:block-changed',changed)
+    return()=>window.removeEventListener('workset:block-changed',changed)
+  },[session?.user?.id])
+
   const requestWorksetFriend = async () => {
     const email=String(friendEmail||'').trim()
     if(!validFriendEmail(email)){setFriendMessage('Enter a valid email address, like name@example.com.');return}
