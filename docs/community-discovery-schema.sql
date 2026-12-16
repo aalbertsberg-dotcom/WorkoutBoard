@@ -16,7 +16,7 @@ alter table public.profiles add column community_share_badges boolean not null d
 -- A separate explicit opt-in is required. Only badge identifiers are projected,
 -- never the underlying dates, workout JSON, or personal records.
 create function workset_social_private.member_badges(p_user uuid)
-returns text[] language sql stable security invoker set search_path='' as $
+returns text[] language sql stable security invoker set search_path='' as $$
  with completed as (
    select distinct on (coalesce('legacy:'||t.legacy_log_id::text,'session:'||t.id::text))
      t.id,t.shared_session_id,t.workout,
@@ -45,7 +45,7 @@ returns text[] language sql stable security invoker set search_path='' as $
   (5,'training-10',stats.total>=10),(6,'training-25',stats.total>=25),(7,'training-50',stats.total>=50),
   (8,'team-10',stats.team>=10),(9,'consistency-4',best.weeks>=4)
  ) b(seq,id,earned)
-$;
+$$;
 revoke all on function workset_social_private.member_badges(uuid) from public,anon,authenticated;
 
 create function workset_social_private.community_people(p_query text,p_limit integer)
