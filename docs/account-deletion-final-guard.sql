@@ -25,6 +25,15 @@ begin
   raise exception 'An approved processing request is required' using errcode='42501';
  end if;
  perform workset_private.assert_no_shared_deletion_loss(old.id);
+ -- A claim alone is not a permission to bypass the service lifecycle.
+ if old.banned_until is null or old.banned_until<=clock_timestamp() then
+  raise exception 'Account login must remain disabled' using errcode='23514';
+ end if;
+ if not exists(select 1 from workset_private.account_deletion_claims c
+   where c.user_id=old.id and c.drain_until<=clock_timestamp()
+     and c.final_authorized_until>clock_timestamp()) then
+  raise exception 'Completed drain and fresh final authorization required' using errcode='23514';
+ end if;
  -- Ownerless uploads in the user's private photo folder count too.
  -- Do not delete storage metadata here; actual blobs must be removed via API.
  if exists(select 1 from storage.objects o where o.owner=old.id
@@ -33,8 +42,7 @@ begin
     or exists(select 1 from public.progress_photos p where p.user_id=old.id) then
   raise exception 'Private media cleanup is incomplete' using errcode='23514';
  end if;
- if exists(select 1 from auth.sessions s where s.user_id=old.id
-    and (s.not_after is null or s.not_after>now())) then
+ if exists(select 1 from auth.sessions s where s.user_id=old.id) then
   raise exception 'Active sessions must be revoked before deletion' using errcode='23514';
  end if;
  return old;
