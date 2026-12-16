@@ -102,3 +102,16 @@ test('lost acknowledgement does not consume a distinct microsecond revision',asy
  const attempt={...op,payload:{...op.payload,updated_at:'2026-12-14T18:00:00.000001Z'}};
  assert.equal((await replayDiaryEdit(c,attempt)).error.code,'WORKSET_REPLAY_CONFLICT');assert.equal(c.writes,0);
 });
+
+
+test('legacy diary records without base revision acknowledge exact retries only',async()=>{
+ const legacy={...op};delete legacy.baseRevision;
+ assert.equal(isRevisionGuarded(legacy),true);
+ const identical=client({...op.payload});
+ assert.equal((await replayDiaryEdit(identical,legacy)).alreadyApplied,true);
+ for(const initial of [null,{...op.payload,updated_at:old,amount_oz:8}]){
+  const c=client(initial);
+  assert.equal((await replayDiaryEdit(c,legacy)).error.code,'WORKSET_REPLAY_CONFLICT');
+  assert.equal(c.writes,0);
+ }
+});
