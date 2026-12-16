@@ -122,3 +122,42 @@ test('transaction conflict marks entire group for review; no individual fallback
  assert.equal(result.synced,0);assert.equal(result.pending,2)
  assert.equal((await readOwnedRecoveryQueue(userId)).every(op=>op.needsReview),true)
 })
+
+test('strength maxima are one durable transaction and conflicts retain both values',async()=>{
+ const userId='strength-pair-owner';setOfflineSyncOwner(userId)
+ const one={user_id:userId,squat:225,bench:200,deadlift:300,press:100,updated_at:testRevision}
+ const training={...one,squat:191.25,bench:170,deadlift:255,press:85}
+ await queueUpserts([
+  {userId,table:'one_rep_maxes',onConflict:'user_id',payload:one,strengthGroup:true,baseRevision:{kind:'insert'}},
+  {userId,table:'training_maxes',onConflict:'user_id',payload:training,strengthGroup:true,baseRevision:{kind:'insert'}},
+ ])
+ let calls=0
+ const client={from(){throw Error('Unexpected independent max write')},rpc:async(name,args)=>{
+  assert.equal(name,'workset_save_strength_maxes')
+  assert.deepEqual(args.p_one,one);assert.deepEqual(args.p_training,training)
+  return ++calls===1?{error:{message:'Network acknowledgement lost'}}:{data:{committed:true,user_id:userId}}
+ }}
+ assert.equal((await syncOfflineQueue(client,userId)).pending,2)
+ assert.equal((await syncOfflineQueue(client,userId)).pending,0)
+ assert.equal(calls,2)
+ await queueUpserts([
+  {userId,table:'one_rep_maxes',onConflict:'user_id',payload:one,strengthGroup:true,baseRevision:{kind:'insert'}},
+  {userId,table:'training_maxes',onConflict:'user_id',payload:training,strengthGroup:true,baseRevision:{kind:'insert'}},
+ ])
+ const conflict=await syncOfflineQueue({from:client.from,rpc:async()=>({error:{code:'40001',message:'Changed'}})},userId)
+ assert.equal(conflict.pending,2);assert.equal(conflict.synced,0)
+ assert.equal((await readOwnedRecoveryQueue(userId)).every(op=>op.needsReview),true)
+})
+test('legacy strength maxima never overwrite current records without a reviewed pair',async()=>{
+ const userId='legacy-strength-owner';setOfflineSyncOwner(userId)
+ const local={user_id:userId,squat:225,updated_at:testRevision}
+ const remote={...local,squat:300}
+ const op=await queueUpsert({userId,table:'one_rep_maxes',onConflict:'user_id',payload:local})
+ const client=versionedQueueClient({rows:new Map([['one_rep_maxes:'+userId,remote]]),onWrite:async()=>{throw Error('Unexpected overwrite')}})
+ assert.equal((await syncOfflineQueue(client,userId)).pending,1)
+ const review=await inspectDiaryConflict(client,userId,op.id)
+ assert.equal(review.server.squat,300)
+ await keepAccountWorkoutConflict(client,{userId,review})
+ assert.equal(readWorkoutRecoveryCopies(userId)[0].local.squat,225)
+ assert.equal((await readOwnedRecoveryQueue(userId)).length,0)
+})
