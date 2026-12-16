@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {confirmWorkset} from './worksetDialogs'
-import {readOwnedRecoveryQueue,inspectDiaryConflict,keepAccountWorkoutConflict,keepDeviceActiveWorkout,readWorkoutRecoveryCopies,isOnline} from './offline.js'
+import {readOwnedRecoveryQueue,inspectDiaryConflict,keepAccountWorkoutConflict,keepDeviceActiveWorkout,readWorkoutRecoveryCopies,readOfflineState,isOnline} from './offline.js'
 
 const label=table=>table==='planned_workouts'?'Workout plan':table==='session_results'?'Shared workout result':table==='one_rep_maxes'?'Saved 1RMs':table==='training_maxes'?'Training maxes':'Completed workout'
 const details=row=>!row?'No matching account record':[
@@ -17,12 +17,12 @@ function WorkoutVersion({row,title}){
  <details><summary>Full record</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(row,null,2)}</pre></details></details>}</div>
 }
 export default function WorkoutConflictRecovery({userId,onResolved}){
- const [ops,setOps]=useState([]),[copies,setCopies]=useState([]),[review,setReview]=useState(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
+ const [ops,setOps]=useState([]),[copies,setCopies]=useState([]),[classicCopies,setClassicCopies]=useState([]),[review,setReview]=useState(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
  const mounted=useRef(false)
  useEffect(()=>{
   mounted.current=true
   let live=true
-  const load=async()=>{try{const rows=await readOwnedRecoveryQueue(userId);if(live){setOps(rows.filter(op=>op.needsReview&&['planned_workouts','training_sessions','session_results','one_rep_maxes','training_maxes'].includes(op.table)));setCopies(readWorkoutRecoveryCopies(userId))}}catch{if(live)setNotice('Saved edits could not be loaded. They have not been removed.')}}
+  const load=async()=>{try{const rows=await readOwnedRecoveryQueue(userId);if(live){setOps(rows.filter(op=>op.needsReview&&['planned_workouts','training_sessions','session_results','one_rep_maxes','training_maxes'].includes(op.table)));setCopies(readWorkoutRecoveryCopies(userId));const archived=readOfflineState(userId,'classic-draft-recovery-v1',[]);setClassicCopies(Array.isArray(archived)?archived.filter(item=>item.key?.startsWith('wb-draft-'+userId+'-')):[])}}catch{if(live)setNotice('Saved edits could not be loaded. They have not been removed.')}}
   void load()
   window.addEventListener('workset:offline-change',load)
   window.addEventListener('focus',load)
@@ -83,6 +83,7 @@ export default function WorkoutConflictRecovery({userId,onResolved}){
    <button type="button" disabled={busy} onClick={()=>setReview(null)}>Review later</button>
   </div>}
   {ownedCopies.length>0&&<details><summary>Recovery copies ({ownedCopies.length})</summary>{ownedCopies.map(copy=><div key={copy.id}><WorkoutVersion row={copy.local} title={label(copy.table)}/><button type="button" onClick={()=>exportCopy(copy)}>Export recovery copy</button></div>)}</details>}
+  {classicCopies.length>0&&<details><summary>Classic workout recovery copies ({classicCopies.length})</summary>{classicCopies.map((copy,i)=><div key={copy.savedAt+':'+i}><WorkoutVersion title="Classic workout draft" row={{workout:copy.workout}}/><button type="button" onClick={()=>exportCopy({id:copy.key,table:'classic_workout',local:{user_id:userId,workout:copy.workout},base:copy.base,savedAt:copy.savedAt})}>Export recovery copy</button></div>)}</details>}
   {notice&&<p role="status">{notice}</p>}
  </section>
 }
