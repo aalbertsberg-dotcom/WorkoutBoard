@@ -893,7 +893,36 @@ test('Offline water entries persist when a concurrent server edit causes a confl
  },{owner,id:original.id});
  expect(pending.payload.amount_oz).toBe(12);
  expect(pending.baseRevision).toEqual({kind:'update',updatedAt:original.updated_at});
+ expect(pending.needsReview).toBe(true);
  await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false}));
  await page.reload();
  await expect(water).toContainText('12 / 64 oz');
+});
+
+test('Conflicting water edits can explicitly keep the account version without overwriting it',async({page})=>{
+ const {tables,writes}=await mockOnlineDiary(page);
+ await page.goto('/tests/fixtures/nutrition.html');
+ const water=page.locator('.nutrition-water-card');
+ await page.getByRole('button',{name:'+ 8 oz'}).click();
+ await expect(water).toContainText('8 / 64 oz');
+ const original=writes.find(write=>write.table==='hydration_entries').row;
+ const server={...original,amount_oz:24,updated_at:new Date(Date.parse(original.updated_at)+1000).toISOString()};
+ tables.get('hydration_entries').set(original.id,server);
+ await water.locator('summary').click();
+ await water.getByRole('button',{name:'Edit',exact:true}).click();
+ await water.getByPlaceholder('Amount in oz').fill('12');
+ await water.getByRole('button',{name:'Save edit'}).click();
+ await expect(water).toContainText('12 / 64 oz');
+ const review=page.getByRole('region',{name:'Saved edits needing review'});
+ await review.getByRole('button',{name:'Review 12 oz water'}).click();
+ await expect(review).toContainText('Device version');
+ await expect(review).toContainText('24 oz water');
+ await review.getByRole('button',{name:'Keep account version'}).click();
+ await expect(water).toContainText('24 / 64 oz');
+ await expect(review).toHaveCount(0);
+ expect(writes.filter(write=>write.table==='hydration_entries')).toHaveLength(1);
+ await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false}));
+ await page.reload();
+ await expect(water).toContainText('24 / 64 oz');
+ await expect(review).toHaveCount(0);
 });
