@@ -139,3 +139,14 @@ test('a newly created plan inserts only and cannot replace an existing plan with
  assert.equal((await replayDiaryEdit(different,local)).error.code,'WORKSET_REPLAY_CONFLICT');
  assert.equal(different.writes,0);
 });
+
+test('another completed record for the same plan becomes a recoverable conflict rather than an overwrite',async()=>{
+ const local={...op,table:'training_sessions',baseRevision:{kind:'insert'},
+  payload:{id:'local-session',user_id:'owner',planned_workout_id:'same-plan',updated_at:now,completed_at:now}};
+ let writes=0;
+ const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:null,error:null}),
+  upsert:(payload,options)=>{assert.equal(options.ignoreDuplicates,true);assert.equal(payload.id,'local-session');writes++;return q},
+  then:(resolve,reject)=>Promise.resolve({data:null,error:{code:'23505',message:'Duplicate owner-plan identity'}}).then(resolve,reject)};
+ const result=await replayDiaryEdit({from:()=>q},local);
+ assert.equal(result.error.code,'WORKSET_REPLAY_CONFLICT');assert.equal(writes,1);
+});
