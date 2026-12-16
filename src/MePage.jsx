@@ -1,3 +1,4 @@
+import WorkoutConflictRecovery from './WorkoutConflictRecovery.jsx'
 import {AccountDeletionRequest} from './AccountDeletionRequest.jsx'
 import {BlockedMembers} from './BlockMember.jsx'
 import {FeedbackPanel} from './platform'
@@ -18,7 +19,7 @@ import {downloadDiagnostics} from './diagnostics.js'
  * Existing tools are mounted only when explicitly expanded. */
 export default function MePage({
   session,displayName,onSaveDisplayName,onOpenHistory,onReviewLatest,onOpenNutrition,onOpenProgress,
-  onOpenWeight,onOpenPrograms,onReplayWelcomeTour,
+  onOpenWeight,onOpenPrograms,onReplayWelcomeTour,onWorkoutConflictResolved,
   profile,setProfile,progress,lifts,formatWeight,programs,dbNameToProgram,
   oneRepMaxes,onSaveOneRm,oneRmWeight,setOneRmWeight,oneRmReps,setOneRmReps,
   oneRmEstimate,oneRmRounded,oneRmTrainingMax,oneRmLift,setOneRmLift,oneRmNotice,
@@ -362,6 +363,7 @@ export default function MePage({
           <p>Download your completed session history.</p>
           <ExportDataButton userId={session.user.id}/>
         </div>
+        <WorkoutConflictRecovery key={'workout-recovery:'+session.user.id} userId={session.user.id} onResolved={onWorkoutConflictResolved}/>
         <BackupRestorePanel session={session}/>
       </MeSection>
       <h3 className="me-section-group-label">App &amp; support</h3>
