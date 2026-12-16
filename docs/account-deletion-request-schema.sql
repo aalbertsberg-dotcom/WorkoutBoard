@@ -15,7 +15,7 @@ create policy deletion_request_admin_read on public.account_deletion_requests fo
 create schema if not exists workset_deletion_request_private;
 revoke all on schema workset_deletion_request_private from public,anon,authenticated;
 grant usage on schema workset_deletion_request_private to authenticated;
-create function workset_deletion_request_private.request_account_deletion(p_confirmation text)
+create function workset_deletion_request_private.request_account_deletion(p_confirmation text,p_expected_user uuid)
 returns timestamptz language plpgsql security definer set search_path='' as $$
 declare
  caller uuid:=auth.uid();
@@ -23,7 +23,7 @@ declare
  sid text:=claims->>'session_id';
  stamp timestamptz;
 begin
- if caller is null or claims->>'is_anonymous'='true' or p_confirmation is distinct from 'DELETE' then
+ if caller is null or caller is distinct from p_expected_user or claims->>'is_anonymous'='true' or p_confirmation is distinct from 'DELETE' then
   raise exception 'Confirmation and authentication required' using errcode='42501';
  end if;
  if sid is null or sid !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
@@ -52,12 +52,12 @@ begin
  return stamp;
 end
 $$;
-revoke all on function workset_deletion_request_private.request_account_deletion(text) from public,anon,authenticated;
-grant execute on function workset_deletion_request_private.request_account_deletion(text) to authenticated;
-create function public.workset_request_account_deletion(p_confirmation text)
+revoke all on function workset_deletion_request_private.request_account_deletion(text,uuid) from public,anon,authenticated;
+grant execute on function workset_deletion_request_private.request_account_deletion(text,uuid) to authenticated;
+create function public.workset_request_account_deletion(p_confirmation text,p_expected_user uuid)
 returns timestamptz language sql security invoker set search_path='' as $$
- select workset_deletion_request_private.request_account_deletion(p_confirmation)
+ select workset_deletion_request_private.request_account_deletion(p_confirmation,p_expected_user)
 $$;
-revoke all on function public.workset_request_account_deletion(text) from public,anon,authenticated;
-grant execute on function public.workset_request_account_deletion(text) to authenticated;
+revoke all on function public.workset_request_account_deletion(text,uuid) from public,anon,authenticated;
+grant execute on function public.workset_request_account_deletion(text,uuid) to authenticated;
 commit;
