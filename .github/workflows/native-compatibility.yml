@@ -20,6 +20,7 @@ on:
       - 'scripts/configure-ios.sh'
       - 'scripts/install-ios-privacy.rb'
       - 'scripts/verify-ios-privacy.py'
+      - 'scripts/audit-ios-required-reasons.py'
       - 'scripts/prepare-android-native.mjs'
       - '.github/workflows/native-compatibility.yml'
       - 'scripts/run-android-gradle.sh'
@@ -91,6 +92,9 @@ jobs:
         if: matrix.platform == 'android'
         working-directory: android
         run: bash ../scripts/run-android-gradle.sh assembleDebug
+      - name: Inventory lockfile-pinned iOS required-reason API candidates
+        if: matrix.platform == 'ios'
+        run: python3 scripts/audit-ios-required-reasons.py
       - name: Generate iOS wrapper and sync plugins
         if: matrix.platform == 'ios'
         run: |
