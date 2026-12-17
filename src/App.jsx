@@ -1,3 +1,5 @@
+import {useAccountAccess,deletionPreviewEnabled} from './useAccountAccess.js'
+import AccountAccessScreen from './AccountAccessScreen.jsx'
 import {createVisiblePoll,createRefreshGuard} from './visiblePoll.js'
 import {readStartupBatch} from './startupDeadline.js'
 import {setRecoveryOwner} from './localRecovery.js'
@@ -15,7 +17,7 @@ import {useTeamProgressPublisher} from './useTeamProgressPublisher.js'
 import InboxBell from './InboxBell.jsx'
 import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import LiveSessionRecaps from './LiveSessionRecaps.jsx'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {syncPresentation} from './syncPresentation.js'
 import {TodayNutritionSummary,WeeklyWorkoutSummary} from './TodayDashboard.jsx'
 import {nextWorkoutSubtitle} from './todayDashboard.js'
@@ -1165,7 +1167,11 @@ function TodayCompletedWorkouts({rows=[],onOpen,onReview}){
 }
 
 function App() {
-  const [session,setSession] = useState(null)
+  const [rawSession,setSession] = useState(null)
+  const accountAccess=useAccountAccess(rawSession)
+  const session=accountAccess.route==='active'?rawSession:null
+  // Root loaders and replay only receive a verified active account in the staging preview.
+  useLayoutEffect(()=>{setWorksetAccountOwner(session?.user?.id||null)},[session?.user?.id,accountAccess.route])
   const workoutReadOwnerRef=useRef(null)
   workoutReadOwnerRef.current=session?.user?.id||null
   const [authLoading,setAuthLoading] = useState(true)
@@ -1698,13 +1704,13 @@ function App() {
       let nextSession=data?.session||null
       if(nextSession)saveOfflineSession(nextSession)
       else if(navigator.onLine===false||isOfflineError(error))nextSession=readOfflineSession()
-      setWorksetAccountOwner(nextSession?.user?.id)
+      setWorksetAccountOwner(deletionPreviewEnabled?null:nextSession?.user?.id)
       setSession(nextSession)
       setAuthLoading(false)
     }).catch(error=>{
       if(!mounted||authRevision!==0)return
       const recoveredSession=navigator.onLine===false||isOfflineError(error)?readOfflineSession():null
-      setWorksetAccountOwner(recoveredSession?.user?.id)
+      setWorksetAccountOwner(deletionPreviewEnabled?null:recoveredSession?.user?.id)
       setSession(recoveredSession)
       setAuthLoading(false)
     })
@@ -1725,7 +1731,7 @@ function App() {
       }
       if(nextSession)saveOfflineSession(nextSession)
       const resolvedSession=nextSession || (navigator.onLine===false?readOfflineSession():null)
-      setWorksetAccountOwner(resolvedSession?.user?.id)
+      setWorksetAccountOwner(deletionPreviewEnabled?null:resolvedSession?.user?.id)
       setSession(resolvedSession)
       setAuthLoading(false)
     })
@@ -3871,6 +3877,7 @@ function App() {
   const meNavActive=['me','history','progress','admin'].includes(activeTab)||(activeTab==='nutrition'&&window.history.state?.nutritionFrom==='me')
   if (authLoading) return <div className="loading-screen">Loading Workset…</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
+  if(rawSession&&accountAccess.route!=='active')return <AccountAccessScreen access={accountAccess} onSignOut={async()=>{const {error}=await supabase.auth.signOut({scope:'local'});if(error)throw error;clearOfflineSession();setWorksetAccountOwner(null);setSession(null)}}/>
   if (!session) return <AuthScreen />
   if(startupError&&dataLoading)return <main className="workset-crash-screen" role="alert"><h1>WorkSet couldn’t open your workouts</h1><p>{startupError}</p><button type="button" onClick={()=>{setStartupError('');setStartupRetry(v=>v+1)}}>Try again</button><small>Your saved workouts have not been deleted.</small></main>
   if(loadedDataOwner!==session.user.id)return <div className="loading-screen" role="status">Loading your workouts…</div>
@@ -4856,6 +4863,7 @@ function App() {
             displayName={displayName} onSaveDisplayName={saveDisplayName}
             onOpenHistory={()=>openHistory()}
             onReviewLatest={(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id)?()=>openHistory(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id):null}
+            accountAccess={accountAccess}
             onOpenNutrition={openNutrition}
             onWorkoutConflictResolved={async review=>{
               const owner=session.user.id
