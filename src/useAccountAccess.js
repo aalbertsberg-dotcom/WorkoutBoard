@@ -1,5 +1,5 @@
 import {createClient} from '@supabase/supabase-js'
-import {checkDeviceReceipt,registerDeviceReceipt,receiptOwners,receiptPrefix,erasedPrefix,erasedOnDevice,purgeKnownOwnerStorage,validErasureOwner} from './deviceErasure.js'
+import {checkDeviceReceipt,registerDeviceReceipt,receiptOwners,receiptPrefix,erasedPrefix,erasedOnDevice,purgeKnownOwnerStorage,validErasureOwner,erasedOwners} from './deviceErasure.js'
 import {purgeDeletedAccountOfflineQueue} from './offline.js'
 import {purgeDeletedAccountDurableDrafts} from './durableStore.js'
 import {useCallback,useEffect,useRef,useState} from 'react'
@@ -8,7 +8,7 @@ import {createAccountDeletionClient} from './accountDeletionClient.js'
 import {supabase} from './supabase'
 export const deletionPreviewEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_SUPABASE_URL)
 // A separate anonymous client can check a receipt after its Auth token is revoked.
-const receiptClient=deletionPreviewEnabled?createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}):null
+const receiptClient=deletionPreviewEnabled?createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'workset-erasure-proof-anonymous'}}):null
 const requestForToken=(token)=>createAccountDeletionClient({invoke:(name,options)=>supabase.functions.invoke(name,{...options,headers:{Authorization:'Bearer '+token}})})
 export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeRequest=requestForToken}={}){
  const userId=session?.user?.id||null,token=session?.access_token||null
@@ -50,6 +50,7 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
  const route=accountAccessRoute({enabled,session,verified,online})
  const [erasureRevision,setErasureRevision]=useState(0)
  const registered=useRef(null)
+ const cleanedDurable=useRef(new Set())
  useEffect(()=>{
   if(!enabled||!receiptClient||route!=='active'||!userId||!token||registered.current===userId)return
   let live=true
@@ -60,9 +61,13 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
   if(!enabled||!receiptClient)return
   let live=true,busy=false
   const scan=async()=>{
-   if(busy||navigator.onLine===false)return
+   if(busy)return
    busy=true
    try{
+    // Local cleanup can be retried without network access, including in tabs
+    // which did not receive the original storage event.
+    if(erasedOwners().length&&live)setErasureRevision(v=>v+1)
+    if(navigator.onLine===false)return
     for(const id of receiptOwners()){
      if(!live)break
      try{if(await checkDeviceReceipt({id,client:receiptClient})&&live)setErasureRevision(v=>v+1)}catch{}
@@ -86,10 +91,10 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
     if(!live||!erasedOnDevice(id))continue
     try{
      purgeKnownOwnerStorage(id)
-     if(localStorage.getItem(receiptPrefix+id)!==null){
+     if(!cleanedDurable.current.has(id)){
       const scope={userId:id,confirmedDeletedUserId:id}
       const [queue,drafts]=await Promise.all([purgeDeletedAccountOfflineQueue(scope),purgeDeletedAccountDurableDrafts(scope)])
-      if(queue.complete&&drafts.complete){purgeKnownOwnerStorage(id);localStorage.removeItem(receiptPrefix+id)}
+      if(queue.complete&&drafts.complete){purgeKnownOwnerStorage(id);localStorage.removeItem(receiptPrefix+id);cleanedDurable.current.add(id)}
      }
     }catch{/* keep the proof and marker; retry on next scan */}
    }
