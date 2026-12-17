@@ -100,3 +100,29 @@ do $$declare r uuid;begin
 end$$;
 reset role;
 insert into public.workset_chat_messages values(gen_random_uuid(),gen_random_uuid(),'00000000-0000-4000-8000-000000000002','Normal message after review');
+
+-- Expanded social text surface coverage, with ordinary workout text retained.
+alter table public.community_activity add column display_name text, add column summary jsonb;
+alter table public.profiles add column community_display_name text;
+create table public.program_groups(id uuid primary key,name text,program_name text,owner_user_id uuid);
+create table public.program_group_posts(id uuid primary key,title text);
+create table public.workset_chats(id uuid primary key,title text,created_by uuid);
+\ir ../../supabase/staging/community-content-filter-hardening.sql
+do $test$
+declare a uuid:='00000000-0000-4000-8000-000000000001'; p uuid:=gen_random_uuid(); g uuid:=gen_random_uuid();
+begin
+ insert into public.community_activity(id,user_id,title,display_name,summary) values(p,a,'Killed that workout','Skill Yourself Training','{"program":"Skill yourself through practice","sets":5}');
+ insert into public.program_groups values(g,'Powerlifting crew','Strength training',a);
+ insert into public.workset_chat_messages values(gen_random_uuid(),gen_random_uuid(),a,'You killed those squats!');
+ begin insert into public.workset_chat_messages values(gen_random_uuid(),gen_random_uuid(),a,'I WILL,   KILL YOU!');raise exception 'Punctuation filter failed';exception when invalid_parameter_value then null;end;
+ begin update public.community_activity set title='I WILL—KILL YOU' where id=p;raise exception 'Title filter failed';exception when invalid_parameter_value then null;end;
+ begin update public.community_activity set display_name='I WILL KILL YOU' where id=p;raise exception 'Display name filter failed';exception when invalid_parameter_value then null;end;
+ begin update public.community_activity set summary='{"nested":{"text":"I will kill you"}}' where id=p;raise exception 'Nested summary filter failed';exception when invalid_parameter_value then null;end;
+ begin update public.program_groups set name='I will kill you' where id=g;raise exception 'Group label filter failed';exception when invalid_parameter_value then null;end;
+ begin insert into public.program_group_posts values(gen_random_uuid(),'I will kill you');raise exception 'Group post filter failed';exception when invalid_parameter_value then null;end;
+ begin insert into public.workset_chats values(gen_random_uuid(),'I will kill you',a);raise exception 'Chat title filter failed';exception when invalid_parameter_value then null;end;
+ begin update public.profiles set community_display_name='I will kill you' where id=a;raise exception 'Community profile label filter failed';exception when invalid_parameter_value then null;end;
+ update public.program_groups set owner_user_id='00000000-0000-4000-8000-000000000002' where id=g;
+ if not exists(select 1 from public.community_activity where id=p and title='Killed that workout' and summary->>'program'='Skill yourself through practice') then raise exception 'Normal fitness content altered';end if;
+ if has_function_privilege('authenticated','workset_moderation_private.assert_shareable_text(text)','execute') then raise exception 'Private filter executable';end if;
+end $test$;
