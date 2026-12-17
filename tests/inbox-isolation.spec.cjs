@@ -157,7 +157,8 @@ test('Reporting and blocking a member clears the visible conversation and notifi
   }
   return fulfill(null)
  })
- await page.goto('/tests/fixtures/inbox-isolation.html')
+ await page.goto('/tests/fixtures/inbox-isolation.html?bell=1')
+ await expect(page.getByRole('button',{name:'1 unread WorkSet notifications'})).toBeVisible()
  await expect(page.getByText('Peer notification',{exact:true})).toBeVisible()
  await page.getByRole('button',{name:'Messages',exact:true}).click()
  await page.getByRole('button',{name:/^Member\b/}).click()
@@ -172,6 +173,7 @@ test('Reporting and blocking a member clears the visible conversation and notifi
  await expect(page.getByText('Synthetic reported message',{exact:true})).toHaveCount(0)
  await expect(page.getByRole('button',{name:/^Member\b/})).toHaveCount(0)
  expect(blocks).toBe(1)
+ await expect(page.getByRole('button',{name:'0 unread WorkSet notifications'})).toBeVisible({timeout:4000})
  await page.getByRole('button',{name:'Notifications',exact:true}).click()
  await expect(page.getByText('No notifications yet.')).toBeVisible()
  await expect(page.getByText('Peer notification',{exact:true})).toHaveCount(0)
