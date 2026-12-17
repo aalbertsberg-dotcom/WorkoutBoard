@@ -1,7 +1,6 @@
 import {createClient} from '@supabase/supabase-js'
-import {checkDeviceReceipt,registerDeviceReceipt,receiptOwners,receiptPrefix,erasedPrefix,erasedOnDevice,purgeKnownOwnerStorage,validErasureOwner,erasedOwners} from './deviceErasure.js'
-import {purgeDeletedAccountOfflineQueue} from './offline.js'
-import {purgeDeletedAccountDurableDrafts} from './durableStore.js'
+import {checkDeviceReceipt,registerDeviceReceipt,receiptOwners,erasedPrefix,erasedOnDevice,validErasureOwner,erasedOwners} from './deviceErasure.js'
+import {cleanupVerifiedDeviceOwner} from './deviceErasureCleanup.js'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {accountAccessRoute,accountGateEnabled} from './accountAccessRules.js'
 import {createAccountDeletionClient} from './accountDeletionClient.js'
@@ -90,12 +89,8 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
    for(const id of ids){
     if(!live||!erasedOnDevice(id))continue
     try{
-     purgeKnownOwnerStorage(id)
-     if(!cleanedDurable.current.has(id)){
-      const scope={userId:id,confirmedDeletedUserId:id}
-      const [queue,drafts]=await Promise.all([purgeDeletedAccountOfflineQueue(scope),purgeDeletedAccountDurableDrafts(scope)])
-      if(queue.complete&&drafts.complete){purgeKnownOwnerStorage(id);localStorage.removeItem(receiptPrefix+id);cleanedDurable.current.add(id)}
-     }
+     const result=await cleanupVerifiedDeviceOwner(id,{durable:!cleanedDurable.current.has(id)})
+     if(result.complete)cleanedDurable.current.add(id)
     }catch{/* keep the proof and marker; retry on next scan */}
    }
   })()
