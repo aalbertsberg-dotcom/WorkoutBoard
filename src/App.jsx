@@ -1748,8 +1748,26 @@ function App() {
       setSession(resolvedSession)
       setAuthLoading(false)
     })
+    // A cold offline restart may recover only the tokenless session mirror.
+    // Re-read Supabase's real session on reconnect; never promote the mirror
+    // to remote authorization. Ignore a delayed result after account change.
+    const reconnect=async()=>{
+      if(!deletionPreviewEnabled)return
+      const revision=authRevision
+      try{
+        const {data,error}=await supabase.auth.getSession()
+        if(!mounted||authRevision!==revision||error||!data?.session?.access_token)return
+        const next=data.session
+        revokeRemoteAccess()
+        setWorksetAccountOwner(null)
+        saveOfflineSession(next)
+        setSession(next)
+      }catch{/* remain locked for remote access; local drafts stay saved */}
+    }
+    window.addEventListener('online',reconnect)
     return () => {
       mounted=false
+      window.removeEventListener('online',reconnect)
       listener.subscription.unsubscribe()
     }
   },[])
