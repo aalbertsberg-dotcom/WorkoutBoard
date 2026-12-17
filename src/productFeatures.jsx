@@ -1579,6 +1579,7 @@ export function ExerciseHistoryStrip({history,lift,formatWeight}) {
 
 /** Always-visible version check. Never clears caches or unregisters workers. */
 export function AppUpdateControls({onRefresh,refreshBlocked=false}){
+  if(import.meta.env.VITE_WORKSET_ACCEPTANCE==='true')return <section className="me-update-card" aria-label="Acceptance build"><strong>WorkSet Staging v{__WORKSET_APP_VERSION__}</strong><p>Acceptance build {String(__WORKSET_BUILD_ID__).slice(0,8)}. Production updates are disabled.</p></section>;
   if(isNativeAndroid())return <AndroidAppUpdateControls refreshBlocked={refreshBlocked}/>;
   return <WebAppUpdateControls onRefresh={onRefresh} refreshBlocked={refreshBlocked}/>;
 }
