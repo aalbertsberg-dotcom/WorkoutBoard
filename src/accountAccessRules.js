@@ -1,9 +1,11 @@
+import {erasedOnDevice} from './deviceErasure.js'
 // Explicit staging-only gate. Never enable by pointing a production client at a flag.
 export const STAGING_URL='https://wcycxkncsnfitsgkaycq.supabase.co'
 export function accountGateEnabled(flag,url){return flag==='true'&&String(url||'').replace(/\/$/,'')===STAGING_URL}
 export function accountAccessRoute({enabled,session,verified,online=true}){
  if(!session?.user?.id)return 'signin'
  if(!enabled)return 'active'
+ if(erasedOnDevice(session.user.id))return 'deleted'
  if(!online)return 'unavailable'
  if(!session.access_token||verified?.userId!==session.user.id||verified?.token!==session.access_token)return 'checking'
  if(verified.status==='active')return 'active'
