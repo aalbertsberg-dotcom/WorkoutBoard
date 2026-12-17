@@ -162,6 +162,28 @@ $$;
 revoke all on function workset_deletion_private.guard_canonical_hard_delete() from public,anon,authenticated,service_role;
 create trigger workset_guard_canonical_hard_delete before delete on auth.users
 for each row execute function workset_deletion_private.guard_canonical_hard_delete();
+-- Inventory the actual metadata, including objects not listed under the
+-- expected folder. Never allow a mixed-owner object to be removed.
+create function public.workset_erasure_inventory(p_account uuid,p_token uuid)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare r workset_deletion_private.requests%rowtype; objects jsonb;
+begin
+ select * into r from workset_deletion_private.requests where account_id=p_account for update;
+ if not found or r.status<>'purging' or r.lease_token is distinct from p_token or r.lease_until<=clock_timestamp()
+ then raise exception 'Live worker lease required' using errcode='42501';end if;
+ if exists(select 1 from storage.objects o where
+ (o.owner=p_account or o.owner_id=p_account::text or split_part(o.name,'/',1)=p_account::text)
+ and (o.bucket_id<>'workoutboard-progress' or split_part(o.name,'/',1)<>p_account::text
+ or (o.owner is not null and o.owner<>p_account) or (o.owner_id is not null and o.owner_id<>p_account::text)))
+ then raise exception 'Ambiguous media ownership requires review' using errcode='23514';end if;
+ select coalesce(jsonb_agg(jsonb_build_object('bucket',x.bucket_id,'path',x.name)),'[]'::jsonb) into objects
+ from (select o.bucket_id,o.name from storage.objects o where o.bucket_id='workoutboard-progress'
+ and split_part(o.name,'/',1)=p_account::text order by o.name limit 100) x;
+ return jsonb_build_object('authPresent',exists(select 1 from auth.users where id=p_account),'objects',objects);
+end
+$$;
+revoke all on function public.workset_erasure_inventory(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.workset_erasure_inventory(uuid,uuid) to service_role;
 
 do $$declare a uuid:='f3000000-0000-4000-8000-000000000001';b uuid:='f3000000-0000-4000-8000-000000000002';j jsonb;t uuid;begin
  if exists(select 1 from auth.users) or exists(select 1 from workset_deletion_private.requests where status in ('scheduled','purging')) then raise exception 'Staging must be empty';end if;
@@ -173,6 +195,15 @@ do $$declare a uuid:='f3000000-0000-4000-8000-000000000001';b uuid:='f3000000-00
  begin delete from auth.users where id=a;raise exception 'Unauthorized deletion passed';exception when insufficient_privilege then null;end;
  begin perform public.workset_authorize_final_erasure(a,gen_random_uuid());raise exception 'Wrong lease accepted';exception when insufficient_privilege then null;end;
  perform public.workset_capture_deletion_receipt(a,t);
+ if public.workset_erasure_inventory(a,t)->>'authPresent'<>'true' then raise exception 'Inventory did not verify account';end if;
+ begin perform public.workset_erasure_inventory(a,gen_random_uuid());raise exception 'Inventory accepted wrong lease';exception when insufficient_privilege then null;end;
+ -- Synthetic metadata only, rollback the entire subtransaction. Never issue SQL storage DELETE.
+ begin
+  insert into storage.objects(bucket_id,name,owner_id) values('workoutboard-progress',a::text||'/synthetic.png',b::text);
+  begin perform public.workset_erasure_inventory(a,t);raise exception 'Mixed ownership accepted';exception when check_violation then null;end;
+  raise sqlstate 'P0002' using message='rollback synthetic fixture';
+ exception when sqlstate 'P0002' then null;end;
+ if jsonb_array_length(public.workset_erasure_inventory(a,t)->'objects')<>0 then raise exception 'Unexpected inventory';end if;
  begin perform public.workset_authorize_final_erasure(a,t);raise exception 'Unbanned account accepted';exception when check_violation then null;end;
  update auth.users set banned_until=now()+interval '1 day' where id=a;
  perform public.workset_prepare_shared_erasure(a,t);
