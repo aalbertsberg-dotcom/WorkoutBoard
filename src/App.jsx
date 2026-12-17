@@ -1,3 +1,4 @@
+import {clearLocalAccess,revokeRemoteAccess} from './localAccountAccess.js'
 import PrivacyPolicyLink from './PrivacyPolicyLink.jsx'
 import {erasedOnDevice} from './deviceErasure.js'
 import {useAccountAccess,deletionPreviewEnabled} from './useAccountAccess.js'
@@ -1172,10 +1173,16 @@ function TodayCompletedWorkouts({rows=[],onOpen,onReview}){
 function App() {
   const [rawSession,setSession] = useState(null)
   const accountAccess=useAccountAccess(rawSession)
-  const session=accountAccess.route==='active'?rawSession:null
-  // Root loaders and replay only receive a verified active account in the staging preview.
+  const localOnly=accountAccess.route==='local-only'
+  const session=accountAccess.route==='active'||localOnly?rawSession:null
+  // Local draft recovery has an owner even offline; remote replay does not.
   const verifiedTokenRef=useRef(null)
-  useLayoutEffect(()=>{verifiedTokenRef.current=session?.access_token||null;setWorksetAccountOwner(session?.user?.id||null)},[session?.user?.id,session?.access_token,accountAccess.route])
+  useLayoutEffect(()=>{
+    const active=accountAccess.route==='active'
+    verifiedTokenRef.current=active?session?.access_token||null:null
+    setOfflineSyncOwner(active?session?.user?.id||null:null)
+    setRecoveryOwner(session?.user?.id||null)
+  },[session?.user?.id,session?.access_token,accountAccess.route])
   const workoutReadOwnerRef=useRef(null)
   workoutReadOwnerRef.current=session?.user?.id||null
   const [authLoading,setAuthLoading] = useState(true)
@@ -1723,6 +1730,7 @@ function App() {
       authRevision++
       if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true)
       if(event==='SIGNED_OUT'){
+        if(deletionPreviewEnabled){revokeRemoteAccess();clearLocalAccess()}
         // An explicit sign-out must not reauthenticate through the offline
         // session mirror, even when Android has no network connection.
         writeMessageDrafts(readOfflineSession()?.user?.id,{})
@@ -1733,6 +1741,7 @@ function App() {
         setAuthLoading(false)
         return
       }
+      if(deletionPreviewEnabled&&nextSession?.access_token!==verifiedTokenRef.current)revokeRemoteAccess()
       if(nextSession)saveOfflineSession(nextSession)
       const resolvedSession=nextSession || (navigator.onLine===false?readOfflineSession():null)
       setWorksetAccountOwner(deletionPreviewEnabled&&(!resolvedSession?.access_token||resolvedSession.access_token!==verifiedTokenRef.current)?null:resolvedSession?.user?.id)
@@ -1753,7 +1762,7 @@ function App() {
       await hydrateOfflineQueue()
       if(cancelled)return
       refreshStatus()
-      if(!userId||navigator.onLine===false)return
+      if(!userId||localOnly||navigator.onLine===false)return
       setOfflineStatus(v=>({...v,online:true,syncing:true,pending:getPendingOfflineCount(userId)}))
       try{
         const result=await syncOfflineQueue(supabase,userId)
@@ -1785,10 +1794,10 @@ function App() {
       window.removeEventListener('focus',onVisible)
       document.removeEventListener('visibilitychange',onVisible)
     }
-  },[session?.user?.id])
+  },[session?.user?.id,localOnly])
 
   useEffect(() => {
-    if(!session?.user||!isAdmin)return
+    if(!session?.user||!isAdmin||localOnly)return
     let mounted=true
     supabase.from('feedback_submissions').select('*',{count:'exact',head:true}).eq('status','new').then(({count,error})=>{
       if(mounted&&!error)setFeedbackUnread(count||0)
@@ -3881,7 +3890,7 @@ function App() {
   const meNavActive=['me','history','progress','admin'].includes(activeTab)||(activeTab==='nutrition'&&window.history.state?.nutritionFrom==='me')
   if (authLoading) return <div className="loading-screen">Loading Workset…</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
-  if(rawSession&&accountAccess.route!=='active')return <AccountAccessScreen access={accountAccess} onSignOut={async()=>{const {error}=await supabase.auth.signOut({scope:'local'});if(error)throw error;clearOfflineSession();setWorksetAccountOwner(null);setSession(null)}}/>
+  if(rawSession&&accountAccess.route!=='active'&&!localOnly)return <AccountAccessScreen access={accountAccess} onSignOut={async()=>{const {error}=await supabase.auth.signOut({scope:'local'});if(error)throw error;clearOfflineSession();setWorksetAccountOwner(null);setSession(null)}}/>
   if (!session) return <AuthScreen />
   if(startupError&&dataLoading)return <main className="workset-crash-screen" role="alert"><h1>WorkSet couldn’t open your workouts</h1><p>{startupError}</p><button type="button" onClick={()=>{setStartupError('');setStartupRetry(v=>v+1)}}>Try again</button><small>Your saved workouts have not been deleted.</small></main>
   if(loadedDataOwner!==session.user.id)return <div className="loading-screen" role="status">Loading your workouts…</div>
