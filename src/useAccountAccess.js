@@ -3,6 +3,7 @@ import {checkDeviceReceipt,registerDeviceReceipt,receiptOwners,erasedPrefix,eras
 import {cleanupVerifiedDeviceOwner} from './deviceErasureCleanup.js'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {accountAccessRoute,accountGateEnabled} from './accountAccessRules.js'
+import {hasLocalAccess,rememberLocalAccess,clearLocalAccess,grantRemoteAccess,revokeRemoteAccess,localAccessKey} from './localAccountAccess.js'
 import {createAccountDeletionClient} from './accountDeletionClient.js'
 import {supabase,cleanupVerifiedErasedAuth} from './supabase'
 export const deletionPreviewEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_SUPABASE_URL)
@@ -12,6 +13,7 @@ const requestForToken=(token)=>createAccountDeletionClient({invoke:(name,options
 export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeRequest=requestForToken}={}){
  const userId=session?.user?.id||null,token=session?.access_token||null
  const [verified,setVerified]=useState(null),[online,setOnline]=useState(()=>navigator.onLine!==false)
+ const [,setLocalRevision]=useState(0)
  const generation=useRef(0),identity=useRef({userId,token})
  identity.current={userId,token}
  const request=useCallback((...args)=>makeRequest(token)(...args),[token,makeRequest])
@@ -19,34 +21,42 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
  const refresh=useCallback(async()=>{
   if(!enabled||!userId||!token)return
   const revision=++generation.current
-  if(navigator.onLine===false){setOnline(false);setVerified({userId,token,status:'unavailable'});return}
+  if(navigator.onLine===false){revokeRemoteAccess();setOnline(false);return}
   setOnline(true)
   try{
    const result=await request('status')
-   if(revision===generation.current&&identity.current.userId===userId&&identity.current.token===token)setVerified({userId,token,status:result.status})
+   if(revision===generation.current&&identity.current.userId===userId&&identity.current.token===token){
+    if(result.status==='active'&&navigator.onLine!==false){rememberLocalAccess(session);grantRemoteAccess(session)}
+    else {revokeRemoteAccess();clearLocalAccess()}
+    setVerified({userId,token,status:result.status})
+   }
   }catch{
-   if(revision===generation.current&&identity.current.userId===userId&&identity.current.token===token)setVerified({userId,token,status:'unavailable'})
+   if(revision===generation.current&&identity.current.userId===userId&&identity.current.token===token){revokeRemoteAccess();setVerified({userId,token,status:'unavailable'})}
   }
  },[enabled,userId,token,request])
  const onStatusChange=useCallback(result=>{
   if(!enabled||!userId||!token||identity.current.userId!==userId||identity.current.token!==token)return
   ++generation.current
+  if(result?.status==='active'&&navigator.onLine!==false){rememberLocalAccess(session);grantRemoteAccess(session)}
+  else{revokeRemoteAccess();clearLocalAccess()}
   setVerified({userId,token,status:result?.status||'unavailable'})
  },[enabled,userId,token])
  useEffect(()=>{
-  if(!enabled||!userId||!token)return
-  const lost=()=>{++generation.current;setOnline(false);setVerified({userId,token,status:'unavailable'})}
-  const reconnect=()=>{setOnline(true);void refresh()}
+  if(!enabled)return
+  const lost=()=>{++generation.current;revokeRemoteAccess();setOnline(false)}
+  const reconnect=()=>{revokeRemoteAccess();setVerified(null);setOnline(true);void refresh()}
+  const localChanged=e=>{if(e.key===localAccessKey||e.key===null){setLocalRevision(v=>v+1);if(!hasLocalAccess(session)){revokeRemoteAccess();setVerified(null);void refresh()}}}
   const visible=()=>{if(document.visibilityState==='visible')void refresh()}
   void refresh()
   window.addEventListener('offline',lost)
   window.addEventListener('online',reconnect)
   window.addEventListener('focus',visible)
+  window.addEventListener('storage',localChanged)
   document.addEventListener('visibilitychange',visible)
   const timer=setInterval(visible,30000)
-  return()=>{++generation.current;clearInterval(timer);window.removeEventListener('offline',lost);window.removeEventListener('online',reconnect);window.removeEventListener('focus',visible);document.removeEventListener('visibilitychange',visible)}
+  return()=>{++generation.current;clearInterval(timer);window.removeEventListener('offline',lost);window.removeEventListener('online',reconnect);window.removeEventListener('focus',visible);window.removeEventListener('storage',localChanged);document.removeEventListener('visibilitychange',visible)}
  },[enabled,userId,token,refresh])
- const route=accountAccessRoute({enabled,session,verified,online})
+ const route=accountAccessRoute({enabled,session,verified,online,localVerified:hasLocalAccess(session)})
  const [erasureRevision,setErasureRevision]=useState(0)
  const registered=useRef(null)
  const cleanedDurable=useRef(new Set())
