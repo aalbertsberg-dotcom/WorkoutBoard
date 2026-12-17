@@ -1,5 +1,6 @@
 import {useRef,useState} from 'react'
 import {supabase} from './supabase'
+import {confirmWorkset} from './worksetDialogs'
 
 export function ContentReport({userId,kind,contentId}){
  const [open,setOpen]=useState(false),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[sent,setSent]=useState(false),[message,setMessage]=useState('')
@@ -23,47 +24,56 @@ export function ContentReport({userId,kind,contentId}){
 }
 
 export function AdminContentReports(){
+ const pageSize=25
  const [rows,setRows]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
- const load=async()=>{
-  setBusy(true);setRows(null);setMessage('')
-  try{
-   const {data,error}=await supabase.from('workset_content_reports').select('id,reporter_user_id,reported_user_id,content_kind,content_id,reason,evidence,created_at,status,resolved_at').order('created_at',{ascending:true}).limit(100)
-   if(error||!Array.isArray(data))throw error||Error('Missing reports')
-   setRows(data)
-  }catch{setMessage('Unable to load reports. Check moderation access and database setup.')}
-  finally{setBusy(false)}
+ const [status,setStatus]=useState('pending'),[page,setPage]=useState(0),[total,setTotal]=useState(0)
+ const running=useRef(false)
+ const query=async(filter,index)=>{
+  const {data,error,count}=await supabase.from('workset_content_reports')
+   .select('id,reported_user_id,content_kind,reason,evidence,created_at,status,resolved_at',{count:'exact'})
+   .eq('status',filter).order('created_at',{ascending:filter==='pending'}).order('id',{ascending:true})
+   .range(index*pageSize,(index+1)*pageSize-1)
+  if(error||!Array.isArray(data)||!Number.isInteger(count))throw error||Error('Missing reports')
+  if(index>0&&!data.length)return query(filter,index-1)
+  setRows(data);setTotal(count);setStatus(filter);setPage(index)
  }
- const resolve=async(row,action)=>{
-  if(busy||row.status!=='pending')return
-  if(!window.confirm(action==='removed'?'Permanently remove only this reported content? The report evidence will remain.':'Dismiss this report without removing content?'))return
-  setBusy(true);setMessage('')
+ const load=async(filter=status,index=page)=>{
+  if(running.current)return
+  running.current=true;setBusy(true);setRows(null);setMessage('')
+  try{await query(filter,index)}
+  catch{setMessage('Unable to load reports. Check moderation access and database setup.')}
+  finally{running.current=false;setBusy(false)}
+ }
+ const decide=async(row,action,days=null)=>{
+  if(running.current||(days===null?row.status!=='pending':row.status!=='removed'))return
+  running.current=true;setBusy(true);setMessage('')
   try{
+   const prompt=days!==null?(days?'Restrict this reported member from posting for '+days+' day(s)? Private fitness tracking remains available.':'Lift the current social posting restriction for this member?'):(action==='removed'?'Permanently remove only this reported content? The report evidence will remain.':'Dismiss this report without removing content?')
+   if(!await confirmWorkset(prompt,{title:'Confirm moderation decision',confirmLabel:'Confirm',cancelLabel:'Cancel'}))return
    const {data:identity,error:identityError}=await supabase.auth.getUser()
    if(identityError||!identity?.user?.id)throw Error('Administrator session required')
-   const {data,error}=await supabase.rpc('workset_resolve_content_report',{p_report:row.id,p_action:action,p_expected_user:identity.user.id})
-   if(error||data!==action)throw error||Error('Unconfirmed decision')
-   setRows(old=>(old||[]).map(r=>r.id===row.id?{...r,status:data}:r))
-   setMessage(action==='removed'?'Reported content removed.':'Report dismissed.')
-  }catch{setMessage('Could not confirm this decision. Reload reports before retrying.')}
-  finally{setBusy(false)}
- }
- const restrict=async(row,days)=>{
-  if(busy||row.status!=='removed')return
-  if(!window.confirm(days?'Restrict this reported member from posting for '+days+' day(s)? Private fitness tracking remains available.':'Lift the current social posting restriction for this member?'))return
-  setBusy(true);setMessage('')
-  try{
-   const {data:identity,error:identityError}=await supabase.auth.getUser()
-   if(identityError||!identity?.user?.id)throw Error('Administrator session required')
-   const {data,error}=await supabase.rpc('workset_restrict_reported_member',{p_report:row.id,p_days:days,p_expected_user:identity.user.id})
-   if(error||typeof data!=='string'||!Number.isFinite(Date.parse(data)))throw Error('Unconfirmed restriction')
-   setMessage(days?'Posting restricted until '+new Date(data).toLocaleString()+'.':'Posting restriction lifted.')
-  }catch{setMessage('Restriction could not be confirmed. Reload reports before retrying.')}
-  finally{setBusy(false)}
+   const {data,error}=days===null
+    ?await supabase.rpc('workset_resolve_content_report',{p_report:row.id,p_action:action,p_expected_user:identity.user.id})
+    :await supabase.rpc('workset_restrict_reported_member',{p_report:row.id,p_days:days,p_expected_user:identity.user.id})
+   if(error||(days===null?data!==action:typeof data!=='string'||!Number.isFinite(Date.parse(data))))throw error||Error('Unconfirmed decision')
+   const result=days===null?(action==='removed'?'Reported content removed.':'Report dismissed.'):(days?'Posting restricted until '+new Date(data).toLocaleString()+'.':'Posting restriction lifted.')
+   if(days===null){
+    setRows(null)
+    try{await query(status,page)}catch{setMessage(result+' Reload reports to refresh the queue.');return}
+   }
+   setMessage(result)
+  }catch{setMessage('Could not confirm this decision. Reload reports before retrying.');setRows(null)}
+  finally{running.current=false;setBusy(false)}
  }
  return <section className="simple-card" aria-label="Community moderation reports">
-  <h3>Community reports</h3><p className="helper-text">Administrator-only review of submitted content, not unrestricted access to conversations.</p>
-  <button type="button" className="secondary-action" disabled={busy} onClick={load}>{busy?'Loading…':'Load reports'}</button>
+  <h3>Community reports</h3><p className="helper-text">Administrator-only review of submitted content, not unrestricted access to conversations. Pending reports are shown oldest first.</p>
+  <label>Report status<select value={status} disabled={busy} onChange={e=>load(e.target.value,0)}><option value="pending">Pending review</option><option value="removed">Removed content</option><option value="dismissed">Dismissed reports</option></select></label>
+  <button type="button" className="secondary-action" disabled={busy} onClick={()=>load(status,0)}>{busy?'Working…':rows===null?'Load reports':'Refresh reports'}</button>
   {message&&<p role="status">{message}</p>}
-  {rows&&<div>{rows.length?rows.map(r=><article key={r.id} className="simple-card"><strong>{r.content_kind==='message'?'Message':'Community post'} · {r.reason}</strong><p style={{overflowWrap:'anywhere',whiteSpace:'pre-wrap'}}>{r.evidence}</p><small>{new Date(r.created_at).toLocaleString()} · Report {r.id}</small><p className="helper-text">Reported account: {r.reported_user_id}</p><p>Status: {r.status}</p>{r.status==='removed'&&<div><button type="button" className="secondary-action" disabled={busy} onClick={()=>restrict(r,1)}>Restrict posting for 1 day</button><button type="button" className="secondary-action" disabled={busy} onClick={()=>restrict(r,7)}>Restrict posting for 7 days</button><button type="button" className="secondary-action" disabled={busy} onClick={()=>restrict(r,30)}>Restrict posting for 30 days</button><button type="button" className="secondary-action" disabled={busy} onClick={()=>restrict(r,0)}>Lift posting restriction</button></div>}{r.status==='pending'&&<div><button type="button" className="secondary-action" disabled={busy} onClick={()=>resolve(r,'dismissed')}>Dismiss report</button><button type="button" className="danger-lite" disabled={busy} onClick={()=>resolve(r,'removed')}>Remove reported content</button></div>}</article>):<p>No reports.</p>}</div>}
+  {rows!==null&&<div>
+   <p className="helper-text">{total?('Showing '+(page*pageSize+1)+'–'+(page*pageSize+rows.length)+' of '+total):'No reports in this category.'}</p>
+   {rows.map(r=><article key={r.id} className="simple-card"><strong>{r.content_kind==='message'?'Message':'Community post'} · {r.reason}</strong><p style={{overflowWrap:'anywhere',whiteSpace:'pre-wrap'}}>{r.evidence}</p><small>{new Date(r.created_at).toLocaleString()} · Report {r.id}</small><p className="helper-text">Reported account: {r.reported_user_id}</p><p>Status: {r.status}{r.resolved_at?' · '+new Date(r.resolved_at).toLocaleString():''}</p>{r.status==='removed'&&<div>{[1,7,30].map(days=><button key={days} type="button" className="secondary-action" disabled={busy} onClick={()=>decide(r,null,days)}>Restrict posting for {days} {days===1?'day':'days'}</button>)}<button type="button" className="secondary-action" disabled={busy} onClick={()=>decide(r,null,0)}>Lift posting restriction</button></div>}{r.status==='pending'&&<div><button type="button" className="secondary-action" disabled={busy} onClick={()=>decide(r,'dismissed')}>Dismiss report</button><button type="button" className="danger-lite" disabled={busy} onClick={()=>decide(r,'removed')}>Remove reported content</button></div>}</article>)}
+   {total>pageSize&&<div><button type="button" className="secondary-action" disabled={busy||page===0} onClick={()=>load(status,page-1)}>Previous</button><button type="button" className="secondary-action" disabled={busy||(page+1)*pageSize>=total} onClick={()=>load(status,page+1)}>Next</button></div>}
+  </div>}
  </section>
 }
