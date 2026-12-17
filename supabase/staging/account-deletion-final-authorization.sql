@@ -71,4 +71,26 @@ $$;
 revoke all on function workset_deletion_private.guard_canonical_hard_delete() from public,anon,authenticated,service_role;
 create trigger workset_guard_canonical_hard_delete before delete on auth.users
 for each row execute function workset_deletion_private.guard_canonical_hard_delete();
+-- Inventory the actual metadata, including objects not listed under the
+-- expected folder. Never allow a mixed-owner object to be removed.
+create function public.workset_erasure_inventory(p_account uuid,p_token uuid)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare r workset_deletion_private.requests%rowtype; objects jsonb;
+begin
+ select * into r from workset_deletion_private.requests where account_id=p_account for update;
+ if not found or r.status<>'purging' or r.lease_token is distinct from p_token or r.lease_until<=clock_timestamp()
+ then raise exception 'Live worker lease required' using errcode='42501';end if;
+ if exists(select 1 from storage.objects o where
+ (o.owner=p_account or o.owner_id=p_account::text or split_part(o.name,'/',1)=p_account::text)
+ and (o.bucket_id<>'workoutboard-progress' or split_part(o.name,'/',1)<>p_account::text
+ or (o.owner is not null and o.owner<>p_account) or (o.owner_id is not null and o.owner_id<>p_account::text)))
+ then raise exception 'Ambiguous media ownership requires review' using errcode='23514';end if;
+ select coalesce(jsonb_agg(jsonb_build_object('bucket',x.bucket_id,'path',x.name)),'[]'::jsonb) into objects
+ from (select o.bucket_id,o.name from storage.objects o where o.bucket_id='workoutboard-progress'
+ and split_part(o.name,'/',1)=p_account::text order by o.name limit 100) x;
+ return jsonb_build_object('authPresent',exists(select 1 from auth.users where id=p_account),'objects',objects);
+end
+$$;
+revoke all on function public.workset_erasure_inventory(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.workset_erasure_inventory(uuid,uuid) to service_role;
 commit;
