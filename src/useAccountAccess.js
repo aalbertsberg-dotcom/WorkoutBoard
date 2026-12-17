@@ -1,8 +1,14 @@
+import {createClient} from '@supabase/supabase-js'
+import {checkDeviceReceipt,registerDeviceReceipt,receiptOwners,receiptPrefix,erasedPrefix,erasedOnDevice,purgeKnownOwnerStorage,validErasureOwner} from './deviceErasure.js'
+import {purgeDeletedAccountOfflineQueue} from './offline.js'
+import {purgeDeletedAccountDurableDrafts} from './durableStore.js'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {accountAccessRoute,accountGateEnabled} from './accountAccessRules.js'
 import {createAccountDeletionClient} from './accountDeletionClient.js'
 import {supabase} from './supabase'
 export const deletionPreviewEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_SUPABASE_URL)
+// A separate anonymous client can check a receipt after its Auth token is revoked.
+const receiptClient=deletionPreviewEnabled?createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}):null
 const requestForToken=(token)=>createAccountDeletionClient({invoke:(name,options)=>supabase.functions.invoke(name,{...options,headers:{Authorization:'Bearer '+token}})})
 export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeRequest=requestForToken}={}){
  const userId=session?.user?.id||null,token=session?.access_token||null
@@ -41,5 +47,54 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
   const timer=setInterval(visible,30000)
   return()=>{++generation.current;clearInterval(timer);window.removeEventListener('offline',lost);window.removeEventListener('online',reconnect);window.removeEventListener('focus',visible);document.removeEventListener('visibilitychange',visible)}
  },[enabled,userId,token,refresh])
- return {route:accountAccessRoute({enabled,session,verified,online}),request,refresh,onStatusChange}
+ const route=accountAccessRoute({enabled,session,verified,online})
+ const [erasureRevision,setErasureRevision]=useState(0)
+ const registered=useRef(null)
+ useEffect(()=>{
+  if(!enabled||!receiptClient||route!=='active'||!userId||!token||registered.current===userId)return
+  let live=true
+  void registerDeviceReceipt({id:userId,client:supabase}).then(ok=>{if(live&&ok)registered.current=userId}).catch(()=>{})
+  return()=>{live=false}
+ },[enabled,route,userId,token])
+ useEffect(()=>{
+  if(!enabled||!receiptClient)return
+  let live=true,busy=false
+  const scan=async()=>{
+   if(busy||navigator.onLine===false)return
+   busy=true
+   try{
+    for(const id of receiptOwners()){
+     if(!live)break
+     try{if(await checkDeviceReceipt({id,client:receiptClient})&&live)setErasureRevision(v=>v+1)}catch{}
+    }
+   }finally{busy=false}
+  }
+  const changed=e=>{if(e.key?.startsWith(erasedPrefix))setErasureRevision(v=>v+1)}
+  void scan()
+  window.addEventListener('online',scan);window.addEventListener('focus',scan);window.addEventListener('storage',changed)
+  const timer=setInterval(scan,30000)
+  return()=>{live=false;clearInterval(timer);window.removeEventListener('online',scan);window.removeEventListener('focus',scan);window.removeEventListener('storage',changed)}
+ },[enabled])
+ useEffect(()=>{
+  if(!enabled||!receiptClient)return
+  let live=true
+  // Run after the root layout effect stops replay for the confirmed account.
+  void(async()=>{
+   let ids=[]
+   try{ids=Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k=>k?.startsWith(erasedPrefix)).map(k=>k.slice(erasedPrefix.length)).filter(validErasureOwner)}catch{return}
+   for(const id of ids){
+    if(!live||!erasedOnDevice(id))continue
+    try{
+     purgeKnownOwnerStorage(id)
+     if(localStorage.getItem(receiptPrefix+id)!==null){
+      const scope={userId:id,confirmedDeletedUserId:id}
+      const [queue,drafts]=await Promise.all([purgeDeletedAccountOfflineQueue(scope),purgeDeletedAccountDurableDrafts(scope)])
+      if(queue.complete&&drafts.complete){purgeKnownOwnerStorage(id);localStorage.removeItem(receiptPrefix+id)}
+     }
+    }catch{/* keep the proof and marker; retry on next scan */}
+   }
+  })()
+  return()=>{live=false}
+ },[enabled,route,erasureRevision])
+ return {route,request,refresh,onStatusChange}
 }
