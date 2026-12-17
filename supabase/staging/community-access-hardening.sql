@@ -110,6 +110,20 @@ alter table workset_moderation_private.text_rules enable row level security;
 alter table workset_moderation_private.social_restrictions enable row level security;
 -- Existing permissive public feed SELECT policy does not enforce opt-in.
 -- An active owner can still manage their own posts; moderators use report-scoped evidence.
+-- Profiles are owner-only. Evaluate the post's visibility without exposing profile rows.
+-- Apply the same active-session and block restrictions even to direct helper calls.
+create function workset_moderation_private.community_post_visible(p_post uuid)
+returns boolean language sql stable security definer set search_path='' as $$
+ select workset_deletion_gate.current_account_active() and exists(
+  select 1 from public.community_activity a
+  left join public.profiles p on p.id=a.user_id
+  where a.id=p_post
+    and (a.user_id=auth.uid() or p.community_opt_in is true)
+    and not workset_block_private.pair_blocked(auth.uid(),a.user_id)
+ )
+$$;
+revoke all on function workset_moderation_private.community_post_visible(uuid) from public,anon,authenticated;
+grant execute on function workset_moderation_private.community_post_visible(uuid) to authenticated;
 create policy workset_community_opt_in_visibility on public.community_activity as restrictive for select to authenticated
-using(user_id=(select auth.uid()) or exists(select 1 from public.profiles p where p.id=community_activity.user_id and p.community_opt_in));
+using(workset_moderation_private.community_post_visible(id));
 commit;
