@@ -90,3 +90,57 @@ reset role;
 do $$begin
  if has_function_privilege('anon','public.workset_set_user_block(uuid,boolean,uuid,text)','execute') or has_function_privilege('authenticated','workset_block_private.pair_blocked(uuid,uuid)','execute') then raise exception 'Overbroad function privilege';end if;
 end$$;
+
+-- Integrated regression: actual hardening migration over both base schemas,
+-- with owner-only profile RLS and a fail-closed synthetic session gate.
+alter table public.profiles add column community_opt_in boolean default false;
+alter table public.community_activity add column id uuid default gen_random_uuid() primary key;
+alter table public.workset_notifications add column kind text, add column related_id uuid;
+alter table public.profiles enable row level security;
+grant select on public.profiles to authenticated;
+create policy fixture_profile_owner on public.profiles for select to authenticated using(id=auth.uid());
+create function public.is_workout_admin() returns boolean language sql stable as $$
+ select auth.uid()='00000000-0000-4000-8000-000000000003'::uuid
+$$;
+create schema workset_deletion_gate;
+create function workset_deletion_gate.current_account_active() returns boolean language sql stable as $$
+ select auth.uid() is not null and coalesce(current_setting('workset.fixture_active',true),'')='yes'
+$$;
+grant usage on schema workset_deletion_gate to authenticated;
+grant execute on function workset_deletion_gate.current_account_active() to authenticated;
+\ir ../../docs/community-reporting-schema.sql
+\ir ../../docs/community-moderation-enforcement.sql
+\ir ../../supabase/staging/community-access-hardening.sql
+insert into public.profiles(id,display_name,community_opt_in) values
+ ('00000000-0000-4000-8000-000000000001','A',false),
+ ('00000000-0000-4000-8000-000000000002','B',true),
+ ('00000000-0000-4000-8000-000000000003','C',false);
+insert into public.community_activity(id,user_id,title) values
+ ('00000000-0000-4000-8000-000000000031','00000000-0000-4000-8000-000000000001','Own post'),
+ ('00000000-0000-4000-8000-000000000032','00000000-0000-4000-8000-000000000002','Opted-in post'),
+ ('00000000-0000-4000-8000-000000000033','00000000-0000-4000-8000-000000000003','Opted-out post');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+select set_config('workset.fixture_active','yes',false);
+do $$declare b uuid:='00000000-0000-4000-8000-000000000002'; r uuid;begin
+ if (select count(*) from public.profiles)<>1 then raise exception 'Profile privacy regression';end if;
+ if (select count(*) from public.community_activity where id in ('00000000-0000-4000-8000-000000000031','00000000-0000-4000-8000-000000000032','00000000-0000-4000-8000-000000000033'))<>2 then raise exception 'Opt-in visibility mismatch';end if;
+ if exists(select 1 from public.community_activity where id='00000000-0000-4000-8000-000000000033') then raise exception 'Opted-out post visible';end if;
+ r:=public.workset_report_content('community_post','00000000-0000-4000-8000-000000000032','spam',auth.uid());
+ if r is null or exists(select 1 from public.workset_content_reports) then raise exception 'Report receipt or evidence privacy failed';end if;
+ begin perform public.workset_report_content('community_post','00000000-0000-4000-8000-000000000033','spam',auth.uid());raise exception 'Hidden post reported';exception when insufficient_privilege then null;end;
+ perform public.workset_set_user_block(b,true,auth.uid(),'B');
+ if exists(select 1 from public.community_activity where user_id=b) or workset_moderation_private.community_post_visible('00000000-0000-4000-8000-000000000032') then raise exception 'Block visibility bypass';end if;
+ perform public.workset_set_user_block(b,false,auth.uid());
+ if not exists(select 1 from public.community_activity where id='00000000-0000-4000-8000-000000000032') then raise exception 'Unblock did not restore opted-in post';end if;
+end$$;
+select set_config('workset.fixture_active','no',false);
+do $$begin
+ if exists(select 1 from public.community_activity) or exists(select 1 from public.workset_content_reports) or exists(select 1 from public.workset_user_blocks) then raise exception 'Inactive account read bypass';end if;
+ begin perform public.workset_set_user_block('00000000-0000-4000-8000-000000000002',true,auth.uid());raise exception 'Inactive account block bypass';exception when insufficient_privilege then null;end;
+ begin perform public.workset_report_content('community_post','00000000-0000-4000-8000-000000000032','spam',auth.uid());raise exception 'Inactive account reporting bypass';exception when insufficient_privilege then null;end;
+end$$;
+reset role;
+do $$begin
+ if has_function_privilege('anon','workset_moderation_private.community_post_visible(uuid)','execute') then raise exception 'Anonymous visibility helper access';end if;
+end$$;
