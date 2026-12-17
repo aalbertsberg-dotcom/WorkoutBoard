@@ -242,9 +242,13 @@ export function PlatformProgress({
     setMessage('Saving…')
     const {error}=await supabase.from('profiles').update({community_opt_in:enabled,updated_at:new Date().toISOString()}).eq('id',session.user.id)
     if(error){setReady(false);setMessage('Platform migration still needs to be run.');return}
-    if(!enabled) await supabase.from('community_activity').delete().eq('user_id',session.user.id)
     setProfile(v=>({...v,community_opt_in:enabled}))
-    setMessage(enabled?'Community sharing is on for future completed workouts.':'Community sharing is off and your community posts were removed.')
+    if(!enabled){
+      ++communityLoadVersion.current
+      setCommunity(rows=>rows.filter(row=>row.user_id!==session.user.id))
+      const {error:removeError}=await supabase.from('community_activity').delete().eq('user_id',session.user.id)
+      setMessage(removeError?'Community sharing is off and your posts are hidden from other members. Removing old posts could not be confirmed; contact support if needed.':'Community sharing is off and your community posts were removed.')
+    }else setMessage('Community sharing is on for future completed workouts.')
     await loadData()
   }
 
