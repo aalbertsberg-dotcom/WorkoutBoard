@@ -1171,7 +1171,8 @@ function App() {
   const accountAccess=useAccountAccess(rawSession)
   const session=accountAccess.route==='active'?rawSession:null
   // Root loaders and replay only receive a verified active account in the staging preview.
-  useLayoutEffect(()=>{setWorksetAccountOwner(session?.user?.id||null)},[session?.user?.id,accountAccess.route])
+  const verifiedTokenRef=useRef(null)
+  useLayoutEffect(()=>{verifiedTokenRef.current=session?.access_token||null;setWorksetAccountOwner(session?.user?.id||null)},[session?.user?.id,session?.access_token,accountAccess.route])
   const workoutReadOwnerRef=useRef(null)
   workoutReadOwnerRef.current=session?.user?.id||null
   const [authLoading,setAuthLoading] = useState(true)
@@ -1704,13 +1705,13 @@ function App() {
       let nextSession=data?.session||null
       if(nextSession)saveOfflineSession(nextSession)
       else if(navigator.onLine===false||isOfflineError(error))nextSession=readOfflineSession()
-      setWorksetAccountOwner(deletionPreviewEnabled?null:nextSession?.user?.id)
+      setWorksetAccountOwner(deletionPreviewEnabled&&(!nextSession?.access_token||nextSession.access_token!==verifiedTokenRef.current)?null:nextSession?.user?.id)
       setSession(nextSession)
       setAuthLoading(false)
     }).catch(error=>{
       if(!mounted||authRevision!==0)return
       const recoveredSession=navigator.onLine===false||isOfflineError(error)?readOfflineSession():null
-      setWorksetAccountOwner(deletionPreviewEnabled?null:recoveredSession?.user?.id)
+      setWorksetAccountOwner(deletionPreviewEnabled&&(!recoveredSession?.access_token||recoveredSession.access_token!==verifiedTokenRef.current)?null:recoveredSession?.user?.id)
       setSession(recoveredSession)
       setAuthLoading(false)
     })
@@ -1731,7 +1732,7 @@ function App() {
       }
       if(nextSession)saveOfflineSession(nextSession)
       const resolvedSession=nextSession || (navigator.onLine===false?readOfflineSession():null)
-      setWorksetAccountOwner(deletionPreviewEnabled?null:resolvedSession?.user?.id)
+      setWorksetAccountOwner(deletionPreviewEnabled&&(!resolvedSession?.access_token||resolvedSession.access_token!==verifiedTokenRef.current)?null:resolvedSession?.user?.id)
       setSession(resolvedSession)
       setAuthLoading(false)
     })
