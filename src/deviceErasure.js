@@ -50,7 +50,7 @@ export async function registerDeviceReceipt({id,client,local=storage(),cryptoImp
  }
  const bytes=Uint8Array.from(secret.match(/../g),x=>parseInt(x,16))
  const digest=Array.from(new Uint8Array(await cryptoImpl.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('')
- const result=await client.rpc('workset_register_device_erasure_receipt',{p_digest:digest})
+ const result=await client.rpc('workset_register_device_erasure_receipt',{p_digest:digest,p_expected_user:id})
  return !result.error&&result.data===true
 }
 export async function checkDeviceReceipt({id,client,local=storage()}){
