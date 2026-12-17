@@ -1,3 +1,4 @@
+import PrivacyPolicyLink from './PrivacyPolicyLink.jsx'
 import WorkoutConflictRecovery from './WorkoutConflictRecovery.jsx'
 import AccountDeletionPanel from './AccountDeletionPanel.jsx'
 import {deletionPreviewEnabled} from './useAccountAccess.js'
@@ -347,6 +348,7 @@ export default function MePage({
       <MeSection id="security" title="Account & Security"
         description="Email confirmation and password access" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
         <AccountSecurityPanel session={session} appUrl={appUrl}/>
+        <div className="me-inner-card"><h4>Privacy &amp; your data</h4><p>Review how WorkSet handles your information and your account choices.</p><PrivacyPolicyLink/></div>
         {deletionPreviewEnabled&&accountAccess&&<AccountDeletionPanel key={session.user.id} request={accountAccess.request} onStatusChange={accountAccess.onStatusChange}/>}
         <BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/>
       </MeSection>
