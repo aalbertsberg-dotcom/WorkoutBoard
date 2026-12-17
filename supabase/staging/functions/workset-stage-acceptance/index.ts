@@ -35,6 +35,74 @@ Deno.serve(async req=>{
   }
   const a=await make(),b=await make()
   check('actual_auth_admin_create_and_password_sign_in',true)
+  phase='community_acceptance'
+  const c=await make()
+  const socialRpc=async(u:typeof a,name:string,args:Record<string,unknown>)=>{
+   const result=await u.client.rpc(name,args)
+   if(result.error)throw Error('social_rpc_'+name)
+   return result.data
+  }
+  for(const [u,label] of [[a,'Synthetic A'],[b,'Synthetic B'],[c,'Synthetic C']] as const){
+   const profile=await u.client.from('profiles').upsert({id:u.id,display_name:label,community_opt_in:true})
+   check('profile_opt_in_'+label.slice(-1).toLowerCase(),!profile.error)
+  }
+  const postB=crypto.randomUUID(),postC=crypto.randomUUID()
+  for(const [u,id] of [[b,postB],[c,postC]] as const){
+   const post=await u.client.from('community_activity').insert({id,user_id:u.id,display_name:'Synthetic member',title:'Synthetic completed workout'})
+   if(post.error)throw Error('owner_community_insert')
+  }
+  const feed=async(u:typeof a)=>{
+   const result=await u.client.from('community_activity').select('id').in('id',[postB,postC])
+   if(result.error)throw Error('community_feed_read')
+   return new Set((result.data||[]).map(row=>row.id))
+  }
+  let visible=await feed(a)
+  check('opted_in_feed_visible',visible.has(postB)&&visible.has(postC))
+  const profiles=await a.client.from('profiles').select('id').in('id',[a.id,b.id,c.id])
+  check('other_profiles_remain_private',!profiles.error&&profiles.data?.length===1&&profiles.data[0].id===a.id)
+  const optOut=await c.client.from('profiles').update({community_opt_in:false}).eq('id',c.id)
+  check('owner_opt_out',!optOut.error)
+  visible=await feed(a)
+  check('opted_out_post_hidden',visible.has(postB)&&!visible.has(postC))
+  const hiddenReport=await a.client.rpc('workset_report_content',{p_kind:'community_post',p_target:postC,p_reason:'spam',p_expected_user:a.id})
+  check('opted_out_post_report_denied',!!hiddenReport.error)
+  const receipt=await socialRpc(a,'workset_report_content',{p_kind:'community_post',p_target:postB,p_reason:'spam',p_expected_user:a.id})
+  check('visible_post_report_receipt',typeof receipt==='string')
+  const retry=await socialRpc(a,'workset_report_content',{p_kind:'community_post',p_target:postB,p_reason:'spam',p_expected_user:a.id})
+  check('report_retry_idempotent',receipt===retry)
+  const evidence=await a.client.from('workset_content_reports').select('id').eq('id',receipt)
+  check('nonadmin_report_evidence_private',!evidence.error&&evidence.data?.length===0)
+  const resolve=await a.client.rpc('workset_resolve_content_report',{p_report:receipt,p_action:'removed',p_expected_user:a.id})
+  check('nonadmin_resolution_denied',!!resolve.error)
+  const request=await socialRpc(a,'request_workset_friend_by_email',{target_email:b.email})
+  check('synthetic_friend_request',Array.isArray(request)&&request[0]?.friendship_status==='pending')
+  const accept=await socialRpc(b,'request_workset_friend_by_email',{target_email:a.email})
+  check('synthetic_friend_accept',Array.isArray(accept)&&accept[0]?.friendship_status==='accepted')
+  const chat=await socialRpc(a,'start_workset_direct_chat',{friend_user_id:b.id})
+  check('direct_chat_created',typeof chat==='string')
+  const message=await socialRpc(b,'send_workset_message',{target_chat:chat,message_body:'Synthetic acceptance message'})
+  check('direct_message_sent',typeof message==='string')
+  const readMessage=async(u:typeof a)=>{
+   const result=await u.client.from('workset_chat_messages').select('id').eq('id',message)
+   if(result.error)throw Error('message_read')
+   return result.data?.length===1
+  }
+  check('participant_can_read_message',await readMessage(a))
+  check('unrelated_member_cannot_read_message',!(await readMessage(c)))
+  const privateReport=await c.client.rpc('workset_report_content',{p_kind:'message',p_target:message,p_reason:'spam',p_expected_user:c.id})
+  check('unrelated_message_report_denied',!!privateReport.error)
+  const messageReport=await socialRpc(a,'workset_report_content',{p_kind:'message',p_target:message,p_reason:'spam',p_expected_user:a.id})
+  check('participant_can_report_message',typeof messageReport==='string')
+  await socialRpc(a,'workset_set_user_block',{p_peer:b.id,p_block:true,p_expected_user:a.id,p_label:'Synthetic B'})
+  check('block_hides_post_and_message',!(await feed(a)).has(postB)&&!(await readMessage(a)))
+  const reverseBlock=await b.client.from('workset_user_blocks').select('blocker_user_id').eq('blocked_user_id',b.id)
+  check('incoming_block_list_private',!reverseBlock.error&&reverseBlock.data?.length===0)
+  const blockedSend=await b.client.rpc('send_workset_message',{target_chat:chat,message_body:'Synthetic blocked message'})
+  check('blocked_direct_send_denied',!!blockedSend.error)
+  const blockedLookup=await b.client.rpc('request_workset_friend_by_email',{target_email:a.email})
+  check('blocked_legacy_friend_lookup_denied',!!blockedLookup.error)
+  await socialRpc(a,'workset_set_user_block',{p_peer:b.id,p_block:false,p_expected_user:a.id})
+  check('unblock_restores_existing_history',(await feed(a)).has(postB)&&await readMessage(a))
   phase='storage_upload'
   for(const u of [a,b]){
    const {error}=await u.client.storage.from(PROGRESS_BUCKET).upload(u.path,png,{contentType:'image/png'})
