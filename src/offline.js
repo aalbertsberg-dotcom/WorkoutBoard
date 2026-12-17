@@ -1,3 +1,4 @@
+import {erasedOnDevice} from './deviceErasure.js'
 import {durableRead,durableWrite} from './durableStore.js'
 import {assertCloudNutrition} from './deviceNutrition.js'
 import {isRevisionGuarded,replayDiaryEdit,diaryBaseRevision,sameReviewedDiaryRow,guardedQueueOperation,isGuardedQueuedWorkout,replayConflict,isStrengthMaxTable} from './offlineDiaryRevision.js'
@@ -30,7 +31,7 @@ const syncInFlight=new Map()
 // by an old screen must never continue using the new account's credentials.
 let activeSyncOwner=undefined
 export function setOfflineSyncOwner(userId){activeSyncOwner=userId||null}
-const maySyncOwner=userId=>activeSyncOwner===undefined||activeSyncOwner===userId
+const maySyncOwner=userId=>!erasedOnDevice(userId)&&(activeSyncOwner===undefined||activeSyncOwner===userId)
 const ownerChangedError=()=>new Error('Account changed. Pending edits remain saved for the original account.')
 const emitOfflineChange=detail=>{
   try{window.dispatchEvent(new CustomEvent('workset:offline-change',{detail}))}catch{}
@@ -110,7 +111,7 @@ export const isOfflineError=error=>{
 }
 
 export function saveOfflineSession(session){
-  if(!session?.user)return
+  if(!session?.user||erasedOnDevice(session.user.id))return
   const user=session.user
   storageSet(SESSION_KEY,JSON.stringify({
     user:{
@@ -124,11 +125,11 @@ export const readOfflineSession=()=>safeParse(storageGet(SESSION_KEY),null)
 export const clearOfflineSession=()=>{try{localStorage.removeItem(SESSION_KEY)}catch{}}
 const stateKey=(userId,name)=>STATE_PREFIX+String(userId||'anonymous')+':'+name
 export function writeOfflineState(userId,name,value){
-  if(!userId||!name)return
+  if(!userId||!name||erasedOnDevice(userId))return false
   return storageSet(stateKey(userId,name),JSON.stringify({savedAt:Date.now(),value}))
 }
 export function readOfflineState(userId,name,fallback=null){
-  if(!userId||!name)return fallback
+  if(!userId||!name||erasedOnDevice(userId))return fallback
   const item=safeParse(storageGet(stateKey(userId,name)),null)
   return item?.value??fallback
 }
@@ -138,6 +139,7 @@ export function getPendingOfflineCount(userId=null){
 }
 export async function queueUpserts(operations){
   for(const {userId,table,payload} of operations){
+    if(erasedOnDevice(userId))throw Error('This account has been deleted.')
     if(!userId||!table||!payload)throw new Error('Cannot queue an incomplete workout update')
     assertQueueOwner(userId,payload)
     assertCloudNutrition(table,payload)
@@ -147,6 +149,7 @@ export async function queueUpserts(operations){
     let queue=[...queueRead()]
     const added=[]
     for(const {userId,table,payload,onConflict='id',dedupeKey=null,baseRevision=null,needsReview=false,completionGroup=null,strengthGroup=false} of operations){
+      if(erasedOnDevice(userId))throw Error('This account has been deleted.')
       const key=dedupeKey||('upsert:'+table+':'+(payload.id||payload.measured_on||offlineUuid()))
       const previous=queue.find(op=>op.userId===userId&&op.table===table&&op.dedupeKey===key)
       // Consecutive edits of the same unsynced row retain its original base.
