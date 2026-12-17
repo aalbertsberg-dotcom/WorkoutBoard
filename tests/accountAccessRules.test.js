@@ -21,3 +21,10 @@ test('old session or account status cannot unlock a different account',()=>{
  assert.equal(accountAccessRoute({enabled:true,session:{...session,user:{id:'b'}},verified}),'checking')
  assert.equal(accountAccessRoute({enabled:true,session:null,verified}),'signin')
 })
+
+test('a previous verified owner can use local-only mode without unlocking remote replay',()=>{
+ assert.equal(accountAccessRoute({enabled:true,session,verified,online:false,localVerified:true}),'local-only')
+ assert.equal(accountAccessRoute({enabled:true,session:{user:session.user,offline:true},verified:null,online:false,localVerified:true}),'local-only')
+ assert.equal(accountAccessRoute({enabled:true,session,verified:null,online:true,localVerified:true}),'checking')
+ for(const status of ['scheduled','purging','deleted'])assert.equal(accountAccessRoute({enabled:true,session,verified:{...verified,status},online:false,localVerified:true}),'recovery')
+})
