@@ -1,3 +1,4 @@
+import {erasedOnDevice} from './deviceErasure.js'
 import {confirmWorkset,noticeWorkset,DialogPortal} from './worksetDialogs'
 import {GuidanceSettings} from './TrainingGuidance.jsx'
 import {buildAccountBackup,mergeAccountBackup} from './accountBackup.js'
@@ -201,7 +202,7 @@ export function EditableWorkout({sessionRow,onSaved,onCancel}){
   const [review,setReview]=useState(null)
   const {title,workout,bodyweight}=draft
   const dirty=JSON.stringify(draft)!==JSON.stringify(original())||base!==String(sessionRow.updated_at||'')
-  useEffect(()=>{if(!dirty)return;try{localStorage.setItem(draftKey,JSON.stringify({base,data:draft}));setLocalSaved(true)}catch{setLocalSaved(false)}},[draft,dirty,draftKey,base])
+  useEffect(()=>{if(!dirty||erasedOnDevice(sessionRow.user_id))return;try{localStorage.setItem(draftKey,JSON.stringify({base,data:draft}));setLocalSaved(true)}catch{setLocalSaved(false)}},[draft,dirty,draftKey,base])
   const field=(key,value)=>setDraft(v=>({...v,[key]:value}))
   const change=fn=>setDraft(v=>({...v,workout:fn(v.workout)}))
   const exChange=(i,fn)=>change(v=>({...v,exercises:(v.exercises||[]).map((ex,j)=>j===i?fn(ex):ex)}))
