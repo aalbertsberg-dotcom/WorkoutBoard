@@ -1,3 +1,4 @@
+import {erasedOnDevice} from './deviceErasure.js'
 // IndexedDB is used for durable workout drafts and queued writes.
 // localStorage remains a synchronous compatibility mirror for existing installs.
 const DB_NAME='workset-recovery-v1'
@@ -68,7 +69,7 @@ const canReadLegacyDraft=(userId,plannedId)=>{
 }
 
 export async function recoverWorkoutDraft(userId,plannedId,serverTimestamp=0){
-  if(!userId||!plannedId||deletedDraftOwners.has(userId))return null
+  if(!userId||!plannedId||(deletedDraftOwners.has(userId)||erasedOnDevice(userId)))return null
   let local=null,scoped=null
   try{
     const saved=localStorage.getItem(scopedDraftLocalKey(userId,plannedId))
@@ -92,7 +93,7 @@ export async function recoverWorkoutDraft(userId,plannedId,serverTimestamp=0){
   return choices[0]||null
 }
 export async function persistWorkoutDraft(userId,plannedId,workout){
-  if(!userId||!plannedId||deletedDraftOwners.has(userId))return false
+  if(!userId||!plannedId||(deletedDraftOwners.has(userId)||erasedOnDevice(userId)))return false
   const savedAt=Date.now()
   let localOK=false
   try{
@@ -103,7 +104,7 @@ export async function persistWorkoutDraft(userId,plannedId,workout){
     localOK=true
   }catch{}
   const key=draftKey(userId,plannedId)
-  const indexedOK=await enqueueDraftWrite(key,()=>durableWrite(key,{savedAt,value:workout}))
+  const indexedOK=await enqueueDraftWrite(key,()=>erasedOnDevice(userId)?false:durableWrite(key,{savedAt,value:workout}))
   return Boolean(localOK||indexedOK)
 }
 export async function clearWorkoutDraft(userId,plannedId){
