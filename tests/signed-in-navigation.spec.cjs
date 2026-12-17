@@ -2121,3 +2121,54 @@ test('Account deletion recovery choices require password and explicit consent',a
  await expect(panel.getByText('Permanent deletion in progress')).toBeVisible()
  await expect(panel.getByRole('button',{name:'Restore my account'})).toHaveCount(0)
 })
+
+test('Verified account erasure cleans real IndexedDB and two browser tabs without touching another account',async({page,context})=>{
+ const A='f4000000-0000-4000-8000-000000000001',B='f4000000-0000-4000-8000-000000000002'
+ const other=await context.newPage()
+ try{
+  await page.goto('/tests/fixtures/account-deletion.html')
+  await other.goto('/tests/fixtures/account-deletion.html')
+  await page.evaluate(async({A,B})=>{
+   const q=await import('/src/offline.js'),d=await import('/src/durableStore.js')
+   q.setOfflineSyncOwner(A)
+   await q.queueUpsert({userId:A,table:'planned_workouts',payload:{id:'plan-a',user_id:A},baseRevision:{kind:'insert'}})
+   await d.persistWorkoutDraft(A,'plan-a',{note:'private A'})
+   q.setOfflineSyncOwner(B)
+   await q.queueUpsert({userId:B,table:'planned_workouts',payload:{id:'plan-b',user_id:B},baseRevision:{kind:'insert'}})
+   await d.persistWorkoutDraft(B,'plan-b',{note:'private B'})
+   q.setOfflineSyncOwner(null)
+   for(const id of [A,B])localStorage.setItem('workset:device-nutrition:v1:'+id,'raw private nutrition')
+   localStorage.setItem('workset:device-erasure-receipt:v1:'+A,'ab'.repeat(32))
+   sessionStorage.setItem('workset:message-drafts:'+A,'private A')
+  },{A,B})
+  await other.evaluate(({A,B})=>{
+   sessionStorage.setItem('workset:message-drafts:'+A,'private A second tab')
+   sessionStorage.setItem('workset:message-drafts:'+B,'private B second tab')
+  },{A,B})
+  const first=await page.evaluate(async({A,B})=>{
+   const e=await import('/src/deviceErasure.js'),c=await import('/src/deviceErasureCleanup.js'),d=await import('/src/durableStore.js'),q=await import('/src/offline.js')
+   if((await d.readOwnedDurableDrafts(A)).length!==1)throw Error('Expected actual IndexedDB draft before cleanup')
+   const rejected=await e.checkDeviceReceipt({id:A,client:{rpc:async()=>({data:false})}})
+   if(rejected||e.erasedOnDevice(A))throw Error('Unconfirmed deletion changed local state')
+   await e.checkDeviceReceipt({id:A,client:{rpc:async()=>({data:true})}})
+   const result=await c.cleanupVerifiedDeviceOwner(A)
+   return {complete:result.complete,aDrafts:(await d.readOwnedDurableDrafts(A)).length,bDrafts:(await d.readOwnedDurableDrafts(B)).length,
+    aQueue:await q.readOwnedRecoveryQueue(A),bQueue:await q.readOwnedRecoveryQueue(B),aNutrition:localStorage.getItem('workset:device-nutrition:v1:'+A),bNutrition:localStorage.getItem('workset:device-nutrition:v1:'+B),
+    proof:localStorage.getItem(e.receiptPrefix+A),marker:e.erasedOnDevice(A)}
+  },{A,B})
+  expect(first).toMatchObject({complete:true,aDrafts:0,bDrafts:1,aQueue:[],aNutrition:null,bNutrition:'raw private nutrition',proof:null,marker:true})
+  expect(first.bQueue).toHaveLength(1)
+  const second=await other.evaluate(async({A,B})=>{
+   const e=await import('/src/deviceErasure.js'),c=await import('/src/deviceErasureCleanup.js'),d=await import('/src/durableStore.js'),q=await import('/src/offline.js'),m=await import('/src/messagePresentation.js')
+   q.setOfflineSyncOwner(null)
+   if(!e.erasedOwners().includes(A))throw Error('Missing cross-tab marker')
+   const result=await c.cleanupVerifiedDeviceOwner(A)
+   m.writeMessageDrafts(A,{chat:'stale'})
+   const saved=await d.persistWorkoutDraft(A,'plan-a',{note:'stale'})
+   let queued=false
+   try{await q.queueUpsert({userId:A,table:'planned_workouts',payload:{id:'plan-a',user_id:A}});queued=true}catch{}
+   return {complete:result.complete,staleDraft:saved,staleQueue:queued,aMessage:sessionStorage.getItem('workset:message-drafts:'+A),bMessage:sessionStorage.getItem('workset:message-drafts:'+B)}
+  },{A,B})
+  expect(second).toEqual({complete:true,staleDraft:false,staleQueue:false,aMessage:null,bMessage:'private B second tab'})
+ }finally{await other.close()}
+})
