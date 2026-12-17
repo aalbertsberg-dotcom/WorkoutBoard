@@ -139,6 +139,8 @@ Deno.serve(async req=>{
   check('actual_explicit_password_restore',restore.status===200&&restore.body.status==='active')
   const restored=await a.client.from('training_sessions').select('id').eq('user_id',a.id)
   check('restored_data_access',!restored.error&&restored.data?.length===1)
+  await socialRpc(a,'workset_set_user_block',{p_peer:b.id,p_block:true,p_expected_user:a.id,p_label:'Synthetic B'})
+  check('active_block_at_erasure',!(await feed(a)).has(postB))
   const immediate=await call(a,{action:'delete_now',confirm:'delete_now',password:a.password})
   check('actual_immediate_request',immediate.status===200&&immediate.body.status==='purging')
   phase='actual_erasure_worker'
@@ -150,6 +152,14 @@ Deno.serve(async req=>{
   const retained=await b.client.storage.from(PROGRESS_BUCKET).download(b.path)
   const retainedWorkout=await b.client.from('training_sessions').select('id').eq('user_id',b.id)
   check('other_account_photo_and_workout_preserved',!retained.error&&!retainedWorkout.error&&retainedWorkout.data?.length===1)
+  check('surviving_member_history_preserved',await readMessage(b))
+  const retiredSend=await b.client.rpc('send_workset_message',{target_chat:chat,message_body:'Synthetic retired conversation'})
+  check('retired_chat_send_denied',!!retiredSend.error)
+  const erasedReports=await service.from('workset_content_reports').select('id').in('id',[receipt,messageReport])
+  check('departing_account_report_evidence_removed',!erasedReports.error&&erasedReports.data?.length===0)
+  const erasedBlocks=await service.from('workset_user_blocks').select('blocker_user_id').eq('blocker_user_id',a.id)
+  check('departing_account_blocks_removed',!erasedBlocks.error&&erasedBlocks.data?.length===0)
+
   phase='session_revocation'
   const separate=createClient(STAGE,anon,opts)
   const login=await separate.auth.signInWithPassword({email:b.email,password:b.password})
