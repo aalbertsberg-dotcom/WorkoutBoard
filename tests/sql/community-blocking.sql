@@ -145,6 +145,46 @@ do $$begin
  if has_function_privilege('anon','workset_moderation_private.community_post_visible(uuid)','execute') then raise exception 'Anonymous visibility helper access';end if;
 end$$;
 
+-- Regression for the canonical erasure worker's exact deleted:<chat-id> sentinel.
+-- Fixture-only worker role and lease table; no production Auth manipulation.
+create role service_role nologin bypassrls;
+create schema workset_deletion_private;
+create table workset_deletion_private.requests(account_id uuid primary key,status text,lease_token uuid,lease_until timestamptz);
+grant select,update on public.workset_chats to service_role;
+\ir ../../supabase/staging/community-erasure-compatibility.sql
+begin;
+insert into public.workset_user_blocks(blocker_user_id,blocked_user_id) values
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002');
+do $$begin
+ begin update public.workset_chats set direct_pair='deleted:'||id::text where id='00000000-0000-4000-8000-000000000010';
+ raise exception 'Untrusted retirement accepted';exception when insufficient_privilege then null;end;
+end$$;
+set local role service_role;
+do $$begin
+ begin update public.workset_chats set direct_pair='deleted:'||id::text where id='00000000-0000-4000-8000-000000000010';
+ raise exception 'Worker without live purge accepted';exception when insufficient_privilege then null;end;
+end$$;
+reset role;
+insert into workset_deletion_private.requests values
+ ('00000000-0000-4000-8000-000000000001','purging',gen_random_uuid(),clock_timestamp()+interval '5 minutes');
+set local role service_role;
+do $$begin
+ begin update public.workset_chats set direct_pair=direct_pair where id='00000000-0000-4000-8000-000000000010';
+ raise exception 'Blocked normal chat update accepted';exception when insufficient_privilege then null;end;
+ update public.workset_chats set created_by='00000000-0000-4000-8000-000000000002' where id='00000000-0000-4000-8000-000000000010';
+ update public.workset_chats set direct_pair='deleted:'||id::text where id='00000000-0000-4000-8000-000000000010';
+ if not exists(select 1 from public.workset_chats where id='00000000-0000-4000-8000-000000000010' and direct_pair='deleted:'||id::text and created_by='00000000-0000-4000-8000-000000000002') then raise exception 'Worker did not preserve and retire chat';end if;
+end$$;
+reset role;
+do $$begin
+ if not exists(select 1 from public.workset_chat_messages where id='00000000-0000-4000-8000-000000000011') then raise exception 'Surviving message lost';end if;
+ begin insert into public.workset_chat_messages values(gen_random_uuid(),'00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000002','Retired conversation');
+ raise exception 'Retired message accepted';exception when insufficient_privilege then null;end;
+ begin insert into public.workset_chat_members values('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000003');
+ raise exception 'Retired member accepted';exception when insufficient_privilege then null;end;
+end$$;
+rollback;
+
 -- Isolated fixture: account erasure must not leave moderation PII or unrelated blocks.
 -- These IDs belong to the synthetic auth.users table created by this test.
 do $test$
