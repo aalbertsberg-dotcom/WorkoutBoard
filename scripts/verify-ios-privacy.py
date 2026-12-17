@@ -9,6 +9,16 @@ def read(path):
 expected=read(pathlib.Path('native/ios/PrivacyInfo.xcprivacy'))
 actual=read(bundle/'PrivacyInfo.xcprivacy')
 assert actual==expected, 'Bundled privacy manifest differs from reviewed source'
+# Exact Apple identifiers, not merely well-formed XML.
+# https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacycollecteddatatypes/nsprivacycollecteddatatype
+required_types = {'Name','EmailAddress','Health','Fitness','PreciseLocation','EmailsOrTextMessages','PhotosorVideos','CustomerSupport','OtherUserContent','UserID','DeviceID','OtherDiagnosticData'}
+types = actual['NSPrivacyCollectedDataTypes']
+assert len(types) == len(required_types)
+assert {entry['NSPrivacyCollectedDataType'] for entry in types} == {'NSPrivacyCollectedDataType'+name for name in required_types}, 'Incorrect or missing Apple data type'
+for entry in types:
+    assert entry['NSPrivacyCollectedDataTypeLinked'] is True
+    assert entry['NSPrivacyCollectedDataTypeTracking'] is False
+    assert entry['NSPrivacyCollectedDataTypePurposes'] == ['NSPrivacyCollectedDataTypePurposeAppFunctionality']
 info=read(bundle/'Info.plist')
 assert info['CFBundleIdentifier']=='com.workset.mobile'
 for key in ['NSLocationWhenInUseUsageDescription','NSLocationAlwaysAndWhenInUseUsageDescription','NSMotionUsageDescription','NSCameraUsageDescription']:
