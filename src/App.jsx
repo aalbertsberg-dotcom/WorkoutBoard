@@ -1,3 +1,4 @@
+import {erasedOnDevice} from './deviceErasure.js'
 import {useAccountAccess,deletionPreviewEnabled} from './useAccountAccess.js'
 import AccountAccessScreen from './AccountAccessScreen.jsx'
 import {createVisiblePoll,createRefreshGuard} from './visiblePoll.js'
@@ -2696,7 +2697,7 @@ function App() {
   },[workoutProgramId,week,lift,workoutRows,tm,dataLoading,classicKey])
   useEffect(()=>{
     const draft=classicDraftRef.current
-    if(!classicKey||dataLoading||draft?.key!==classicKey)return
+    if(!classicKey||dataLoading||draft?.key!==classicKey||erasedOnDevice(session?.user?.id))return
     // Skip the render in which a different draft was just loaded.
     if(draft.loaded!==null&&log!==draft.loaded)return
     draft.loaded=null
@@ -3264,7 +3265,7 @@ function App() {
     }catch(error){setSaveState(error.message)}
   }
   const saveWorkout = async (complete=false) => {
-    if(!session?.user||classicSaveLock.current)return null
+    if(!session?.user||classicSaveLock.current||erasedOnDevice(session.user.id))return null
     const owner=session.user.id,draft=classicDraftRef.current
     if(!draft||draft.key!==classicKey){setSaveState('Workout draft not ready');return null}
     draft.dirty=true
@@ -3290,7 +3291,7 @@ function App() {
       if(classicDraftRef.current===draft)setSaveState(result.error?.code==='40001'?'Saved draft — review needed':'Saved draft — server save not confirmed')
       return null
     }
-    if(activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
+    if(erasedOnDevice(owner)||activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
 
     if (complete && durableSession && profile?.community_opt_in) {
       try{await supabase.from('community_activity').upsert({
@@ -3312,7 +3313,7 @@ function App() {
       },{onConflict:'training_session_id'})}catch{/* optional sharing */}
     }
 
-    if(activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
+    if(erasedOnDevice(owner)||activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
     const newer=latestClassicLogRef.current!==log
     const retained=newer?latestClassicLogRef.current:payload
     draft.base=classicBase(data);draft.dirty=newer;draft.loaded=retained
