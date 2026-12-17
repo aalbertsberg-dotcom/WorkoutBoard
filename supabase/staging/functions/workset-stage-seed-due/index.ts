@@ -11,7 +11,7 @@ Deno.serve(async req=>{
  try{
   const body=await req.json()
   if(typeof body.ticket!=='string'||body.ticket.length!==72||await rpc('workset_stage_consume_ticket',{p_ticket:body.ticket})!==true)return reply(403,{code:'forbidden'})
-  const result=await client.auth.admin.createUser({email:'ws-stage-'+crypto.randomUUID()+'@example.invalid',password:crypto.randomUUID()+'Aa!9'+crypto.randomUUID(),email_confirm:true})
+  const result=await client.auth.admin.createUser({email:'ws-stage-'+crypto.randomUUID()+'@example.invalid',password:crypto.randomUUID()+'Aa!9'+crypto.randomUUID().slice(0,16),email_confirm:true})
   if(result.error||!result.data.user?.id)return reply(503,{code:'fixture_creation_failed'})
   const id=result.data.user.id
   await rpc('workset_deletion_request',{p_account:id,p_action:'schedule'})
