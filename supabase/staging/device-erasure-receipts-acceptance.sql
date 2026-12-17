@@ -12,11 +12,11 @@ create table workset_deletion_private.device_erasure_receipts(
 create index device_erasure_receipts_account on workset_deletion_private.device_erasure_receipts(account_id);
 alter table workset_deletion_private.device_erasure_receipts enable row level security;
 revoke all on workset_deletion_private.device_erasure_receipts from public,anon,authenticated,service_role;
-create function public.workset_register_device_erasure_receipt(p_digest text)
+create function public.workset_register_device_erasure_receipt(p_digest text,p_expected_user uuid)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid(); d bytea;
 begin
- if actor is null or not workset_deletion_gate.current_account_active() or p_digest is null or p_digest !~ '^[a-f0-9]{64}$' then
+ if actor is null or actor is distinct from p_expected_user or not workset_deletion_gate.current_account_active() or p_digest is null or p_digest !~ '^[a-f0-9]{64}$' then
   raise exception 'Active verified account required' using errcode='42501';
  end if;
  d:=decode(p_digest,'hex');
@@ -27,8 +27,8 @@ begin
  return found;
 end
 $$;
-revoke all on function public.workset_register_device_erasure_receipt(text) from public,anon,authenticated;
-grant execute on function public.workset_register_device_erasure_receipt(text) to authenticated;
+revoke all on function public.workset_register_device_erasure_receipt(text,uuid) from public,anon,authenticated;
+grant execute on function public.workset_register_device_erasure_receipt(text,uuid) to authenticated;
 create function public.workset_check_device_erasure_receipt(p_secret text)
 returns boolean language sql stable security definer set search_path='' as $$
  select case when p_secret ~ '^[a-f0-9]{64}$' then exists(
@@ -60,7 +60,8 @@ set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"f4000000-0000-4000-8000-000000000001","role":"authenticated","session_id":"f4000000-0000-4000-8000-000000000011"}',true);
 select set_config('request.jwt.claim.sub','f4000000-0000-4000-8000-000000000001',true);
 do $$begin
- if not public.workset_register_device_erasure_receipt(encode(sha256(decode(repeat('ab',32),'hex')),'hex')) then raise exception 'Registration failed';end if;
+ begin perform public.workset_register_device_erasure_receipt(repeat('cd',32),'f4000000-0000-4000-8000-000000000002');raise exception 'Account substitution accepted';exception when insufficient_privilege then null;end;
+ if not public.workset_register_device_erasure_receipt(encode(sha256(decode(repeat('ab',32),'hex')),'hex'),auth.uid()) then raise exception 'Registration failed';end if;
  if public.workset_check_device_erasure_receipt(repeat('ab',32)) then raise exception 'Active account reported deleted';end if;
 end$$;
 reset role;
