@@ -2207,23 +2207,26 @@ test('Admin moderation queue prioritizes pending reports and verifies decisions'
  rows.unshift({id:'old-resolved',reported_user_id:'other-member',content_kind:'community_post',reason:'other',evidence:'Old resolved report',created_at:'2025-01-01T00:00:00Z',status:'dismissed',resolved_at:'2025-01-02T00:00:00Z'})
  const calls=[]
  let rejectDecision=false
+ const moderationHeaders={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info','Access-Control-Expose-Headers':'Content-Range'}
  await page.route(/\/rest\/v1\/workset_content_reports\?/,async route=>{
+  if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers:moderationHeaders});return}
   const params=new URL(route.request().url()).searchParams
   const status=params.get('status')?.replace(/^eq\./,'')
   expect(['pending','removed','dismissed']).toContain(status)
   const matching=rows.filter(r=>r.status===status).sort((a,b)=>status==='pending'?a.created_at.localeCompare(b.created_at):b.created_at.localeCompare(a.created_at))
   const offset=Number(params.get('offset')||0),limit=Number(params.get('limit')||25)
   const data=matching.slice(offset,offset+limit)
-  await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Content-Range','Content-Range':data.length?offset+'-'+(offset+data.length-1)+'/'+matching.length:'*/'+matching.length},body:JSON.stringify(data)})
+  await route.fulfill({status:200,contentType:'application/json',headers:{...moderationHeaders,'Content-Range':data.length?offset+'-'+(offset+data.length-1)+'/'+matching.length:'*/'+matching.length},body:JSON.stringify(data)})
  })
  await page.route(/\/rest\/v1\/rpc\/workset_(resolve_content_report|restrict_reported_member)$/,async route=>{
+  if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers:moderationHeaders});return}
   const args=route.request().postDataJSON()
   calls.push(args);expect(args.p_expected_user).toBe(userId)
   const row=rows.find(r=>r.id===args.p_report)
   expect(row).toBeTruthy()
-  if(rejectDecision){await route.fulfill({status:403,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({code:'42501',message:'Denied'})});return}
+  if(rejectDecision){await route.fulfill({status:403,contentType:'application/json',headers:moderationHeaders,body:JSON.stringify({code:'42501',message:'Denied'})});return}
   if(args.p_action){row.status=args.p_action;row.resolved_at='2026-01-02T00:00:00Z'}
-  await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(args.p_action||'2027-01-01T00:00:00Z')})
+  await route.fulfill({status:200,contentType:'application/json',headers:moderationHeaders,body:JSON.stringify(args.p_action||'2027-01-01T00:00:00Z')})
  })
  await page.getByRole('button',{name:'Me',exact:true}).click()
  await page.getByRole('button',{name:/Administration/}).click()
