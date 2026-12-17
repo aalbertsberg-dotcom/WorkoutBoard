@@ -2074,43 +2074,15 @@ test('Free Workout hub opens from real signed-in Today and returns without creat
  expect(errors).toEqual([]);
 });
 
-test('Account deletion initiation requires typed confirmation and displays only confirmed request status',async({page})=>{
+test('Account deletion preview is not exposed in the ordinary application before backend activation',async({page})=>{
  await signedIn(page)
- const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS'}
- const stamp='2026-12-15T21:00:00.000Z'
- let requested=false,calls=0
- await page.route(/\/rest\/v1\/(?:account_deletion_requests\?|rpc\/workset_request_account_deletion)/,async route=>{
-  const req=route.request()
-  if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers});return}
-  if(req.url().includes('/rpc/')){
-   expect(req.postDataJSON()).toEqual({p_confirmation:'DELETE',p_expected_user:userId})
-   calls++
-   if(calls===1){await route.fulfill({status:403,headers,contentType:'application/json',body:JSON.stringify({code:'42501',message:'Sign in again'})});return}
-   requested=true
-   await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(stamp)});return
-  }
-  expect(new URL(req.url()).searchParams.get('user_id')).toBe('eq.'+userId)
-  const row={requested_at:stamp,status:'requested'}
-  const singular=(req.headers().accept||'').includes('application/vnd.pgrst.object+json')
-  await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(requested?(singular?row:[row]):(singular?null:[]))})
- })
+ const requests=[]
+ page.on('request',req=>{if(/account.deletion|workset_request_account_deletion/.test(req.url()))requests.push(req.url())})
  await page.getByRole('button',{name:'Me',exact:true}).click()
  await page.getByRole('button',{name:/Settings & Account/}).click()
  await page.locator('[data-me-section="security"] .me-section-toggle').click()
- const panel=page.getByRole('region',{name:'Account deletion',exact:true})
- await panel.getByRole('button',{name:'Request account deletion'}).click()
- const submit=panel.getByRole('button',{name:'Submit deletion request'})
- await expect(submit).toBeDisabled()
- await panel.getByLabel('Type DELETE to confirm').fill('DELETE')
- await expect(submit).toBeEnabled()
- await submit.click()
- await expect(panel.getByText(/sign in again, return here/i)).toBeVisible()
- await expect(panel.getByText(/Deletion request received on/)).toHaveCount(0)
- await submit.click()
- await expect(panel.getByText(/Your account has not yet been deleted/)).toBeVisible()
- expect(calls).toBe(2)
- await panel.getByRole('button',{name:'Close deletion request'}).click()
- await panel.getByRole('button',{name:'Request account deletion'}).click()
- await expect(panel.getByText(/Deletion request received on/)).toBeVisible()
- await expect(submit).toHaveCount(0)
+ await expect(page.getByRole('region',{name:'Account deletion and recovery'})).toHaveCount(0)
+ await expect(page.getByRole('button',{name:'Request account deletion'})).toHaveCount(0)
+ await expect(page.getByRole('button',{name:'Send password reset'})).toBeVisible()
+ expect(requests).toEqual([])
 })
