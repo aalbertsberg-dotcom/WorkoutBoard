@@ -4,7 +4,7 @@ import {cleanupVerifiedDeviceOwner} from './deviceErasureCleanup.js'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {accountAccessRoute,accountGateEnabled} from './accountAccessRules.js'
 import {createAccountDeletionClient} from './accountDeletionClient.js'
-import {supabase} from './supabase'
+import {supabase,cleanupVerifiedErasedAuth} from './supabase'
 export const deletionPreviewEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_SUPABASE_URL)
 // A separate anonymous client can check a receipt after its Auth token is revoked.
 const receiptClient=deletionPreviewEnabled?createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'workset-erasure-proof-anonymous'}}):null
@@ -89,6 +89,7 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
    for(const id of ids){
     if(!live||!erasedOnDevice(id))continue
     try{
+     await cleanupVerifiedErasedAuth()
      const result=await cleanupVerifiedDeviceOwner(id,{durable:!cleanedDurable.current.has(id)})
      if(result.complete)cleanedDurable.current.add(id)
     }catch{/* keep the proof and marker; retry on next scan */}
