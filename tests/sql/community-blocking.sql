@@ -144,3 +144,29 @@ reset role;
 do $$begin
  if has_function_privilege('anon','workset_moderation_private.community_post_visible(uuid)','execute') then raise exception 'Anonymous visibility helper access';end if;
 end$$;
+
+-- Isolated fixture: account erasure must not leave moderation PII or unrelated blocks.
+-- These IDs belong to the synthetic auth.users table created by this test.
+do $test$
+declare
+ a constant uuid := '00000000-0000-4000-8000-000000000001';
+ b constant uuid := '00000000-0000-4000-8000-000000000002';
+ c constant uuid := '00000000-0000-4000-8000-000000000003';
+ r uuid;
+ keep_report uuid;
+begin
+ insert into public.workset_content_reports(reporter_user_id,reported_user_id,content_kind,content_id,reason,evidence,status)
+ values(b,a,'community_post',gen_random_uuid(),'spam','Synthetic deletion evidence','removed') returning id into r;
+ insert into workset_moderation_private.social_restrictions(user_id,report_id,expires_at,imposed_by)
+ values(b,r,now()+interval '1 day',c),(a,r,now()+interval '1 day',c);
+ insert into public.workset_user_blocks(blocker_user_id,blocked_user_id)
+ values(a,b),(b,c),(a,c);
+ insert into public.workset_content_reports(reporter_user_id,reported_user_id,content_kind,content_id,reason,evidence)
+ values(a,c,'community_post',gen_random_uuid(),'spam','Independent fixture evidence') returning id into keep_report;
+ delete from auth.users where id=b;
+ if exists(select 1 from public.workset_content_reports where reporter_user_id=b or reported_user_id=b) then raise exception 'Deleted account report evidence retained';end if;
+ if exists(select 1 from public.workset_user_blocks where blocker_user_id=b or blocked_user_id=b) then raise exception 'Deleted account block retained';end if;
+ if exists(select 1 from workset_moderation_private.social_restrictions where user_id=b) then raise exception 'Deleted account restriction retained';end if;
+ if not exists(select 1 from workset_moderation_private.social_restrictions where user_id=a and report_id is null and expires_at>now()) then raise exception 'Reporter deletion removed a surviving account restriction';end if;
+ if not exists(select 1 from public.workset_user_blocks where blocker_user_id=a and blocked_user_id=c) or not exists(select 1 from public.workset_content_reports where id=keep_report) then raise exception 'Independent moderation records lost';end if;
+end $test$;
