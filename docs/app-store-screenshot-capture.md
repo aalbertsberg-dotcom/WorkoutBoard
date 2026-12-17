@@ -16,3 +16,13 @@ Use genuine device or iOS simulator capture of the final app, not Android or des
 Before uploading: check actual pixels, no alerts/keyboard unless intentionally shown, no real names/emails/photos/routes, no secrets, no outdated build labels or claims. Check App Store Connect product page preview. App previews are optional. Store raw images outside public Git unless approved; review final assets with owner.
 
 Reference: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications
+
+## Asset validation
+
+Place six original, opaque PNG or JPEG captures in a local `iphone-medium` subdirectory, optionally `iphone-large`, and `ipad-13` when supported. File stems in listing order: `01-today`, `02-active-workout`, `03-plan`, `04-progress`, `05-food-water`, `06-together`. From the repository after npm ci, run:
+
+```sh
+node scripts/verify-app-store-assets.mjs /path/to/captures --ipad
+```
+
+Omit --ipad only if the accepted app bundle is iPhone-only. Validator checks file format, pixel dimensions, consistency, alpha, EXIF orientation, decoding and all six expected names. It does not establish that the screenshot is genuine or free of personal information; visually inspect all captures and confirm App Store Connect acceptance. Do not resize captures merely to pass this script.
