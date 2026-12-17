@@ -1,5 +1,6 @@
 import WorkoutConflictRecovery from './WorkoutConflictRecovery.jsx'
-import {AccountDeletionRequest} from './AccountDeletionRequest.jsx'
+import AccountDeletionPanel from './AccountDeletionPanel.jsx'
+import {deletionPreviewEnabled} from './useAccountAccess.js'
 import {BlockedMembers} from './BlockMember.jsx'
 import {FeedbackPanel} from './platform'
 import {InstallAppButton,AppUpdateControls,ExportDataButton} from './productFeatures'
@@ -19,7 +20,7 @@ import {downloadDiagnostics} from './diagnostics.js'
  * Existing tools are mounted only when explicitly expanded. */
 export default function MePage({
   session,displayName,onSaveDisplayName,onOpenHistory,onReviewLatest,onOpenNutrition,onOpenProgress,
-  onOpenWeight,onOpenPrograms,onReplayWelcomeTour,onWorkoutConflictResolved,
+  onOpenWeight,onOpenPrograms,onReplayWelcomeTour,onWorkoutConflictResolved,accountAccess,
   profile,setProfile,progress,lifts,formatWeight,programs,dbNameToProgram,
   oneRepMaxes,onSaveOneRm,oneRmWeight,setOneRmWeight,oneRmReps,setOneRmReps,
   oneRmEstimate,oneRmRounded,oneRmTrainingMax,oneRmLift,setOneRmLift,oneRmNotice,
@@ -346,7 +347,7 @@ export default function MePage({
       <MeSection id="security" title="Account & Security"
         description="Email confirmation and password access" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
         <AccountSecurityPanel session={session} appUrl={appUrl}/>
-        <AccountDeletionRequest key={session.user.id} userId={session.user.id}/>
+        {deletionPreviewEnabled&&accountAccess&&<AccountDeletionPanel key={session.user.id} request={accountAccess.request} onStatusChange={accountAccess.onStatusChange}/>}
         <BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/>
       </MeSection>
       <MeSection id="app-data" title="App & Data"
