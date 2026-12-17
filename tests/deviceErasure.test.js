@@ -46,3 +46,14 @@ test('verified deletion removes only the original account caches and owner-tagge
  assert.equal(session.getItem('workset:message-drafts:'+B),'other')
  assert.equal(erasedOnDevice(A,local),true)
 })
+
+test('confirmed deletion clears only its own offline access marker',async()=>{
+ const key='workset:local-account-access:v1'
+ const local=storage({[receiptPrefix+A]:'ab'.repeat(32),[key]:JSON.stringify({userId:B,sessionId:B})})
+ assert.equal(await checkDeviceReceipt({id:A,local,client:{rpc:async()=>({data:true})}}),true)
+ purgeKnownOwnerStorage(A,{local,session:storage()})
+ assert.equal(JSON.parse(local.getItem(key)).userId,B)
+ local.setItem(key,JSON.stringify({userId:A,sessionId:A}))
+ purgeKnownOwnerStorage(A,{local,session:storage()})
+ assert.equal(local.getItem(key),null)
+})
