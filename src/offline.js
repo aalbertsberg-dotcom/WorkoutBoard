@@ -1,4 +1,5 @@
 import {erasedOnDevice} from './deviceErasure.js'
+import {sessionLineage} from './localAccountAccess.js'
 import {durableRead,durableWrite} from './durableStore.js'
 import {assertCloudNutrition} from './deviceNutrition.js'
 import {isRevisionGuarded,replayDiaryEdit,diaryBaseRevision,sameReviewedDiaryRow,guardedQueueOperation,isGuardedQueuedWorkout,replayConflict,isStrengthMaxTable} from './offlineDiaryRevision.js'
@@ -118,7 +119,7 @@ export function saveOfflineSession(session){
       id:user.id,email:user.email||null,
       user_metadata:user.user_metadata||{},
       app_metadata:user.app_metadata||{},created_at:user.created_at||null
-    },offline:true,cached_at:new Date().toISOString()
+    },offline:true,local_session_id:sessionLineage(session)?.sessionId||null,cached_at:new Date().toISOString()
   }))
 }
 export const readOfflineSession=()=>safeParse(storageGet(SESSION_KEY),null)
