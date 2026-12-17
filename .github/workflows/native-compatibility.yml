@@ -18,6 +18,8 @@ on:
       - 'capacitor.config.json'
       - 'native/**'
       - 'scripts/configure-ios.sh'
+      - 'scripts/install-ios-privacy.rb'
+      - 'scripts/verify-ios-privacy.py'
       - 'scripts/prepare-android-native.mjs'
       - '.github/workflows/native-compatibility.yml'
       - 'scripts/run-android-gradle.sh'
@@ -99,3 +101,6 @@ jobs:
         if: matrix.platform == 'ios'
         run: |
           xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/WorkSet-iOS" CODE_SIGNING_ALLOWED=NO build
+      - name: Verify compiled iOS privacy manifest and SDK inventory
+        if: matrix.platform == 'ios'
+        run: python3 scripts/verify-ios-privacy.py "$RUNNER_TEMP/WorkSet-iOS/Build/Products/Debug-iphonesimulator/App.app"
