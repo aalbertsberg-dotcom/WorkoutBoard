@@ -32,6 +32,7 @@ export function purgeKnownOwnerStorage(id,{local=storage(),session=globalThis.se
    }
   }
   if(parse(s.getItem('workset-offline-session-v1'))?.user?.id===id)targets.add('workset-offline-session-v1')
+  if(parse(s.getItem('workset:local-account-access:v1'))?.userId===id)targets.add('workset:local-account-access:v1')
   if(parse(s.getItem('workset:navigation-reload-v1'))?.owner===id)targets.add('workset:navigation-reload-v1')
   for(const k of targets){s.removeItem(k);if(s.getItem(k)!==null)throw Error('Device cleanup incomplete');removed++}
  }
