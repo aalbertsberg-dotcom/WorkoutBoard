@@ -53,3 +53,38 @@ No payment, financial, address book, advertising, or data broker functionality i
 - Publish URL on official web release and verify anonymous HTTPS response and correct policy version.
 - Confirm the App Store Connect form against the exact release and submit only with explicit owner approval. No listing changes in this priority.
 - Physical-device policy visibility, deletion and permission tests remain part of consolidated acceptance.
+
+## December 17 provider retention verification
+
+Project metadata and organization plan were inspected through Supabase management access, read-only. Production WorkoutBoard is in us-west-2 and WorkSet-Staging in us-west-1, both in the same Free organization. No plan or billing changes were made.
+
+| Provider | Verified published behavior | Release implications |
+| --- | --- | --- |
+| Supabase | Free plan advertises one day of API/database log retention; automatic daily database backups are a paid-plan feature. | Do not claim daily managed backups or a guaranteed backup recovery window. Verify any separately maintained exports, storage versions, provider internal retention and deletion restore procedure. |
+| Resend | Free/Pro/Scale retain sent email and logs for 30 days, with provider backups persisting seven days; Enterprise retention can differ. Individual erasure requests can be escalated to Resend support. | Staging sender accepted a simulator message. Account plan and public sender domain still need verification. Do not describe provider acceptance as inbox delivery. |
+| OpenStreetMap Foundation | Tile requests expose IP and request details to the tile infrastructure. | Disclose map-area/network metadata; no unsupported universal purge deadline. Do not implement tile prefetch. |
+| Pwned Passwords | k-anonymous password checks send a five-character SHA-1 prefix, not the full hash or password. | Do not send account identifiers to the password-check endpoint; no precise request-log retention asserted. |
+| USDA FoodData Central | API is IP rate-limited; food queries go through the server-side API. | No precise query retention verified; disclose necessary lookup data and avoid claiming zero provider logging. |
+| FatSecret | Platform API terms and storable-data rules apply to the actual integration. | Keep raw item values device-only as implemented; do not mistake API caching restrictions for provider retention. Confirm negotiated terms/processor data handling where applicable. |
+| GitHub Pages | Visitor IP addresses are stored for security. | Disclose site hosting/network logs; no fixed log expiration asserted. |
+
+References checked December 17, 2026:
+- https://supabase.com/pricing
+- https://supabase.com/docs/guides/platform/backups
+- https://supabase.com/kb/faqs/platform/free-plan-backups
+- https://resend.com/security/gdpr/
+- https://osmfoundation.org/wiki/Privacy_Policy
+- https://operations.osmfoundation.org/policies/tiles/
+- https://haveibeenpwned.com/api/v3
+- https://fdc.nal.usda.gov/api-guide/
+- https://platform.fatsecret.com/terms
+- https://platform.fatsecret.com/docs/guides
+- https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages
+
+## Native manifest implementation
+
+WorkSet's first-party manifest is now maintained at native/ios/PrivacyInfo.xcprivacy and inserted into the generated Capacitor App target's resource phase by scripts/install-ios-privacy.rb. The app-owned known collected types are declared linked, app functionality, no tracking. The app manifest deliberately does not invent required-reason API codes; SDK declarations remain separate. scripts/verify-ios-privacy.py checks the actual simulator app bundle and future signed archive for the manifest, identity, permission descriptions, background location mode and unexpected tracking declarations; it prints the complete bundled SDK manifest inventory. A simulator build is not a signed archive review. Review inventory and pinned SDK source/required-reason API usage before asserting completeness; App Store Connect validation is still required. The existing camera/motion/active GPS purposes are retained; the location description now mentions the explicit GPS check.
+
+References: https://capacitorjs.com/docs/v7/ios/privacy-manifest and https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api and https://developer.apple.com/documentation/bundleresources/describing-data-use-in-privacy-manifests.
+
+No production data, deployment, plan, signing credentials, or TestFlight release changed. Proposed retention policies and policy text remain subject to owner approval and final release configuration verification.
