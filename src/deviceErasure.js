@@ -15,7 +15,7 @@ export function markErasedOnDevice(id,local=storage()){
  local.setItem(erasedPrefix+id,'confirmed')
  if(!erasedOnDevice(id,local))throw Error('Device cleanup marker unavailable')
 }
-const exact=['workset:device-nutrition:v1:','workset-current-workout-v1:','workset-cancelled-workouts-v1:','workset-cancel-barrier-v1:','workset:me-shortcuts:','workset:welcome-tour:v1:','workset:message-drafts:']
+const exact=['workset:device-nutrition:v1:','workset-current-workout-v1:','workset-cancelled-workouts-v1:','workset-cancel-barrier-v1:','workset:me-shortcuts:','workset:welcome-tour:v1:','workset:message-drafts:','workset:nutrition:meal:']
 const scoped=[['workset-offline-state-v1:',':'],['workset-local-draft-v2:',':'],['workset:completed-edit:',':'],['wb-draft-','-']]
 const keys=s=>Array.from({length:s.length},(_,i)=>s.key(i)).filter(Boolean)
 export function purgeKnownOwnerStorage(id,{local=storage(),session=globalThis.sessionStorage}={}){
@@ -40,6 +40,10 @@ export function purgeKnownOwnerStorage(id,{local=storage(),session=globalThis.se
 export function receiptOwners(local=storage()){
  if(!local)return []
  return keys(local).filter(k=>k.startsWith(receiptPrefix)).map(k=>k.slice(receiptPrefix.length)).filter(validErasureOwner)
+}
+export function erasedOwners(local=storage()){
+ if(!local)return []
+ return keys(local).filter(k=>k.startsWith(erasedPrefix)).map(k=>k.slice(erasedPrefix.length)).filter(id=>validErasureOwner(id)&&erasedOnDevice(id,local))
 }
 export async function registerDeviceReceipt({id,client,local=storage(),cryptoImpl=globalThis.crypto}){
  if(!validErasureOwner(id)||!local||erasedOnDevice(id,local))return false
