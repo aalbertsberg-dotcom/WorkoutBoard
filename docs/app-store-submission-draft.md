@@ -1,50 +1,77 @@
-# WorkSet App Store submission — working copy
+# WorkSet App Store submission — entry-ready candidate
 
-Status: internal draft, not submitted. Baseline 2.16.17. Final text and declarations must match the signed release candidate, not unreleased branches.
+Updated December 17, 2026. Candidate baseline 2.16.17 (not a reserved release version). No App Store Connect fields changed. Verify all fields against the accepted signed build before submitting.
 
-## Listing copy
+## Product page (English — US)
 
-Name: WorkSet
-Subtitle candidate: Workout & training tracker
-Promotional text candidate: Plan your training, log completed workouts, track your progress and train together.
+| Field | Proposed value |
+| --- | --- |
+| Name | WorkSet |
+| Subtitle | Workout & training tracker |
+| Primary category | Health & Fitness |
+| Secondary category | None proposed |
+| Promotional text | Plan your training, log completed workouts, track your progress and train together. |
+| Keywords | strength,fitness,gym,weightlifting,powerlifting,cardio,exercise,meal,macros,water,training,log |
+| Support URL | https://aalbertsberg-dotcom.github.io/WorkoutBoard/support/ |
+| Privacy policy URL | https://aalbertsberg-dotcom.github.io/WorkoutBoard/privacy/ |
+| Marketing URL | https://aalbertsberg-dotcom.github.io/WorkoutBoard/ |
+| Bundle ID | com.workset.mobile |
+| Release method | Manual release after approval (recommended) |
+| Price | Owner confirmation required; free initial release proposed |
+| Copyright | Owner to confirm legal rights holder and year |
+| Territories | Owner to confirm; retain existing export-compliance restrictions until reviewed |
 
-Description:
+Do not assume availability of the name, price or territories from this worksheet. Confirm actual version and build in App Store Connect. Subtitle 26 characters; keywords 94 ASCII bytes. First public release does not require What's New; if submitted as an update, use release-specific notes.
+
+### Description
+
 WorkSet brings your training into one place. Follow a structured program or build your own workouts, record sets, reps and weights, and review your workout history and progress over time.
 
-- Explore training programs and daily workouts, with options to scale the challenge.
-- Track strength, personal records, cardio activities and body measurements.
-- Record food, hydration and nutrition goals.
-- Connect with friends and train together using WorkSet accounts.
-- Keep logging while offline and synchronize supported records when you reconnect.
+TRAIN YOUR WAY
+Explore training programs, daily workouts and custom workouts. Record your sets, reps and weights, and follow your training schedule.
 
-WorkSet is designed to support your training, whether you are starting a routine or working through an established program. WorkSet does not provide medical advice.
+SEE YOUR PROGRESS
+Track strength, personal records, cardio activities and body measurements. Review completed workouts and training trends.
 
-Do not advertise unshipped achievements, team competitions, account deletion, automatic WHOOP/Apple Health integration or guaranteed offline conflict resolution.
+FUEL YOUR FITNESS
+Log food and water, review nutrition totals and track your goals.
 
-## Privacy-label inventory — verify against final app
+TRAIN TOGETHER
+Connect with friends, share selected workout summaries and communicate through WorkSet. Control your community participation and use the reporting and blocking tools.
 
-| Data category to assess | Known processing / purpose | Remaining verification |
-| --- | --- | --- |
-| Contact information and identifiers | Email, display name, account ID; authentication and account functions | Actual identity/provider fields, reviewer account |
-| Health and fitness | Workouts, 1RMs, nutrition, hydration, measurements; personal tracking | Final retention, optional sharing, exact label categories |
-| Precise location | Routes during outdoor activities with permission | Actual native background behavior, map requests, storage and deletion |
-| User content | Progress photos, messages, group activity, feedback, programs | Content reporting, moderation, storage, deletion, email processing |
-| Diagnostics | Optional user-initiated diagnostics export and TestFlight feedback | Verify production telemetry, crash data, logs and retention |
-| Third-party food lookup | USDA and FatSecret provider requests; FatSecret individual raw nutrition device-only, permitted food IDs and daily summaries synchronized | Verify provider data flow, attribution, server logs and backup exclusions |
-| Other data | Local drafts, preferences, pending synchronization and exports | Verify final storage map and account-specific cleanup |
+KEEP TRAINING OFFLINE
+Log supported workout and nutrition records without a connection and synchronize supported changes when you reconnect. Some features require internet access.
 
-Determine linked-to-user and tracking answers only after audit of actual shipping SDKs and network requests. Do not infer that a privacy policy draft is a completed privacy declaration.
+WorkSet is a fitness and wellness tracking tool, not a medical device or a substitute for professional medical advice.
 
-## Reviewer account and review notes
+Only retain claims confirmed on the signed candidate. No claims of direct WHOOP/Apple Health integration, unshipped achievements, team competitions or guaranteed offline synchronization.
 
-Create a dedicated non-admin review account only after release candidate verification. Use synthetic workout history, sample program, food diary and an opted-in synthetic friend. Do not include real users' names, photos, messages or precise routes. Provide working credentials directly in App Store Connect, not repository, screenshots or chat. Make all reviewable features accessible without relying on an unresponsive friend; supply second test account/instructions if required for the Together flow.
+## App Review information
 
-Reviewer walkthrough: sign in; Today > start and complete workout; Plan > preview program; Me > history/analytics; Food & Water > food lookup and logging; Together > friend invitation and messaging; Settings > privacy controls, report/block flow and account-deletion initiation when fully implemented. Use a separate disposable account for destructive deletion verification. Do not claim review readiness until tested.
+Sign-in required: Yes. Create a dedicated, non-admin review account with synthetic history, sample program and food diary; a second synthetic friend account with accepted connection; and a separate disposable account for deletion tests. Verify the account passwords and backend access on the signed build, then enter credentials directly in App Store Connect (never in Git, screenshots or chat). Do not create review accounts until approved target backend and release candidate are ready. Review contact: owner enters real name, email and international-format phone number.
+
+### Notes candidate — paste only after acceptance
+
+WorkSet is a fitness and nutrition tracker. A WorkSet account is required for account-based tracking and synchronization. The supplied review account has synthetic sample data and no administrator access.
+
+Today: start a workout, enter sets/reps/weights, complete it and view the result. Plan: browse a program and its scheduled workouts. Food & Water: search foods and log food or water. Progress: inspect the workout history and training trends.
+
+Together: use the supplied connected test member to review messaging and optional community sharing. Report a received message or community post using Report; block a member using Block member. Me → Settings & Account contains the blocked members list and Community & Support guidance. Reports are reviewed by authorized moderators.
+
+Me → Settings & Account → Account & Security contains the privacy policy and account deletion controls. Use the separate disposable review account for testing permanent deletion. The recovery option suspends access with a 30-day recovery period; the immediate option initiates irreversible processing. Private workouts remain private unless deliberately shared.
+
+For outdoor cardio, location permission is used to measure the route and distance during an active session, including supported background tracking. Stop the activity to stop recording. No location permission is required for ordinary strength tracking.
+
+Supported offline records can be synchronized on reconnect. Food searches, social features and other server operations need a connection. No purchase is required to access the review features (confirm pricing before use).
+
+## App privacy and compliance
+
+Use docs/app-store-privacy-disclosures.md; do not publish final privacy labels until actual signed-archive and provider checks are complete. See docs/app-store-compliance-checklist.md for age rating, encryption, regulated-device, accessibility and territories decisions.
 
 ## Screenshots
 
-Use the existing six-screen plan in app-store-readiness-2026-12-09.md. Capture actual signed iPhone app with synthetic content after UI is frozen; no fabricated screenshots.
+Six genuine app screenshots following docs/app-store-screenshot-capture.md; no mockups of unimplemented functionality. Capture against the signed accepted version with synthetic content. Include iPad assets if the build supports iPad.
 
 ## Release gate
 
-Issue #143 remains the controlling checklist. Public submission requires completed account deletion, finalized public privacy policy and privacy labels, moderation/reporting/blocking, offline integrity, real-device acceptance and owner approval. TestFlight is not public submission.
+Issue #143 and the release checklist remain controlling. Resolve live community/erasure acceptance, operational deletion and mail, privacy publication, physical tests, archive verification, review-account access and owner approval before public submission. App Store Connect writes, release version bump, production deployment and TestFlight upload remain separate authorized steps.
