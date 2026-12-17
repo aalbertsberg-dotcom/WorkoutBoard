@@ -1172,6 +1172,8 @@ function TodayCompletedWorkouts({rows=[],onOpen,onReview}){
 
 function App() {
   const [rawSession,setSession] = useState(null)
+  const rawSessionRef=useRef(rawSession)
+  rawSessionRef.current=rawSession
   const accountAccess=useAccountAccess(rawSession)
   const localOnly=accountAccess.route==='local-only'
   const session=accountAccess.route==='active'||localOnly?rawSession:null
@@ -1752,12 +1754,13 @@ function App() {
     // Re-read Supabase's real session on reconnect; never promote the mirror
     // to remote authorization. Ignore a delayed result after account change.
     const reconnect=async()=>{
-      if(!deletionPreviewEnabled)return
+      if(!deletionPreviewEnabled||!rawSessionRef.current?.offline||rawSessionRef.current.access_token)return
       const revision=authRevision
       try{
         const {data,error}=await supabase.auth.getSession()
         if(!mounted||authRevision!==revision||error||!data?.session?.access_token)return
         const next=data.session
+        if(rawSessionRef.current?.user?.id!==next.user?.id||rawSessionRef.current?.access_token)return
         revokeRemoteAccess()
         setWorksetAccountOwner(null)
         saveOfflineSession(next)
