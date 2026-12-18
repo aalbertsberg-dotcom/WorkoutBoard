@@ -1,3 +1,4 @@
+import {erasedOnDevice} from './deviceErasure.js'
 // FatSecret's written permission allows raw historic nutrition on the device,
 // not indefinite storage of individual nutrient values in the server database.
 // This module is deliberately independent of Supabase and the cloud queue.
@@ -11,7 +12,7 @@ const key=userId=>'workset:device-nutrition:v1:'+userId;
 const empty=()=>({entries:[],foods:[],deviceId:null,revision:0,pendingDays:{}});
 const defaultStorage=()=>{try{return globalThis.localStorage}catch{return null}};
 function readState(userId,storage){
- if(!userId||!storage)return empty();
+ if(!userId||!storage||erasedOnDevice(userId,storage))return empty();
  const raw=JSON.parse(storage.getItem(key(userId))||'null');
  return raw||empty();
 }
@@ -26,7 +27,7 @@ export function readDeviceNutrition(userId,storage=defaultStorage()){
 // Single synchronous commit: a failed storage write must not be reported as saved.
 // Do not silently replace a damaged diary with an empty one.
 export function saveDeviceNutrition(userId,changes,storage=defaultStorage()){
- if(!userId||!storage)throw Error('Device nutrition storage is unavailable.');
+ if(!userId||!storage||erasedOnDevice(userId,storage))throw Error('Device nutrition storage is unavailable.');
  const state=readState(userId,storage);
  if(!Array.isArray(state?.entries)||!Array.isArray(state?.foods))throw Error('Device nutrition history needs recovery before saving.');
  const changedDays=new Set();

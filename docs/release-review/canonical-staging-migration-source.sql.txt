@@ -1,0 +1,793 @@
+-- REVIEW ONLY: exact historical staging SQL, not an executable production migration.
+-- Do not execute this combined file. Review compatibility and prerequisites per migration.
+-- No stage tickets or worker dispatch included. Production activation is NOT authorized.
+-- Original staging migration bodies separated by labeled comments; MD5 identifies original text.
+
+-- ===== 20261209150855 account_deletion_lifecycle | source MD5 3d6d8f0e783869f7be815afa3bc620b7 =====
+-- STAGING ONLY. Not a migration and not a production deletion endpoint.
+-- Run against disposable PostgreSQL/Supabase after reviewing the release gate.
+-- The trusted server must verify identity/recent authentication and never accept
+-- an account UUID from an untrusted client. No data erasure occurs here.
+begin;
+create schema workset_deletion_private;
+revoke all on schema workset_deletion_private from public, anon, authenticated;
+grant usage on schema workset_deletion_private to service_role;
+create table workset_deletion_private.requests (
+  account_id uuid primary key,
+  status text not null default 'active' check (status in ('active','scheduled','purging','deleted')),
+  requested_at timestamptz,
+  purge_at timestamptz,
+  completed_at timestamptz,
+  lease_token uuid,
+  lease_until timestamptz,
+  check ((lease_token is null) = (lease_until is null)),
+  check (lease_token is null or status='purging'),
+  check (
+    (status='active' and requested_at is null and purge_at is null and completed_at is null) or
+    (status in ('scheduled','purging') and requested_at is not null and purge_at is not null and completed_at is null) or
+    (status='deleted' and requested_at is not null and purge_at is not null and completed_at is not null)
+  )
+);
+alter table workset_deletion_private.requests enable row level security;
+revoke all on table workset_deletion_private.requests from public, anon, authenticated;
+grant select, insert, update on table workset_deletion_private.requests to service_role;
+create policy service_only on workset_deletion_private.requests
+  for all to service_role using (true) with check (true);
+create index requests_due on workset_deletion_private.requests (purge_at) where status='scheduled';
+create index requests_retry on workset_deletion_private.requests (lease_until) where status='purging';
+
+-- Service-only request and restore. Row lock serializes restore vs worker claim.
+create function public.workset_deletion_request(p_account uuid, p_action text)
+returns jsonb language plpgsql security invoker set search_path=''
+as $$
+declare r workset_deletion_private.requests%rowtype; ts timestamptz;
+begin
+  if p_account is null or p_action is null or p_action not in ('status','schedule','delete_now','restore') then
+    raise exception 'invalid deletion request';
+  end if;
+  if p_action in ('schedule','delete_now') then
+    insert into workset_deletion_private.requests(account_id) values(p_account) on conflict do nothing;
+  end if;
+  select * into r from workset_deletion_private.requests where account_id=p_account for update;
+  if not found then
+    if p_action='status' then return jsonb_build_object('status','active'); end if;
+    raise exception 'account not scheduled';
+  end if;
+  ts:=clock_timestamp();
+  if p_action='schedule' then
+    if r.status='active' then
+      update workset_deletion_private.requests set status='scheduled',requested_at=ts,purge_at=ts+interval '720 hours'
+        where account_id=p_account returning * into r;
+    elsif r.status<>'scheduled' then raise exception 'account cannot be scheduled';
+    end if;
+  elsif p_action='restore' then
+    if r.status<>'scheduled' or ts>=r.purge_at then raise exception 'recovery unavailable'; end if;
+    update workset_deletion_private.requests set status='active',requested_at=null,purge_at=null
+      where account_id=p_account returning * into r;
+  elsif p_action='delete_now' and r.status in ('active','scheduled') then
+    update workset_deletion_private.requests set status='purging',requested_at=coalesce(requested_at,ts),purge_at=ts
+      where account_id=p_account returning * into r;
+  end if;
+  -- Never expose the worker lease through an account status response.
+  return jsonb_build_object('status',r.status,'requestedAt',r.requested_at,'purgeAt',r.purge_at,'completedAt',r.completed_at);
+end;
+$$;
+revoke all on function public.workset_deletion_request(uuid,text) from public, anon, authenticated;
+grant execute on function public.workset_deletion_request(uuid,text) to service_role;
+
+-- A short lease permits recovery after a worker crash. A future worker MUST
+-- make erasure steps idempotent and renew or stop before lease expiration.
+create function public.workset_deletion_claim()
+returns jsonb language plpgsql security invoker set search_path=''
+as $$
+declare r workset_deletion_private.requests%rowtype; ts timestamptz;
+begin
+  select * into r from workset_deletion_private.requests
+    where (status='scheduled' and purge_at<=clock_timestamp())
+       or (status='purging' and (lease_until is null or lease_until<=clock_timestamp()))
+    order by purge_at,account_id limit 1 for update skip locked;
+  if not found then return null; end if;
+  ts:=clock_timestamp();
+  update workset_deletion_private.requests set status='purging',lease_token=gen_random_uuid(),lease_until=ts+interval '5 minutes'
+    where account_id=r.account_id returning * into r;
+  return jsonb_build_object('accountId',r.account_id,'leaseToken',r.lease_token,'leaseUntil',r.lease_until);
+end;
+$$;
+revoke all on function public.workset_deletion_claim() from public, anon, authenticated;
+grant execute on function public.workset_deletion_claim() to service_role;
+
+create function public.workset_deletion_worker(p_account uuid,p_token uuid,p_action text)
+returns jsonb language plpgsql security invoker set search_path=''
+as $$
+declare r workset_deletion_private.requests%rowtype; ts timestamptz;
+begin
+  if p_account is null or p_token is null or p_action is null or p_action not in ('renew','retry','confirm_erased') then
+    raise exception 'invalid worker request';
+  end if;
+  select * into r from workset_deletion_private.requests where account_id=p_account for update;
+  ts:=clock_timestamp();
+  if not found or r.status<>'purging' or r.lease_token is distinct from p_token or r.lease_until<=ts then
+    raise exception 'worker lease expired or invalid';
+  end if;
+  if p_action='renew' then
+    update workset_deletion_private.requests set lease_until=ts+interval '5 minutes' where account_id=p_account returning * into r;
+  elsif p_action='retry' then
+    update workset_deletion_private.requests set lease_token=null,lease_until=null where account_id=p_account returning * into r;
+  else
+    -- Trusted worker must independently verify physical erasure first.
+    update workset_deletion_private.requests set status='deleted',completed_at=ts,lease_token=null,lease_until=null
+      where account_id=p_account returning * into r;
+  end if;
+  return jsonb_build_object('status',r.status,'leaseUntil',r.lease_until,'completedAt',r.completed_at);
+end;
+$$;
+revoke all on function public.workset_deletion_worker(uuid,uuid,text) from public, anon, authenticated;
+grant execute on function public.workset_deletion_worker(uuid,uuid,text) to service_role;
+commit;
+
+
+
+-- ===== 20261209150858 account_deletion_access_gate | source MD5 3d93231a0d81a56bca39212773e234d8 =====
+-- STAGING ONLY: test against a disposable replica before any production migration.
+-- Actor-side gate for normal REST table and Storage object access, including
+-- existing JWTs from older app versions. SECURITY DEFINER RPCs and Edge
+-- Functions require separate enforcement. This does not hide a pending
+-- account's already-shared content from other accounts or revoke sessions.
+begin;
+create schema workset_deletion_gate;
+revoke all on schema workset_deletion_gate from public, anon, authenticated;
+grant usage on schema workset_deletion_gate to authenticated;
+-- No target parameter: an authenticated caller can only ask about itself.
+create function workset_deletion_gate.current_account_active()
+returns boolean language sql stable security definer set search_path=''
+as $$
+  select auth.uid() is not null
+    and not exists (
+      select 1 from workset_deletion_private.requests
+      where account_id=auth.uid() and status<>'active'
+    );
+$$;
+revoke all on function workset_deletion_gate.current_account_active() from public, anon, authenticated;
+grant execute on function workset_deletion_gate.current_account_active() to authenticated;
+
+-- Restrictive policies AND existing ownership/member policies rather than
+-- replacing them. Fail closed on unexpected non-RLS public tables.
+do $$
+declare t record;
+begin
+  if not exists (
+    select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='storage' and c.relname='objects' and c.relrowsecurity
+  ) then raise exception 'storage.objects RLS missing'; end if;
+  for t in
+    select n.nspname as schema_name,c.relname as table_name,c.relrowsecurity
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where c.relkind in ('r','p')
+      and (n.nspname='public' or (n.nspname='storage' and c.relname='objects'))
+  loop
+    if not t.relrowsecurity then raise exception 'RLS missing on %.%',t.schema_name,t.table_name; end if;
+    execute format(
+      'create policy workset_active_account_gate on %I.%I as restrictive for all to authenticated using ((select workset_deletion_gate.current_account_active())) with check ((select workset_deletion_gate.current_account_active()))',
+      t.schema_name,t.table_name
+    );
+  end loop;
+end $$;
+commit;
+
+
+
+-- ===== 20261209150901 account_deletion_erasure_prepare | source MD5 a8b3bd2cc8997be3880c25946e6123b7 =====
+-- STAGING ONLY: prepares the relational graph for Auth Admin deletion.
+-- Does not delete auth.users, storage objects, or external provider records.
+-- Run only after ALL actor/RPC/Edge access gates are in place, with a valid
+-- worker lease. Review live constraints/triggers and use the actual API for
+-- Auth deletion. A failed preservation check rolls back every change.
+begin;
+create function public.workset_prepare_shared_erasure(p_account uuid,p_token uuid)
+returns jsonb language plpgsql security invoker set search_path=''
+as $$
+declare
+ r workset_deletion_private.requests%rowtype;
+ transferred_groups integer; transferred_sessions integer; transferred_chats integer;
+ removed_notifications integer; scrubbed_pairs integer;
+begin
+ if p_account is null or p_token is null then raise exception 'worker identity required'; end if;
+ select * into r from workset_deletion_private.requests where account_id=p_account for update;
+ if not found or r.status<>'purging' or r.lease_token is distinct from p_token
+    or r.lease_until<=clock_timestamp() then raise exception 'worker lease expired or invalid'; end if;
+
+ -- Serialize writes to shared graph while checking and preparing. Staging
+ -- lock strategy must be load-tested; no lock is held across HTTP calls.
+ lock table public.program_groups,public.program_group_members,public.program_group_posts,
+   public.program_group_results,public.shared_sessions,public.session_participants,
+   public.session_results,public.workset_chats,public.workset_chat_members,
+   public.workset_chat_messages,public.training_sessions,public.workset_notifications
+   in share row exclusive mode;
+
+ -- Only transfer to an existing member of the SAME entity. Prefer an active
+ -- member, then an older membership and UUID for a stable tie-break. Never
+ -- add membership or hand off private workouts or personal programs.
+ with successors as (
+   select g.id,(select m.user_id from public.program_group_members m
+     left join workset_deletion_private.requests d on d.account_id=m.user_id
+     where m.group_id=g.id and m.user_id<>p_account
+     order by (coalesce(d.status,'active')='active') desc,m.joined_at,m.user_id limit 1) as successor
+   from public.program_groups g where g.owner_user_id=p_account
+ )
+ update public.program_groups g set owner_user_id=s.successor
+ from successors s where g.id=s.id and s.successor is not null;
+ get diagnostics transferred_groups=row_count;
+
+ with successors as (
+   select s.id,(select m.user_id from public.session_participants m
+     left join workset_deletion_private.requests d on d.account_id=m.user_id
+     where m.session_id=s.id and m.user_id<>p_account
+     order by (coalesce(d.status,'active')='active') desc,m.joined_at,m.user_id limit 1) as successor
+   from public.shared_sessions s where s.host_user_id=p_account
+ )
+ update public.shared_sessions s set host_user_id=x.successor
+ from successors x where s.id=x.id and x.successor is not null;
+ get diagnostics transferred_sessions=row_count;
+
+ with successors as (
+   select c.id,(select m.user_id from public.workset_chat_members m
+     left join workset_deletion_private.requests d on d.account_id=m.user_id
+     where m.chat_id=c.id and m.user_id<>p_account
+     order by (coalesce(d.status,'active')='active') desc,m.joined_at,m.user_id limit 1) as successor
+   from public.workset_chats c where c.created_by=p_account
+ )
+ update public.workset_chats c set created_by=x.successor
+ from successors x where c.id=x.id and x.successor is not null;
+ get diagnostics transferred_chats=row_count;
+
+ -- Do not cascade another person's historical records when no eligible
+ -- successor exists (including a chat linked to a group about to disappear).
+ if exists(
+   select 1 from public.program_groups g join public.program_group_posts p on p.group_id=g.id
+   join public.program_group_results v on v.post_id=p.id
+   where g.owner_user_id=p_account and v.user_id<>p_account
+ ) or exists(
+   select 1 from public.shared_sessions s join public.session_results v on v.session_id=s.id
+   where s.host_user_id=p_account and v.user_id<>p_account
+ ) or exists(
+   select 1 from public.workset_chats c left join public.program_groups g on g.id=c.program_group_id
+   where (c.created_by=p_account or g.owner_user_id=p_account)
+   and (exists(select 1 from public.workset_chat_members m where m.chat_id=c.id and m.user_id<>p_account)
+     or exists(select 1 from public.workset_chat_messages m where m.chat_id=c.id and m.sender_user_id<>p_account))
+ ) or exists(
+   select 1 from public.program_group_results v join public.training_sessions t on t.id=v.training_session_id
+   where t.user_id=p_account and v.user_id<>p_account
+ ) then
+   raise exception 'shared records require preservation review; no changes committed';
+ end if;
+
+ -- A direct conversation's canonical pair contains the departing UUID.
+ -- Retain the surviving member's own messages, without retaining that UUID.
+ -- Never repurpose the old chat as a conversation with a different friend.
+ update public.workset_chats c set direct_pair='deleted:'||c.id::text
+ where c.kind='direct' and p_account::text=any(string_to_array(c.direct_pair,':'));
+ get diagnostics scrubbed_pairs=row_count;
+
+ -- Actor notification previews can contain the departing person's name,
+ -- email-derived label or message text even after the actor FK is nulled.
+ -- Remove only their notification artifacts, not recipients' messages.
+ delete from public.workset_notifications where actor_user_id=p_account;
+ get diagnostics removed_notifications=row_count;
+
+ if r.lease_until<=clock_timestamp() then raise exception 'worker lease expired during preparation'; end if;
+ return jsonb_build_object('groupsTransferred',transferred_groups,'sessionsTransferred',transferred_sessions,
+   'chatsTransferred',transferred_chats,'directPairsScrubbed',scrubbed_pairs,'actorNotificationsRemoved',removed_notifications);
+end;
+$$;
+revoke all on function public.workset_prepare_shared_erasure(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.workset_prepare_shared_erasure(uuid,uuid) to service_role;
+commit;
+
+
+
+-- ===== 20261209150904 account_deletion_notice_outbox | source MD5 99154eeea8b883ba3ff2bea5b7fbd952 =====
+-- STAGING ONLY. Apply after lifecycle + erasure preparation.
+-- Private receipt persists across Auth deletion; no email sent here.
+begin;
+create table workset_deletion_private.completion_notices (
+ account_id uuid primary key references workset_deletion_private.requests(account_id),
+ notice_id uuid not null unique default gen_random_uuid(),
+ recipient_email text,
+ state text not null default 'awaiting_erasure' check(state in ('awaiting_erasure','pending','sent','undelivered','not_applicable')),
+ ready_at timestamptz,
+ first_attempt_at timestamptz,
+ next_attempt_at timestamptz,
+ lease_token uuid,
+ lease_until timestamptz,
+ finished_at timestamptz,
+ check((lease_token is null)=(lease_until is null)),
+ check(lease_token is null or state='pending'),
+ check(state not in ('sent','undelivered','not_applicable') or recipient_email is null),
+ check(state<>'pending' or (recipient_email is not null and ready_at is not null and next_attempt_at is not null))
+);
+alter table workset_deletion_private.completion_notices enable row level security;
+revoke all on table workset_deletion_private.completion_notices from public,anon,authenticated;
+-- Only tightly scoped service-only functions can read or update addresses.
+revoke all on table workset_deletion_private.completion_notices from service_role;
+
+create function public.workset_capture_deletion_receipt(p_account uuid,p_token uuid)
+returns boolean language plpgsql security definer set search_path=''
+as $$
+declare r workset_deletion_private.requests%rowtype; destination text;
+begin
+ if p_account is null or p_token is null then raise exception 'invalid worker identity'; end if;
+ select * into r from workset_deletion_private.requests where account_id=p_account for update;
+ if not found or r.status<>'purging' or r.lease_token is distinct from p_token or r.lease_until<=clock_timestamp()
+ then raise exception 'worker lease expired or invalid'; end if;
+ if exists(select 1 from workset_deletion_private.completion_notices where account_id=p_account) then return true; end if;
+ select case when email_confirmed_at is not null and length(email) between 3 and 320
+              then email else null end into destination from auth.users where id=p_account;
+ if not found then raise exception 'missing receipt for absent account'; end if;
+ insert into workset_deletion_private.completion_notices(account_id,recipient_email) values(p_account,destination);
+ return true;
+end;
+$$;
+revoke all on function public.workset_capture_deletion_receipt(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.workset_capture_deletion_receipt(uuid,uuid) to service_role;
+
+-- Eliminate the old unfenced completion path after installing the outbox.
+-- Keep its signature for the worker's existing renew/retry adapters.
+create or replace function public.workset_deletion_worker(p_account uuid,p_token uuid,p_action text)
+returns jsonb language plpgsql security invoker set search_path=''
+as $$
+declare r workset_deletion_private.requests%rowtype; ts timestamptz;
+begin
+ if p_account is null or p_token is null or p_action is null or p_action not in ('renew','retry')
+ then raise exception 'invalid worker request; completion requires verified outbox'; end if;
+ select * into r from workset_deletion_private.requests where account_id=p_account for update;
+ ts:=clock_timestamp();
+ if not found or r.status<>'purging' or r.lease_token is distinct from p_token or r.lease_until<=ts
+ then raise exception 'worker lease expired or invalid'; end if;
+ if p_action='renew' then
+  update workset_deletion_private.requests set lease_until=ts+interval '5 minutes' where account_id=p_account returning * into r;
+ else
+  -- Keep the lease until its normal expiry as a bounded retry delay.
+  -- A worker may not re-use the old token after reporting failure.
+  update workset_deletion_private.requests set lease_token=gen_random_uuid(),lease_until=ts+interval '5 minutes'
+   where account_id=p_account returning * into r;
+ end if;
+ return jsonb_build_object('status',r.status,'leaseUntil',r.lease_until,'completedAt',r.completed_at);
+end;
+$$;
+revoke all on function public.workset_deletion_worker(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.workset_deletion_worker(uuid,uuid,text) to service_role;
+
+create function public.workset_complete_deletion_and_notice(p_account uuid,p_token uuid)
+returns boolean language plpgsql security definer set search_path=''
+as $$
+declare r workset_deletion_private.requests%rowtype; ts timestamptz;
+begin
+ if p_account is null or p_token is null then raise exception 'invalid worker identity'; end if;
+ select * into r from workset_deletion_private.requests where account_id=p_account for update;
+ ts:=clock_timestamp();
+ if not found or r.status<>'purging' or r.lease_token is distinct from p_token or r.lease_until<=ts
+ then raise exception 'worker lease expired or invalid'; end if;
+ -- The trusted adapter must also verify storage objects, all non-FK references
+ -- and external work. Database guard independently rejects live Auth records.
+ if exists(select 1 from auth.users where id=p_account) then raise exception 'Auth account still exists'; end if;
+ update workset_deletion_private.completion_notices
+ set state=case when recipient_email is null then 'not_applicable' else 'pending' end,
+     ready_at=ts,
+     next_attempt_at=case when recipient_email is not null then ts else null end,
+     finished_at=case when recipient_email is null then ts else null end
+ where account_id=p_account and state='awaiting_erasure';
+ if not found then raise exception 'missing or invalid completion receipt'; end if;
+ update workset_deletion_private.requests set status='deleted',completed_at=ts,lease_token=null,lease_until=null
+ where account_id=p_account;
+ return true;
+end;
+$$;
+revoke all on function public.workset_complete_deletion_and_notice(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.workset_complete_deletion_and_notice(uuid,uuid) to service_role;
+
+-- Notification is independent from account erasure. Retry with one stable
+-- idempotency key inside a conservative 23-hour provider window. A job
+-- never attempted expires after 7 days. Expiry erases the email address.
+create function public.workset_claim_deletion_notice()
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+declare n workset_deletion_private.completion_notices%rowtype; ts timestamptz:=clock_timestamp();
+begin
+ update workset_deletion_private.completion_notices
+ set state='undelivered',recipient_email=null,lease_token=null,lease_until=null,next_attempt_at=null,finished_at=ts
+ where state='pending' and (lease_until is null or lease_until<=ts)
+ and ((first_attempt_at is not null and first_attempt_at+interval '23 hours'<=ts)
+  or (first_attempt_at is null and ready_at+interval '7 days'<=ts));
+ select * into n from workset_deletion_private.completion_notices
+ where state='pending' and next_attempt_at<=ts and (lease_until is null or lease_until<=ts)
+ and (first_attempt_at is null or first_attempt_at+interval '23 hours'>ts+interval '2 minutes')
+ order by next_attempt_at,notice_id limit 1 for update skip locked;
+ if not found then return null; end if;
+ update workset_deletion_private.completion_notices
+ set first_attempt_at=coalesce(first_attempt_at,ts),lease_token=gen_random_uuid(),lease_until=ts+interval '2 minutes'
+ where account_id=n.account_id returning * into n;
+ return jsonb_build_object('noticeId',n.notice_id,'recipientEmail',n.recipient_email,'leaseToken',n.lease_token,'leaseUntil',n.lease_until);
+end;
+$$;
+revoke all on function public.workset_claim_deletion_notice() from public,anon,authenticated;
+grant execute on function public.workset_claim_deletion_notice() to service_role;
+
+create function public.workset_finish_deletion_notice(p_notice uuid,p_token uuid,p_outcome text)
+returns boolean language plpgsql security definer set search_path=''
+as $$
+declare n workset_deletion_private.completion_notices%rowtype; ts timestamptz;
+begin
+ if p_notice is null or p_token is null or p_outcome is null or p_outcome not in ('sent','retry','undelivered')
+ then raise exception 'invalid notice outcome'; end if;
+ select * into n from workset_deletion_private.completion_notices where notice_id=p_notice for update;
+ ts:=clock_timestamp();
+ if not found or n.state<>'pending' or n.lease_token is distinct from p_token or n.lease_until<=ts
+ then raise exception 'notice lease expired or invalid'; end if;
+ if p_outcome='retry' then
+  update workset_deletion_private.completion_notices set next_attempt_at=ts+interval '5 minutes',lease_token=null,lease_until=null where notice_id=p_notice;
+ else
+  update workset_deletion_private.completion_notices set state=p_outcome,recipient_email=null,next_attempt_at=null,lease_token=null,lease_until=null,finished_at=ts where notice_id=p_notice;
+ end if;
+ return true;
+end;
+$$;
+revoke all on function public.workset_finish_deletion_notice(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.workset_finish_deletion_notice(uuid,uuid,text) to service_role;
+commit;
+
+
+
+-- ===== 20261209150907 account_deletion_auth_gate | source MD5 c3e097caf29f5f4cf3923ddf07623bfb =====
+-- STAGING ONLY. Service-only session binding and persistent password-attempt
+-- throttling. Install after lifecycle. Never grant these RPCs to app users.
+begin;
+create table workset_deletion_private.reauth_attempts (
+ account_id uuid primary key references auth.users(id) on delete cascade,
+ window_started_at timestamptz not null,
+ attempts integer not null check(attempts between 1 and 5)
+);
+alter table workset_deletion_private.reauth_attempts enable row level security;
+revoke all on workset_deletion_private.reauth_attempts from public,anon,authenticated,service_role;
+
+create function public.workset_deletion_session_valid(p_account uuid,p_session uuid)
+returns boolean language sql stable security definer set search_path=''
+as $$
+ select exists(select 1 from auth.sessions s join auth.users u on u.id=s.user_id
+  where s.id=p_session and s.user_id=p_account and (s.not_after is null or s.not_after>statement_timestamp()));
+$$;
+revoke all on function public.workset_deletion_session_valid(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.workset_deletion_session_valid(uuid,uuid) to service_role;
+
+create function public.workset_deletion_allow_attempt(p_account uuid,p_session uuid)
+returns boolean language plpgsql security definer set search_path=''
+as $$
+declare ts timestamptz:=clock_timestamp(); accepted integer;
+begin
+ if not public.workset_deletion_session_valid(p_account,p_session) then return false; end if;
+ insert into workset_deletion_private.reauth_attempts as a(account_id,window_started_at,attempts)
+ values(p_account,ts,1)
+ on conflict(account_id) do update
+ set window_started_at=case when a.window_started_at<=ts-interval '15 minutes' then ts else a.window_started_at end,
+     attempts=case when a.window_started_at<=ts-interval '15 minutes' then 1 else a.attempts+1 end
+ where a.window_started_at<=ts-interval '15 minutes' or a.attempts<5
+ returning attempts into accepted;
+ return accepted is not null;
+end;
+$$;
+revoke all on function public.workset_deletion_allow_attempt(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.workset_deletion_allow_attempt(uuid,uuid) to service_role;
+
+-- Check the original caller session inside the state-transition transaction.
+-- The trusted server must have authenticated the JWT and password first.
+create function public.workset_deletion_request_for_session(p_account uuid,p_session uuid,p_action text)
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+begin
+ perform 1 from auth.sessions s where s.id=p_session and s.user_id=p_account
+ and (s.not_after is null or s.not_after>clock_timestamp()) for share;
+ if not found then raise exception 'session invalid'; end if;
+ return public.workset_deletion_request(p_account,p_action);
+end;
+$$;
+revoke all on function public.workset_deletion_request_for_session(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.workset_deletion_request_for_session(uuid,uuid,text) to service_role;
+commit;
+
+
+
+-- ===== 20261209150910 account_deletion_access_data_api | source MD5 b63e522cd723467b4e1e22fb395aa171 =====
+-- STAGING ONLY. Data API pre-request gate covers SECURITY DEFINER RPCs
+-- that bypass table RLS, including calls from older app builds.
+-- Supabase Storage/Realtime/Edge/Auth and GraphQL are NOT covered by this hook.
+begin;
+create function public.workset_require_active_data_request()
+returns void language plpgsql security invoker set search_path=''
+as $$
+begin
+ if current_user='authenticated' and not workset_deletion_gate.current_account_active() then
+  raise exception using errcode='42501',message='Account access suspended';
+ end if;
+end;
+$$;
+revoke all on function public.workset_require_active_data_request() from public,anon,authenticated,service_role;
+grant execute on function public.workset_require_active_data_request() to anon,authenticated,service_role;
+-- Never silently replace another pre-request hook, including DB-specific config.
+do $$
+begin
+ if not exists(select 1 from pg_roles where rolname='authenticator') then raise exception 'missing authenticator role'; end if;
+ if exists(select 1 from pg_db_role_setting s join pg_roles r on r.oid=s.setrole
+   cross join lateral unnest(s.setconfig) c
+   where r.rolname='authenticator' and c like 'pgrst.db_pre_request=%'
+   and c<>'pgrst.db_pre_request=public.workset_require_active_data_request') then
+  raise exception 'Existing Data API pre-request hook must be composed manually';
+ end if;
+end $$;
+alter role authenticator set pgrst.db_pre_request='public.workset_require_active_data_request';
+notify pgrst,'reload config';
+commit;
+
+
+
+-- ===== 20261209152609 staging_fix_pre_request_role_short_circuit | source MD5 e51fe052618f2e2e14bf4b12f5a1538d =====
+create or replace function public.workset_require_active_data_request()
+returns void language plpgsql security invoker set search_path=''
+as $$
+begin
+ if current_user='authenticated' then
+  if not workset_deletion_gate.current_account_active() then
+   raise exception using errcode='42501',message='Account access suspended';
+  end if;
+ end if;
+end;
+$$;
+notify pgrst,'reload schema';
+
+
+-- ===== 20261217131749 canonical_shared_erasure_guard | source MD5 1bbdeac4b1eabae317a60b277b8ec9dc =====
+-- Candidate only: protection against unintended shared-record cascades.
+-- Not a complete account deletion implementation. Do not deploy this alone.
+-- No public RPC, client grants, or service credentials.
+begin;
+create schema if not exists workset_private;
+revoke all on schema workset_private from public, anon, authenticated;
+create function workset_private.account_deletion_dependencies(p_user uuid)
+returns table(dependency text, affected bigint)
+language sql stable security invoker set search_path='' as $$
+ with owned_groups as (
+   select id from public.program_groups where owner_user_id=p_user
+ ), owned_sessions as (
+   select id from public.shared_sessions where host_user_id=p_user
+ ), affected_chats as (
+   select id from public.workset_chats where created_by=p_user
+    or program_group_id in (select id from owned_groups)
+ ), affected_posts as (
+   select id from public.program_group_posts where group_id in (select id from owned_groups)
+ ), owned_training as (
+   select id from public.training_sessions where user_id=p_user
+ )
+ select 'group_members',count(*) from public.program_group_members
+ where group_id in (select id from owned_groups) and user_id<>p_user
+ union all
+ select 'group_results',count(*) from public.program_group_results
+ where user_id<>p_user and (post_id in (select id from affected_posts)
+     or training_session_id in (select id from owned_training))
+ union all
+ select 'group_invitations',count(*) from public.program_group_invites
+ where group_id in (select id from owned_groups)
+   and inviter_user_id<>p_user and recipient_user_id<>p_user
+ union all
+ select 'session_participants',count(*) from public.session_participants
+ where session_id in (select id from owned_sessions) and user_id<>p_user
+ union all
+ select 'session_results',count(*) from public.session_results
+ where session_id in (select id from owned_sessions) and user_id<>p_user
+ union all
+ select 'session_invitations',count(*) from public.together_invites
+ where session_id in (select id from owned_sessions)
+   and sender_user_id<>p_user and recipient_user_id<>p_user
+ union all
+ select 'chat_members',count(*) from public.workset_chat_members
+ where chat_id in (select id from affected_chats) and user_id<>p_user
+ union all
+ select 'chat_messages',count(*) from public.workset_chat_messages
+ where chat_id in (select id from affected_chats) and sender_user_id<>p_user
+ union all
+ select 'community_activity',count(*) from public.community_activity
+ where training_session_id in (select id from owned_training) and user_id<>p_user
+ union all
+ select 'workout_edit_audit',count(*) from public.workout_edit_audit
+ where session_id in (select id from owned_training) and user_id<>p_user;
+$$;
+revoke all on function workset_private.account_deletion_dependencies(uuid) from public,anon,authenticated;
+-- The final deletion transaction must prevent concurrent new dependencies,
+-- reconcile shared ownership, and recheck this guard before deleting auth.
+-- This function is deliberately internal and is not callable by app users.
+create function workset_private.assert_no_shared_deletion_loss(p_user uuid)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if p_user is null then raise exception 'Account identifier required'; end if;
+ if exists(select 1 from workset_private.account_deletion_dependencies(p_user) where affected>0) then
+   raise exception 'Shared records require preservation before account deletion' using errcode='23514';
+ end if;
+end;
+$$;
+revoke all on function workset_private.assert_no_shared_deletion_loss(uuid) from public,anon,authenticated;
+
+-- Internal preservation primitive. A future authenticated deletion workflow
+-- must verify the departing owner and obtain the successor's consent before
+-- calling this. Not a public ownership-transfer RPC.
+create function workset_private.transfer_departing_group(p_user uuid,p_group uuid,p_successor uuid)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ if p_user is null or p_group is null or p_successor is null or p_user=p_successor then
+  raise exception 'Distinct owner and successor required' using errcode='22023';
+ end if;
+ perform 1 from public.program_groups g where g.id=p_group and g.owner_user_id=p_user for update;
+ if not found then raise exception 'Group is not owned by departing account' using errcode='42501'; end if;
+ perform 1 from public.program_group_members m where m.group_id=p_group and m.user_id=p_successor for update;
+ if not found then raise exception 'Successor must already belong to the group' using errcode='42501'; end if;
+ update public.program_groups set owner_user_id=p_successor where id=p_group and owner_user_id=p_user;
+ if not found then raise exception 'Group ownership changed' using errcode='40001'; end if;
+end;
+$$;
+revoke all on function workset_private.transfer_departing_group(uuid,uuid,uuid) from public,anon,authenticated;
+
+commit;
+
+
+
+-- ===== 20261217131753 canonical_final_erasure_authorization | source MD5 f2cd3b6e99e5b4900b25b6a12fbbfbe1 =====
+-- Canonical recoverable lifecycle (#106) final authorization candidate.
+-- Install only after the worker supports the authorization RPC and staging
+-- cleanup is adapted. Do not stack the alternate account_deletion_claims gate.
+begin;
+create table workset_deletion_private.final_erasure_authorizations(
+ account_id uuid primary key references workset_deletion_private.requests(account_id),
+ lease_token uuid not null, expires_at timestamptz not null
+);
+alter table workset_deletion_private.final_erasure_authorizations enable row level security;
+revoke all on workset_deletion_private.final_erasure_authorizations from public,anon,authenticated,service_role;
+create function workset_deletion_private.assert_final_erasure_ready(p_account uuid)
+returns void language plpgsql security invoker set search_path='' as $$
+begin
+ perform workset_private.assert_no_shared_deletion_loss(p_account);
+ if exists(select 1 from storage.objects o where o.owner=p_account or o.owner_id=p_account::text or split_part(o.name,'/',1)=p_account::text) then
+  raise exception 'Storage API removal not confirmed' using errcode='23514';
+ end if;
+ if not exists(select 1 from workset_deletion_private.completion_notices where account_id=p_account and state='awaiting_erasure') then
+  raise exception 'Completion receipt required' using errcode='23514';
+ end if;
+ if not exists(select 1 from auth.users where id=p_account and banned_until>clock_timestamp()) then
+  raise exception 'New login must be disabled' using errcode='23514';
+ end if;
+end
+$$;
+revoke all on function workset_deletion_private.assert_final_erasure_ready(uuid) from public,anon,authenticated,service_role;
+create function public.workset_authorize_final_erasure(p_account uuid,p_token uuid)
+returns boolean language plpgsql security definer set search_path='' as $$
+declare r workset_deletion_private.requests%rowtype;
+begin
+ select * into r from workset_deletion_private.requests where account_id=p_account for update;
+ if not found or r.status<>'purging' or r.lease_token is distinct from p_token or r.lease_until<=clock_timestamp() then
+  raise exception 'Live worker lease required' using errcode='42501';
+ end if;
+ perform workset_deletion_private.assert_final_erasure_ready(p_account);
+ -- Existing restrictive actor gates deny suspended and purging accounts.
+ -- Revoke Auth sessions only at irreversible finalization, not during grace.
+ delete from auth.sessions where user_id=p_account;
+ delete from public.progress_photos where user_id=p_account;
+ insert into workset_deletion_private.final_erasure_authorizations(account_id,lease_token,expires_at)
+ values(p_account,p_token,least(r.lease_until,clock_timestamp()+interval '2 minutes'))
+ on conflict(account_id) do update set lease_token=excluded.lease_token,expires_at=excluded.expires_at;
+ return true;
+end
+$$;
+revoke all on function public.workset_authorize_final_erasure(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.workset_authorize_final_erasure(uuid,uuid) to service_role;
+create function workset_deletion_private.guard_canonical_hard_delete()
+returns trigger language plpgsql volatile security definer set search_path='' as $$
+begin
+ if current_setting('transaction_isolation')<>'read committed' then raise exception 'Read committed required' using errcode='25001';end if;
+ lock table workset_deletion_private.requests,workset_deletion_private.final_erasure_authorizations,
+  workset_deletion_private.completion_notices,public.community_activity,public.program_group_invites,
+  public.program_group_members,public.program_group_posts,public.program_group_results,public.program_groups,
+  public.progress_photos,public.session_participants,public.session_results,public.shared_sessions,
+  public.together_invites,public.training_sessions,public.workout_edit_audit,public.workset_chat_members,
+  public.workset_chat_messages,public.workset_chats,auth.sessions,storage.objects
+ in share row exclusive mode nowait;
+ if not exists(select 1 from workset_deletion_private.requests r
+  join workset_deletion_private.final_erasure_authorizations a on a.account_id=r.account_id and a.lease_token=r.lease_token
+  where r.account_id=old.id and r.status='purging' and r.lease_until>clock_timestamp() and a.expires_at>clock_timestamp()) then
+   raise exception 'Fresh lease-bound erasure authorization required' using errcode='42501';
+ end if;
+ perform workset_deletion_private.assert_final_erasure_ready(old.id);
+ if exists(select 1 from auth.sessions where user_id=old.id) or exists(select 1 from public.progress_photos where user_id=old.id) then
+  raise exception 'Sessions or media reappeared' using errcode='23514';
+ end if;
+ return old;
+end
+$$;
+revoke all on function workset_deletion_private.guard_canonical_hard_delete() from public,anon,authenticated,service_role;
+create trigger workset_guard_canonical_hard_delete before delete on auth.users
+for each row execute function workset_deletion_private.guard_canonical_hard_delete();
+-- Inventory the actual metadata, including objects not listed under the
+-- expected folder. Never allow a mixed-owner object to be removed.
+create function public.workset_erasure_inventory(p_account uuid,p_token uuid)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare r workset_deletion_private.requests%rowtype; objects jsonb;
+begin
+ select * into r from workset_deletion_private.requests where account_id=p_account for update;
+ if not found or r.status<>'purging' or r.lease_token is distinct from p_token or r.lease_until<=clock_timestamp()
+ then raise exception 'Live worker lease required' using errcode='42501';end if;
+ if exists(select 1 from storage.objects o where
+ (o.owner=p_account or o.owner_id=p_account::text or split_part(o.name,'/',1)=p_account::text)
+ and (o.bucket_id<>'workoutboard-progress' or split_part(o.name,'/',1)<>p_account::text
+ or (o.owner is not null and o.owner<>p_account) or (o.owner_id is not null and o.owner_id<>p_account::text)))
+ then raise exception 'Ambiguous media ownership requires review' using errcode='23514';end if;
+ select coalesce(jsonb_agg(jsonb_build_object('bucket',x.bucket_id,'path',x.name)),'[]'::jsonb) into objects
+ from (select o.bucket_id,o.name from storage.objects o where o.bucket_id='workoutboard-progress'
+ and split_part(o.name,'/',1)=p_account::text order by o.name limit 100) x;
+ return jsonb_build_object('authPresent',exists(select 1 from auth.users where id=p_account),'objects',objects);
+end
+$$;
+revoke all on function public.workset_erasure_inventory(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.workset_erasure_inventory(uuid,uuid) to service_role;
+commit;
+
+
+
+-- ===== 20261217132618 device_erasure_receipts | source MD5 1e325394a7124e1c8a95381da7b793b6 =====
+-- Staging candidate: a random device capability can prove completed deletion
+-- after Auth credentials have been revoked. It reveals no account identifier,
+-- email, pending status or recovery deadline. Store only a SHA-256 digest.
+begin;
+create table workset_deletion_private.device_erasure_receipts(
+ digest bytea primary key,
+ account_id uuid not null,
+ registered_at timestamptz not null default clock_timestamp()
+);
+create index device_erasure_receipts_account on workset_deletion_private.device_erasure_receipts(account_id);
+alter table workset_deletion_private.device_erasure_receipts enable row level security;
+revoke all on workset_deletion_private.device_erasure_receipts from public,anon,authenticated,service_role;
+create function public.workset_register_device_erasure_receipt(p_digest text,p_expected_user uuid)
+returns boolean language plpgsql security definer set search_path='' as $$
+declare actor uuid:=auth.uid(); d bytea;
+begin
+ if actor is null or actor is distinct from p_expected_user or not workset_deletion_gate.current_account_active() or p_digest is null or p_digest !~ '^[a-f0-9]{64}$' then
+  raise exception 'Active verified account required' using errcode='42501';
+ end if;
+ d:=decode(p_digest,'hex');
+ perform pg_advisory_xact_lock(hashtextextended('device-erasure:'||actor::text,0));
+ if exists(select 1 from workset_deletion_private.device_erasure_receipts where digest=d and account_id=actor) then return true;end if;
+ if (select count(*) from workset_deletion_private.device_erasure_receipts where account_id=actor)>=32 then return false;end if;
+ insert into workset_deletion_private.device_erasure_receipts(digest,account_id) values(d,actor) on conflict do nothing;
+ return found;
+end
+$$;
+revoke all on function public.workset_register_device_erasure_receipt(text,uuid) from public,anon,authenticated;
+grant execute on function public.workset_register_device_erasure_receipt(text,uuid) to authenticated;
+create function public.workset_check_device_erasure_receipt(p_secret text)
+returns boolean language sql stable security definer set search_path='' as $$
+ select case when p_secret ~ '^[a-f0-9]{64}$' then exists(
+  select 1 from workset_deletion_private.device_erasure_receipts d
+  join workset_deletion_private.requests r on r.account_id=d.account_id
+  where d.digest=sha256(decode(p_secret,'hex')) and r.status='deleted'
+    and r.completed_at>statement_timestamp()-interval '90 days'
+ ) else false end
+$$;
+revoke all on function public.workset_check_device_erasure_receipt(text) from public,anon,authenticated;
+grant execute on function public.workset_check_device_erasure_receipt(text) to anon,authenticated;
+-- A service-only maintenance job can purge expired proof capabilities.
+create function public.workset_prune_device_erasure_receipts()
+returns bigint language plpgsql security definer set search_path='' as $$
+declare n bigint;
+begin
+ delete from workset_deletion_private.device_erasure_receipts d using workset_deletion_private.requests r
+ where d.account_id=r.account_id and r.status='deleted' and r.completed_at<=clock_timestamp()-interval '90 days';
+ get diagnostics n=row_count;return n;
+end
+$$;
+revoke all on function public.workset_prune_device_erasure_receipts() from public,anon,authenticated;
+grant execute on function public.workset_prune_device_erasure_receipts() to service_role;
+commit;
+

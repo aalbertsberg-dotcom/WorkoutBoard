@@ -1,7 +1,8 @@
+import {diaryBaseRevision} from './offlineDiaryRevision.js';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabase';
 import {confirmWorkset,promptWorkset} from './worksetDialogs';
-import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,pendingUpsertsForTable,refreshOfflineQueue} from './offline';
+import {readOfflineState,writeOfflineState,upsertOfflineFirst,offlineUuid,syncOfflineQueue,getPendingOfflineCount,isOnline,queueUpserts,pendingUpsertsForTable,refreshOfflineQueue,readOwnedRecoveryQueue,inspectDiaryConflict,resolveDiaryConflict} from './offline';
 import {NUTRITION_DEFAULTS,MEALS,dateKey,round1,nonnegative,multipliedNutrients,makeFoodEntry,makeWaterEntry,summarizeDay,nutrientSum,nutritionHistory,recipePerServing,foodForPortion,needsNutritionReview,broaderFoodSearch,servingAmountLabel,servingChoices,hasMassServing,servingMassGrams,preferredServing,repeatMealEntries,repeatDayFoodEntries,mergeNutritionRows} from './nutritionModel';
 import {lookupFoodBarcode} from './nutritionCatalog';
 import {isDeviceNutrition,deviceNutritionDailyPending,saveDeviceNutrition,withDeviceNutrition,withoutDeviceNutrition} from './deviceNutrition.js';
@@ -44,6 +45,12 @@ const cleanFood=(food,userId,id=offlineUuid())=>({
   deleted_at:null,created_at:new Date().toISOString(),updated_at:new Date().toISOString()
 });
 const asFood=row=>({...row,quantity:1,can_log:!needsNutritionReview(row),validation_warning:needsNutritionReview(row)?'Previously logged nutrition values are inconsistent; verify against a reliable source.':'',...Object.fromEntries(['calories','protein_g','carbs_g','fat_g'].map(field=>[field,nonnegative(row[field])/Math.max(0.001,Number(row.quantity)||1)]))});
+const describeConflict=(row,table)=>!row?'Record is missing':[
+  row.deleted_at?'Removed entry':null,row.entry_date||null,row.meal||null,
+  table==='hydration_entries'?fmt(row.amount_oz)+' oz water':row.name||'Food',
+  table==='hydration_entries'?null:fmt(row.calories)+' kcal · P '+fmt(row.protein_g)+' / C '+fmt(row.carbs_g)+' / F '+fmt(row.fat_g)+' g',
+  row.serving_label||null,row.updated_at?'Updated '+new Date(row.updated_at).toLocaleString():null
+].filter(Boolean).join(' · ');
 const validCustom=fields=>String(fields.name||'').trim()&&['calories','protein_g','carbs_g','fat_g'].every(key=>validNumber(fields[key],50000));
 
 function ProgressMetric({label,value,goal,unit='',primary=false,unknown=false}){
@@ -125,6 +132,61 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const [estimateError,setEstimateError]=useState('');
   const [date,setDate]=useState(()=>dateKey());
   const [notice,setNotice]=useState('');
+  const [conflictOps,setConflictOps]=useState([]);
+  const [conflictReview,setConflictReview]=useState(null);
+  const [conflictBusy,setConflictBusy]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    setConflictOps([]);setConflictReview(null);setConflictBusy(false);
+    const load=async()=>{
+      try{
+        const ops=await readOwnedRecoveryQueue(userId);
+        if(live&&activeUser.current===userId)setConflictOps(ops.filter(op=>op.userId===userId&&op.needsReview&&['nutrition_entries','nutrition_foods','hydration_entries'].includes(op.table)));
+      }catch{}
+    };
+    void load();
+    window.addEventListener('workset:offline-change',load);
+    return()=>{live=false;window.removeEventListener('workset:offline-change',load)};
+  },[userId]);
+  const openConflict=async id=>{
+    setConflictBusy(true);setConflictReview(null);
+    try{
+      const review=await inspectDiaryConflict(supabase,userId,id);
+      if(activeUser.current===userId)setConflictReview(review);
+    }catch(error){if(activeUser.current===userId)setNotice(error.message)}
+    finally{if(activeUser.current===userId)setConflictBusy(false)}
+  };
+  const chooseConflict=async choice=>{
+    const review=conflictReview;
+    if(!review||conflictBusy||activeUser.current!==userId)return;
+    setConflictBusy(true);
+    try{
+      const outcome=await resolveDiaryConflict(supabase,{userId,review,choice,persistAccountVersion:({table,id,row})=>{
+        if(activeUser.current!==userId)return false;
+        const bucket=Object.keys(tables).find(key=>tables[key]===table);
+        if(!bucket||bucket==='preferences')return false;
+        const patch=rows=>row?updated(rows,row):(rows||[]).filter(item=>item.id!==id);
+        const next={...dataRef.current,[bucket]:patch(dataRef.current[bucket])};
+        // Update both nutrition caches before removing the pending operation.
+        const daily=readOfflineState(userId,'today-nutrition-summary-v1',null);
+        if(daily&&bucket!=='foods'){
+          const nextDaily={...daily,[bucket]:patch(daily[bucket]).filter(item=>item.entry_date===daily.day)};
+          if(!writeOfflineState(userId,'today-nutrition-summary-v1',nextDaily))return false;
+        }
+        if(!writeOfflineState(userId,CACHE_KEY,withoutDeviceNutrition(next)))return false;
+        ++newest.current;dataRef.current=next;setData(next);return true;
+      }});
+      if(activeUser.current!==userId)return;
+      setConflictReview(null);
+      setNotice(outcome.queued?'Your device version is saved for conditional sync.':'Kept the account version.');
+      window.dispatchEvent(new Event('workset:retry-offline-sync'));
+      const syncResult=await syncOfflineQueue(supabase,userId);
+      if(activeUser.current===userId&&syncResult.error?.code==='WORKSET_REPLAY_CONFLICT')setNotice('A version changed again. Review the remaining saved edits.');
+      if(activeUser.current===userId)window.dispatchEvent(new Event('workset:offline-synced'));
+    }catch(error){if(activeUser.current===userId){setConflictReview(null);setNotice(error.message)}}
+    finally{if(activeUser.current===userId)setConflictBusy(false)}
+  };
+
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(()=>isOnline());
   const [view,setView]=useState(initialView==='goals'?'goals':'log');
@@ -265,7 +327,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     return ()=>cancelAnimationFrame(id);
   },[view,initialView]);
 
-  const save=async(bucket,row)=>{
+  const save=async(bucket,row,observedRow=null)=>{
     if(!userId)return false;
     // Invalidate server reads already in flight before an edit begins. A
     // late snapshot must not replace newer locally saved food or water.
@@ -284,7 +346,8 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         return true;
       }catch(error){setNotice('Not saved: '+error.message);return false;}
     }
-    const response=await upsertOfflineFirst(supabase,{userId,table,payload,onConflict:id,
+    const baseRevision=id==='id'?diaryBaseRevision(observedRow):null;
+    const response=await upsertOfflineFirst(supabase,{userId,table,payload,onConflict:id,baseRevision,
       dedupeKey:'nutrition:'+table+':'+(payload.id||userId)});
     if(response.error){setNotice('Not saved: '+response.error.message);return false}
     lastOfflineSave.current=Boolean(response.offline);
@@ -302,7 +365,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     dataRef.current=nextState;
     writeOfflineState(userId,CACHE_KEY,withoutDeviceNutrition(nextState));
     setData(nextState);
-    setNotice(response.offline?'✓ Saved on this device. It will sync when you reconnect.':'✓ Saved to your account.');
+    setNotice(response.conflict?'Another device changed this entry. Your edit is preserved locally for review.':response.offline?'✓ Saved on this device. It will sync when you reconnect.':'✓ Saved to your account.');
     return true;
   };
   useEffect(()=>{
@@ -419,7 +482,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     try{
       const row=makeFoodEntry(selectedForLog,{id:editEntry?.id||offlineUuid(),userId,date,
         meal:selectedMeal,servings,now:editEntry?.created_at||new Date().toISOString()});
-      const result=await save('entries',row);
+      const result=await save('entries',row,editEntry);
       if(result){
         ++foodDetailsRequest.current;setVerifyingFood(false);
         setSelectedFood(null);setEditEntry(null);setServings('1');setView('log');
@@ -432,7 +495,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
   const remove=async(bucket,row)=>{
     if(!await confirmWorkset('Remove this '+(bucket==='water'?'water entry':bucket==='foods'?'saved food':'food entry')+'?',
       {title:'Remove saved nutrition entry?',confirmLabel:'Remove',cancelLabel:'Keep'}))return;
-    await save(bucket,{...row,deleted_at:new Date().toISOString()});
+    await save(bucket,{...row,deleted_at:new Date().toISOString()},row);
   };
   // Changing diary dates must not carry an edit into another day.
   const changeDate=next=>{setEditingWater(null);setWaterAmount('');setEditEntry(null);setSelectedFood(null);++foodDetailsRequest.current;setVerifyingFood(false);setDate(next)};
@@ -443,7 +506,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
     try{
       const row=makeWaterEntry({id:editingWater?.id||offlineUuid(),userId,date:editingWater?.entry_date||date,oz,
         now:editingWater?.created_at||new Date().toISOString()});
-      const ok=await save('water',row);
+      const ok=await save('water',row,editingWater);
       if(ok){setWaterAmount('');setEditingWater(null)}
     }catch(error){setNotice(error.message)}finally{waterSaveLock.current=false;setBusy(false)}
   };
@@ -583,7 +646,7 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         saveDeviceNutrition(userId,localRows.map(row=>({bucket:'entries',row})));
         const localState=withDeviceNutrition(dataRef.current,userId);dataRef.current=localState;setData(localState);
       }
-      if(cloudRows.length)await queueUpserts(cloudRows.map(payload=>({userId,table:'nutrition_entries',payload,dedupeKey:'nutrition:nutrition_entries:'+payload.id})))
+      if(cloudRows.length)await queueUpserts(cloudRows.map(payload=>({userId,table:'nutrition_entries',payload,baseRevision:{kind:'insert'},dedupeKey:'nutrition:nutrition_entries:'+payload.id})))
       if(activeUser.current!==userId)return
       ++newest.current
       const next={...dataRef.current,entries:[...new Map([...dataRef.current.entries,...rows].map(row=>[row.id,row])).values()]}
@@ -719,6 +782,24 @@ function AccountNutritionPage({session,onBack,initialView='log'}){
         <button type="button" key={key} className={view===key?'active':''} aria-pressed={view===key} onClick={()=>{if(key!=='search'){cancelSearch();setSearching(false);setScanning(false);++foodDetailsRequest.current;setVerifyingFood(false)}setNotice('');setView(key)}}>{label}</button>)}
     </div>
     {notice&&<p className="nutrition-status" role="status">{notice}</p>}
+    {conflictOps.some(op=>op.userId===userId)&&<section className="nutrition-review-alert" aria-label="Saved edits needing review">
+      <strong>Saved edits needing review ({conflictOps.length})</strong>
+      <p>Choose which version to keep. Keeping the account version discards this pending device edit; keeping the device version requests a conditional update. Nothing is overwritten automatically.</p>
+      {conflictOps.filter(op=>op.userId===userId).map(op=><div key={op.id}>
+        <button type="button" disabled={conflictBusy} onClick={()=>openConflict(op.id)}>Review {op.table==='hydration_entries'?fmt(op.payload.amount_oz)+' oz water':op.payload.name||'food entry'}</button>
+      </div>)}
+      {conflictReview?.local?.user_id===userId&&<div>
+        <p><strong>Device version</strong></p>
+        <p>{describeConflict(conflictReview.local,conflictReview.table)}</p>
+        <p><strong>Account version</strong></p>
+        <p>{describeConflict(conflictReview.server,conflictReview.table)}</p>
+        {!conflictReview.server&&<p>To keep these details, create a new entry instead of restoring the missing record.</p>}
+        <button type="button" disabled={conflictBusy||!conflictReview.server} onClick={()=>chooseConflict('device')}>Keep device version</button>
+        <button type="button" disabled={conflictBusy} onClick={()=>chooseConflict('account')}>Keep account version</button>
+        <button type="button" disabled={conflictBusy} onClick={()=>setConflictReview(null)}>Review later</button>
+      </div>}
+    </section>}
+
 
     {view==='log'&&<section ref={diaryRef} className="nutrition-food-diary">
       {lastLoggedMeal&&<div className="nutrition-added">

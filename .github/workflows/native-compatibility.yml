@@ -18,6 +18,9 @@ on:
       - 'capacitor.config.json'
       - 'native/**'
       - 'scripts/configure-ios.sh'
+      - 'scripts/install-ios-privacy.rb'
+      - 'scripts/verify-ios-privacy.py'
+      - 'scripts/audit-ios-required-reasons.py'
       - 'scripts/prepare-android-native.mjs'
       - '.github/workflows/native-compatibility.yml'
       - 'scripts/run-android-gradle.sh'
@@ -89,13 +92,35 @@ jobs:
         if: matrix.platform == 'android'
         working-directory: android
         run: bash ../scripts/run-android-gradle.sh assembleDebug
+      - name: Inventory lockfile-pinned iOS required-reason API candidates
+        if: matrix.platform == 'ios'
+        run: python3 scripts/audit-ios-required-reasons.py
       - name: Generate iOS wrapper and sync plugins
         if: matrix.platform == 'ios'
         run: |
-          npx cap add ios
-          npx cap sync ios
+          # cap add generates the Xcode project before attempting CocoaPods sync.
+          # If the CDN is temporarily unavailable, retry sync without recreating
+          # the generated project. Preserve failures for incomplete scaffolding.
+          if ! npx cap add ios; then
+            test -f ios/App/App.xcodeproj/project.pbxproj
+            test -f ios/App/Podfile
+          fi
+          for attempt in 1 2 3; do
+            if npx cap sync ios; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::iOS dependency synchronization failed after three attempts"
+              exit 1
+            fi
+            echo "::warning::iOS sync failed; retrying after $((attempt * 20)) seconds"
+            sleep "$((attempt * 20))"
+          done
           bash scripts/configure-ios.sh
       - name: Compile unsigned iOS simulator
         if: matrix.platform == 'ios'
         run: |
           xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/WorkSet-iOS" CODE_SIGNING_ALLOWED=NO build
+      - name: Verify compiled iOS privacy manifest and SDK inventory
+        if: matrix.platform == 'ios'
+        run: python3 scripts/verify-ios-privacy.py "$RUNNER_TEMP/WorkSet-iOS/Build/Products/Debug-iphonesimulator/App.app"

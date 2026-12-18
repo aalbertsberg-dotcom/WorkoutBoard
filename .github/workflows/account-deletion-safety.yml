@@ -1,0 +1,172 @@
+name: WorkSet account deletion safety SQL
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/account-deletion-shared-record-guard.sql'
+      - 'docs/account-deletion-request-schema.sql'
+      - 'docs/account-deletion-admin-preflight.sql'
+      - 'docs/account-deletion-final-guard.sql'
+      - 'docs/account-deletion-claim.sql'
+      - 'docs/account-deletion-service.sql'
+      - 'docs/workout-correction-revision.sql'
+      - 'docs/workout-atomic-completion.sql'
+      - 'docs/strength-maxes-revision.sql'
+      - 'docs/classic-workout-revision.sql'
+      - 'tests/sql/classic-workout-revision.sql'
+      - 'tests/sql/strength-maxes-revision.sql'
+      - 'tests/sql/workout-atomic-completion.sql'
+      - 'tests/sql/workout-correction-revision.sql'
+      - 'docs/community-moderation-enforcement.sql'
+      - 'tests/sql/account-deletion-admin-preflight.sql'
+      - 'tests/sql/account-deletion-lock-race.sh'
+      - 'tests/sql/start-ci-postgres.sh'
+      - 'docs/community-reporting-schema.sql'
+      - 'docs/community-blocking-schema.sql'
+      - 'tests/sql/community-blocking.sql'
+      - 'tests/sql/community-reporting.sql'
+      - 'tests/sql/account-deletion-request.sql'
+      - 'tests/sql/account-deletion-shared-record-guard.sql'
+      - 'docs/release-review/account-access-foundation-review.sql'
+      - 'docs/release-review/phase-2-community-safety.sql'
+      - 'docs/release-review/phase-2-passive-production.sql'
+      - 'docs/release-review/phase-3a-dormant-storage.sql'
+      - 'docs/release-review/phase-3b-dormant-functions.sql'
+      - 'docs/release-review/program-stop-preserve-history.sql'
+      - 'supabase/staging/edge-account-access.sql'
+      - 'tests/sql/production-access-cutover.sql'
+      - '.github/workflows/account-deletion-safety.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shared-record-guard:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16 without Docker Hub
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify shared-record preflight with synthetic accounts
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/account-deletion-shared-record-guard.sql
+  authenticated-request:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16 without Docker Hub
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify authenticated deletion request and admin visibility
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/account-deletion-request.sql
+  content-reporting:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16 without Docker Hub
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify report evidence authorization
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-reporting.sql
+  user-blocking:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16 without Docker Hub
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify user blocking and legacy write boundaries
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-blocking.sql
+  deletion-admin-preflight:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16 without Docker Hub
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify administrator deletion preflight authorization and counts
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/account-deletion-admin-preflight.sql
+
+      - name: Verify final deletion fails safely during concurrent writes
+        env:
+          PGPASSWORD: test-only
+        run: bash tests/sql/account-deletion-lock-race.sh
+
+  workout-correction-revision:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify workout revision authorization and audit
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/workout-correction-revision.sql
+
+  workout-atomic-completion:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify atomic completion rollback and retry
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/workout-atomic-completion.sql
+
+  strength-maxes-revision:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify paired strength maxima
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/strength-maxes-revision.sql
+
+  classic-workout-revision:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify legacy classic workout save and cancellation
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/classic-workout-revision.sql
+
+  production-access-cutover:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify exact production access and community migration candidates
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/production-access-cutover.sql

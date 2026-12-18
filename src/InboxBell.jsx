@@ -30,7 +30,7 @@ function AccountBell({session,onOpenInbox}){
     // A slower request for account A must not reappear after sign-out or
     // switching to account B on this device.
     if(activeUserRef.current!==userId||version!==requestVersion.current)return
-    if(loadError){setError('Could not load notifications');return}
+    if(loadError){setRows([]);setError('Could not load notifications');return}
     const incoming=data||[]
     if(initialized.current && typeof Notification!=='undefined' &&
       Notification.permission==='granted' && document.visibilityState==='hidden'){
@@ -53,10 +53,20 @@ function AccountBell({session,onOpenInbox}){
     const interval=window.setInterval(load,12000)
     const focus=()=>load()
     const changed=event=>{if(event.detail?.userId===userId)load()}
+    // A confirmed block invalidates all cached previews and in-flight reads.
+    // Never retain a blocked sender's text if the refresh fails.
+    const blockChanged=event=>{
+      if(event.detail?.userId!==userId)return
+      ++requestVersion.current
+      setRows([]);setError('')
+      initialized.current=false;previouslySeen.current=new Set()
+      void load()
+    }
     window.addEventListener('focus',focus)
     window.addEventListener('online',focus)
     window.addEventListener('workset:notifications-updated',changed)
-    return()=>{++requestVersion.current;window.clearInterval(interval);window.removeEventListener('focus',focus);window.removeEventListener('online',focus);window.removeEventListener('workset:notifications-updated',changed)}
+    window.addEventListener('workset:block-changed',blockChanged)
+    return()=>{++requestVersion.current;window.clearInterval(interval);window.removeEventListener('focus',focus);window.removeEventListener('online',focus);window.removeEventListener('workset:notifications-updated',changed);window.removeEventListener('workset:block-changed',blockChanged)}
   },[userId,load])
 
   useEffect(()=>{

@@ -19,3 +19,22 @@
 .free-hub-detail{border:1px solid #405572;border-radius:10px;padding:12px;overflow-wrap:anywhere}
 .free-hub-detail h4{margin:0 0 6px}.free-hub-detail li{margin:5px 0}.free-hub-detail ol,.free-hub-detail ul{padding-left:22px;margin:5px 0}
 .free-workout-hub button:focus-visible{outline:2px solid #9fd5ff;outline-offset:2px}
+
+/* Home choices: equal visual structure with a distinct daily workout accent.
+   Browse and random remain secondary library tools. */
+.free-hub-intro{margin:0;color:#cbd9eb;font-size:15px;line-height:1.45}
+.free-hub-choices{display:grid;gap:12px;min-width:0}
+.free-hub-choices>button{gap:8px;padding:16px;border-width:1px;border-left-width:4px;min-height:100px}
+.free-hub-choices>.free-hub-featured{border-left-color:#80bfff}
+.free-hub-choices>.free-hub-generate{border-left-color:#8bb9e9;background:#1c2c42}
+.free-hub-choices>.free-hub-build{border-left-color:#9baec6;background:#1b283b}
+.free-hub-choice-label{display:flex;align-items:center;gap:9px;color:#d8e6f7;font-size:12px;font-weight:700;letter-spacing:.055em;line-height:1.3}
+.free-hub-choice-number{display:inline-grid;place-items:center;flex:0 0 27px;height:27px;border-radius:7px;background:#324c68;color:#fff;font-size:13px;letter-spacing:0}
+.free-hub-choices>.free-hub-action>strong{font-size:20px;line-height:1.25}
+.free-hub-choices small{font-size:14px;line-height:1.45}
+.free-hub-choice-link{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;font-weight:700;color:#d6eaff}
+.free-hub-choice-link>span:last-child{font-size:21px;line-height:1}
+.free-hub-library{display:grid;gap:8px;border-top:1px solid #405572;padding-top:12px}
+.free-hub-library h4{margin:0;color:#c8d7eb;font-size:14px;font-weight:600}
+.free-hub-choices>button:hover{border-color:#91b5dc}
+@media(max-width:380px){.free-hub-choices>button{padding:12px}.free-hub-featured>strong{font-size:22px}}

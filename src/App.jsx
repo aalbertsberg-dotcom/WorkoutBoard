@@ -1,3 +1,8 @@
+import {clearLocalAccess,revokeRemoteAccess} from './localAccountAccess.js'
+import PrivacyPolicyLink from './PrivacyPolicyLink.jsx'
+import {erasedOnDevice} from './deviceErasure.js'
+import {useAccountAccess,deletionPreviewEnabled} from './useAccountAccess.js'
+import AccountAccessScreen from './AccountAccessScreen.jsx'
 import {createVisiblePoll,createRefreshGuard} from './visiblePoll.js'
 import {readStartupBatch} from './startupDeadline.js'
 import {setRecoveryOwner} from './localRecovery.js'
@@ -15,7 +20,7 @@ import {useTeamProgressPublisher} from './useTeamProgressPublisher.js'
 import InboxBell from './InboxBell.jsx'
 import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import LiveSessionRecaps from './LiveSessionRecaps.jsx'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {syncPresentation} from './syncPresentation.js'
 import {TodayNutritionSummary,WeeklyWorkoutSummary} from './TodayDashboard.jsx'
 import {nextWorkoutSubtitle} from './todayDashboard.js'
@@ -31,7 +36,7 @@ import { archiveProgramById, makePlannedFromArchive } from './archivePrograms'
 import {importedProgramFromLibrary,makePlannedFromImported} from './importedPrograms.js'
 import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalChallengeCycle.js'
 import {classic531TrainingMaxOffset} from './classic531Cycles.js'
-import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts, capturePendingWorkoutReads, mergePendingWorkoutReads, setOfflineSyncOwner } from './offline'
+import { saveOfflineSession, readOfflineSession, clearOfflineSession, writeOfflineState, readOfflineState, getPendingOfflineCount, syncOfflineQueue, hydrateOfflineQueue, offlineUuid, upsertOfflineFirst, isOfflineError, reconcileCachedWorkouts, capturePendingWorkoutReads, mergePendingWorkoutReads, setOfflineSyncOwner, queueUpserts, readOwnedRecoveryQueue, pendingUpsertsForTable } from './offline'
 import { RouteMap, formatPace, formatOutdoorDuration } from './outdoorTracking'
 import CompletionReviewDetails from './CompletionReviewDetails.jsx'
 import WorkoutExport from './WorkoutExport.jsx'
@@ -42,6 +47,8 @@ import MobilitySession from './mobilitySession'
 import { outdoorDistancePresentation } from './trackingRules'
 import { completedWorkoutSummary } from './workoutHistoryUtils'
 import {createQueuedPatchSaver} from './reliableSaves.js'
+import {diaryBaseRevision,sameReviewedDiaryRow} from './offlineDiaryRevision.js'
+import {classicBase,classicDraft,classicDraftEnvelope} from './classicDraftRevision.js'
 import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
 import { androidBackAction } from './androidNavigation'
@@ -1092,6 +1099,7 @@ function AuthScreen() {
     </>}
     {message&&<div className="auth-message" role="status">{message}</div>}
     {!Capacitor.isNativePlatform()&&<p className="auth-android-download"><a href={import.meta.env.BASE_URL+'android/'}>Download WorkSet for Android (.apk)</a><small>No WorkSet account required to download.</small></p>}
+    <div className="auth-provider-attribution"><PrivacyPolicyLink/></div>
     <p className="auth-provider-attribution"><a href="https://aalbertsberg-dotcom.github.io/WorkoutBoard/support/" target="_blank" rel="noopener noreferrer">WorkSet support</a></p>
     <p className="auth-provider-attribution"><a href="https://platform.fatsecret.com">Powered by fatsecret Platform API</a></p>
   </section></main>
@@ -1163,7 +1171,20 @@ function TodayCompletedWorkouts({rows=[],onOpen,onReview}){
 }
 
 function App() {
-  const [session,setSession] = useState(null)
+  const [rawSession,setSession] = useState(null)
+  const rawSessionRef=useRef(rawSession)
+  rawSessionRef.current=rawSession
+  const accountAccess=useAccountAccess(rawSession)
+  const localOnly=accountAccess.route==='local-only'
+  const session=accountAccess.route==='active'||localOnly?rawSession:null
+  // Local draft recovery has an owner even offline; remote replay does not.
+  const verifiedTokenRef=useRef(null)
+  useLayoutEffect(()=>{
+    const active=accountAccess.route==='active'
+    verifiedTokenRef.current=active?session?.access_token||null:null
+    setOfflineSyncOwner(active?session?.user?.id||null:null)
+    setRecoveryOwner(session?.user?.id||null)
+  },[session?.user?.id,session?.access_token,accountAccess.route])
   const workoutReadOwnerRef=useRef(null)
   workoutReadOwnerRef.current=session?.user?.id||null
   const [authLoading,setAuthLoading] = useState(true)
@@ -1187,6 +1208,7 @@ function App() {
   const [oneRepMaxes,setOneRepMaxes] = useState(defaultOneRms)
   const latestOneRmsRef=useRef(null)
   const oneRmSaveCoordinatorsRef=useRef(new Map())
+  const strengthBasesRef=useRef(new Map())
   const activeOneRmUserRef=useRef(null)
   activeOneRmUserRef.current=session?.user?.id||null
   const [oneRmWeight,setOneRmWeight] = useState('')
@@ -1197,6 +1219,12 @@ function App() {
   const [saveState,setSaveState] = useState('Saved')
   const [inviteState,setInviteState] = useState('')
   const [log,setLog] = useState(() => makeLog('andy-hybrid-12',1,'Squat',0))
+  const classicDraftRef=useRef(null)
+  const latestClassicLogRef=useRef(log)
+  latestClassicLogRef.current=log
+  const classicSaveLock=useRef(false)
+  const classicHistoryKnownRef=useRef(false)
+  const [classicReview,setClassicReview]=useState(null)
 
   const [inboxRequest,setInboxRequest] = useState({id:0,view:'notifications',chatId:null,groupId:null})
   const [togetherReady,setTogetherReady] = useState(null)
@@ -1689,13 +1717,13 @@ function App() {
       let nextSession=data?.session||null
       if(nextSession)saveOfflineSession(nextSession)
       else if(navigator.onLine===false||isOfflineError(error))nextSession=readOfflineSession()
-      setWorksetAccountOwner(nextSession?.user?.id)
+      setWorksetAccountOwner(deletionPreviewEnabled&&(!nextSession?.access_token||nextSession.access_token!==verifiedTokenRef.current)?null:nextSession?.user?.id)
       setSession(nextSession)
       setAuthLoading(false)
     }).catch(error=>{
       if(!mounted||authRevision!==0)return
       const recoveredSession=navigator.onLine===false||isOfflineError(error)?readOfflineSession():null
-      setWorksetAccountOwner(recoveredSession?.user?.id)
+      setWorksetAccountOwner(deletionPreviewEnabled&&(!recoveredSession?.access_token||recoveredSession.access_token!==verifiedTokenRef.current)?null:recoveredSession?.user?.id)
       setSession(recoveredSession)
       setAuthLoading(false)
     })
@@ -1704,6 +1732,7 @@ function App() {
       authRevision++
       if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true)
       if(event==='SIGNED_OUT'){
+        if(deletionPreviewEnabled){revokeRemoteAccess();clearLocalAccess()}
         // An explicit sign-out must not reauthenticate through the offline
         // session mirror, even when Android has no network connection.
         writeMessageDrafts(readOfflineSession()?.user?.id,{})
@@ -1714,14 +1743,34 @@ function App() {
         setAuthLoading(false)
         return
       }
+      if(deletionPreviewEnabled&&nextSession?.access_token!==verifiedTokenRef.current)revokeRemoteAccess()
       if(nextSession)saveOfflineSession(nextSession)
       const resolvedSession=nextSession || (navigator.onLine===false?readOfflineSession():null)
-      setWorksetAccountOwner(resolvedSession?.user?.id)
+      setWorksetAccountOwner(deletionPreviewEnabled&&(!resolvedSession?.access_token||resolvedSession.access_token!==verifiedTokenRef.current)?null:resolvedSession?.user?.id)
       setSession(resolvedSession)
       setAuthLoading(false)
     })
+    // A cold offline restart may recover only the tokenless session mirror.
+    // Re-read Supabase's real session on reconnect; never promote the mirror
+    // to remote authorization. Ignore a delayed result after account change.
+    const reconnect=async()=>{
+      if(!deletionPreviewEnabled||!rawSessionRef.current?.offline||rawSessionRef.current.access_token)return
+      const revision=authRevision
+      try{
+        const {data,error}=await supabase.auth.getSession()
+        if(!mounted||authRevision!==revision||error||!data?.session?.access_token)return
+        const next=data.session
+        if(rawSessionRef.current?.user?.id!==next.user?.id||rawSessionRef.current?.access_token)return
+        revokeRemoteAccess()
+        setWorksetAccountOwner(null)
+        saveOfflineSession(next)
+        setSession(next)
+      }catch{/* remain locked for remote access; local drafts stay saved */}
+    }
+    window.addEventListener('online',reconnect)
     return () => {
       mounted=false
+      window.removeEventListener('online',reconnect)
       listener.subscription.unsubscribe()
     }
   },[])
@@ -1734,7 +1783,7 @@ function App() {
       await hydrateOfflineQueue()
       if(cancelled)return
       refreshStatus()
-      if(!userId||navigator.onLine===false)return
+      if(!userId||localOnly||navigator.onLine===false)return
       setOfflineStatus(v=>({...v,online:true,syncing:true,pending:getPendingOfflineCount(userId)}))
       try{
         const result=await syncOfflineQueue(supabase,userId)
@@ -1766,10 +1815,10 @@ function App() {
       window.removeEventListener('focus',onVisible)
       document.removeEventListener('visibilitychange',onVisible)
     }
-  },[session?.user?.id])
+  },[session?.user?.id,localOnly])
 
   useEffect(() => {
-    if(!session?.user||!isAdmin)return
+    if(!session?.user||!isAdmin||localOnly)return
     let mounted=true
     supabase.from('feedback_submissions').select('*',{count:'exact',head:true}).eq('status','new').then(({count,error})=>{
       if(mounted&&!error)setFeedbackUnread(count||0)
@@ -1828,6 +1877,7 @@ function App() {
       const storedCache=readOfflineState(userId,'app-core',null)
       const cached=storedCache||{}
       const restoreCached=()=>{
+        classicHistoryKnownRef.current=false
         const cancelledIds=cancelledWorkoutIds(userId)
         const opts={preferredId:getActiveWorkoutId(userId),cancelledIds,
           cancelledBefore:getWorkoutCancellationBarrier(userId)}
@@ -1849,7 +1899,12 @@ function App() {
         setCompletedTrainingSessions(recovered.completedTrainingSessions)
         setTogetherTracking(cached.togetherTracking||[])
         updateImportedPrograms(cached.importedProgramRows||[])
-        latestOneRmsRef.current=cached.oneRepMaxes||defaultOneRms
+        const savedStrength=readOfflineState(userId,'strength-revisions-v1',null)
+        const pendingOne=pendingUpsertsForTable(userId,'one_rep_maxes').at(-1)
+        const pendingTraining=pendingUpsertsForTable(userId,'training_maxes').at(-1)
+        const bases={one:pendingOne?diaryBaseRevision(pendingOne):savedStrength?.values?savedStrength.one:{kind:'unknown'},training:pendingTraining?diaryBaseRevision(pendingTraining):savedStrength?.values?savedStrength.training:{kind:'unknown'}}
+        strengthBasesRef.current.set(userId,bases)
+        latestOneRmsRef.current=pendingOne?{Squat:pendingOne.squat??'',Bench:pendingOne.bench??'',Deadlift:pendingOne.deadlift??'',Press:pendingOne.press??''}:savedStrength?.values||cached.oneRepMaxes||defaultOneRms
         oneRmSaveCoordinatorsRef.current.get(userId)?.rebase(latestOneRmsRef.current)
         setOneRepMaxes(latestOneRmsRef.current)
         // Cached training data is usable offline, cached admin privileges are not.
@@ -1870,10 +1925,10 @@ function App() {
       const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const before=await capturePendingWorkoutReads(userId)
       if(cancelled)return
-      const [{data:profileData,error:profileError},{data:oneRmData},{data:tmData},{data:logsData},{data:todayPlans,error:plansError},{data:overnightPlans,error:overnightError},{data:trackingData,error:trackingError},{data:flexCompleted,error:historyError},{data:libraryRows,error:libraryError}] = await readStartupBatch(signal=>Promise.all([
+      const [{data:profileData,error:profileError},{data:oneRmData,error:oneRmError},{data:tmData,error:tmError},{data:logsData,error:logsError},{data:todayPlans,error:plansError},{data:overnightPlans,error:overnightError},{data:trackingData,error:trackingError},{data:flexCompleted,error:historyError},{data:libraryRows,error:libraryError}] = await readStartupBatch(signal=>Promise.all([
         supabase.from('profiles').select('*').eq('id',userId).single().abortSignal(signal),
         supabase.from('one_rep_maxes').select('*').eq('user_id',userId).maybeSingle().abortSignal(signal),
-        supabase.from('training_maxes').select('*').eq('user_id',userId).single().abortSignal(signal),
+        supabase.from('training_maxes').select('*').eq('user_id',userId).maybeSingle().abortSignal(signal),
         supabase.from('workout_logs').select('*').eq('user_id',userId).order('updated_at',{ascending:false}).abortSignal(signal),
         supabase.from('planned_workouts').select('*').eq('user_id',userId).eq('scheduled_date',today).in('status',['planned','started']).order('created_at').abortSignal(signal),
         supabase.from('planned_workouts').select('*').eq('user_id',userId).eq('scheduled_date',previousDay).eq('status','started').limit(20).abortSignal(signal),
@@ -1893,11 +1948,18 @@ function App() {
       }
 
       const savedMetaOneRms=session.user.user_metadata?.one_rep_maxes
-      const loadedOneRms=oneRmData ? {
-        Squat:oneRmData.squat ?? '',
-        Bench:oneRmData.bench ?? '',
-        Deadlift:oneRmData.deadlift ?? '',
-        Press:oneRmData.press ?? '',
+      const pendingStrength=(await readOwnedRecoveryQueue(userId)).filter(op=>['one_rep_maxes','training_maxes'].includes(op.table))
+      if(cancelled)return
+      const pendingOne=pendingStrength.find(op=>op.table==='one_rep_maxes')?.payload
+      const pendingTraining=pendingStrength.find(op=>op.table==='training_maxes')?.payload
+      const strengthBases={one:pendingOne?diaryBaseRevision(pendingOne):oneRmError?{kind:'unknown'}:diaryBaseRevision(oneRmData),training:pendingTraining?diaryBaseRevision(pendingTraining):tmError?{kind:'unknown'}:diaryBaseRevision(tmData)}
+      strengthBasesRef.current.set(userId,strengthBases)
+      const displayedOne=pendingOne||oneRmData
+      const loadedOneRms=displayedOne ? {
+        Squat:displayedOne.squat ?? '',
+        Bench:displayedOne.bench ?? '',
+        Deadlift:displayedOne.deadlift ?? '',
+        Press:displayedOne.press ?? '',
       } : savedMetaOneRms&&typeof savedMetaOneRms==='object' ? {
         Squat:savedMetaOneRms.Squat ?? '',
         Bench:savedMetaOneRms.Bench ?? '',
@@ -1909,10 +1971,12 @@ function App() {
         Deadlift:tmData.deadlift==null?'':round2(Number(tmData.deadlift)/.85),
         Press:tmData.press==null?'':round2(Number(tmData.press)/.85),
       } : defaultOneRms
+      writeOfflineState(userId,'strength-revisions-v1',{...strengthBases,values:loadedOneRms})
 
       if (cancelled) return
       updateImportedPrograms(libraryRows||[])
 
+      classicHistoryKnownRef.current=!logsError
       const rows = logsData || []
       const profileProgram = profileData?.active_program
       const metaProgram = session.user.user_metadata?.active_program
@@ -2149,6 +2213,7 @@ function App() {
       payload:row,
       onConflict:'id',
       dedupeKey:'planned:'+row.id,
+      baseRevision:{kind:'insert'},
       select:true,
       single:true,
     })
@@ -2414,9 +2479,9 @@ function App() {
       row.id!==activePlan?.id&&!merged.pendingPlanIds.has(row.id)&&!standaloneWorkoutHasUserProgress(row)
     )
     if(emptyStandalone.length){
-      await Promise.all(emptyStandalone.map(row=>supabase.from('planned_workouts').update({
+      await Promise.all(emptyStandalone.filter(row=>row.updated_at).map(row=>supabase.from('planned_workouts').update({
         status:'skipped',updated_at:new Date().toISOString(),
-      }).eq('id',row.id)))
+      }).eq('id',row.id).eq('user_id',userId).eq('status',row.status).eq('updated_at',row.updated_at)))
     }
     setResumeStandalonePlan(activePlan?.workout?.standalone?null:progressedStandalone)
     if(activePlan?.status==='started')setActiveWorkoutId(session.user.id,activePlan.id)
@@ -2428,15 +2493,15 @@ function App() {
           !plannedWorkoutHasProgress(row)
         )
       : []
-    if(staleAutoPlans.length)await Promise.all(staleAutoPlans.map(row=>supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',row.id)))
+    if(staleAutoPlans.length)await Promise.all(staleAutoPlans.filter(row=>row.updated_at).map(row=>supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',row.id).eq('user_id',userId).eq('status',row.status).eq('updated_at',row.updated_at)))
     const staleTrackedPlan=effectiveCompleted.length>0 && !merged.pendingPlanIds.has(activePlan?.id) &&
       Boolean(activePlan?.workout?.tracking_program_key) &&
       !activePlan?.workout?.started_explicitly &&
       !activePlan?.workout?.scheduled_explicitly &&
       !plannedWorkoutHasProgress(activePlan)
-    if(staleTrackedPlan){
-      await supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',activePlan.id)
-      activePlan=null
+    if(staleTrackedPlan&&activePlan.updated_at){
+      const {data:skipped}=await supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',activePlan.id).eq('user_id',userId).eq('status',activePlan.status).eq('updated_at',activePlan.updated_at).select('id')
+      if(skipped?.length===1)activePlan=null
     }
     setPlannedToday(activePlan)
     if(!completedError)setTodayCompletedWorkouts(effectiveCompleted)
@@ -2647,21 +2712,32 @@ function App() {
     [history,workoutProgram.dbName]
   )
 
+  const classicKey=session?.user?.id?`wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`:null
   useEffect(() => {
-    if (!session?.user || dataLoading) return
-    const found = workoutRows.find(row => row.week === week && row.lift === lift)
-    const cacheKey = `wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`
-    let cached = null
-    try { cached = JSON.parse(localStorage.getItem(cacheKey) || 'null') } catch {}
-    setLog(normalizeLog(found?.workout || cached || null,workoutProgramId,week,lift,tm))
-    setSaveState('Saved')
-  },[workoutProgramId,week,lift,workoutRows,tm,dataLoading,session?.user?.id])
-
-  useEffect(() => {
-    if (!session?.user || dataLoading) return
-    const cacheKey = `wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`
-    try { localStorage.setItem(cacheKey,JSON.stringify(log)) } catch {}
-  },[log,session?.user?.id,dataLoading,workoutProgramId,week,lift])
+    if (!classicKey || dataLoading) return
+    const found=workoutRows.find(row=>row.week===week&&row.lift===lift)
+    const previous=classicDraftRef.current
+    // A refresh or changed training max must not replace a dirty draft.
+    if(previous?.key===classicKey&&(previous.dirty||classicSaveLock.current||saveState==='Unsaved'))return
+    let raw=null
+    try{raw=JSON.parse(localStorage.getItem(classicKey)||'null')}catch{}
+    const selected=classicDraft(raw,found,classicHistoryKnownRef.current,value=>normalizeLog(value,workoutProgramId,week,lift,tm))
+    classicDraftRef.current={key:classicKey,base:selected.base,dirty:selected.dirty,loaded:selected.workout}
+    setClassicReview(null)
+    setLog(selected.workout)
+    setSaveState(selected.dirty?'Saved draft — review or save':'Saved')
+  },[workoutProgramId,week,lift,workoutRows,tm,dataLoading,classicKey])
+  useEffect(()=>{
+    const draft=classicDraftRef.current
+    if(!classicKey||dataLoading||draft?.key!==classicKey||erasedOnDevice(session?.user?.id))return
+    // Skip the render in which a different draft was just loaded.
+    if(draft.loaded!==null&&log!==draft.loaded)return
+    draft.loaded=null
+    if(saveState==='Unsaved')draft.dirty=true
+    if(!draft.dirty)return
+    try{localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(draft.base,log,true)))}
+    catch{setSaveState('Draft storage unavailable — keep this workout open')}
+  },[log,classicKey,dataLoading,saveState])
 
   const completedByWeek = useMemo(() => {
     const map = {}
@@ -2897,6 +2973,17 @@ function App() {
     setSelectedFriendIds(ids=>ids.filter(id=>accepted.some(friend=>friend.user_id===id)))
   }
 
+  useEffect(()=>{
+    const changed=e=>{
+      if(e.detail?.userId!==session?.user?.id)return
+      const peer=e.detail.peerId
+      if(e.detail.blocked){setFriends(rows=>rows.filter(r=>r.user_id!==peer));setIncomingFriendRequests(rows=>rows.filter(r=>r.user_id!==peer));setOutgoingFriendRequests(rows=>rows.filter(r=>r.user_id!==peer));setSelectedFriendIds(ids=>ids.filter(id=>id!==peer))}
+      void refreshFriends()
+    }
+    window.addEventListener('workset:block-changed',changed)
+    return()=>window.removeEventListener('workset:block-changed',changed)
+  },[session?.user?.id])
+
   const requestWorksetFriend = async () => {
     const email=String(friendEmail||'').trim()
     if(!validFriendEmail(email)){setFriendMessage('Enter a valid email address, like name@example.com.');return}
@@ -3049,31 +3136,34 @@ function App() {
     }
     const tmPayload={
       user_id:session.user.id,
-      squat:cleaned.Squat === '' ? null : round2(Number(cleaned.Squat)*.85),
-      bench:cleaned.Bench === '' ? null : round2(Number(cleaned.Bench)*.85),
-      deadlift:cleaned.Deadlift === '' ? null : round2(Number(cleaned.Deadlift)*.85),
-      press:cleaned.Press === '' ? null : round2(Number(cleaned.Press)*.85),
+      squat:cleaned.Squat === '' ? null : Math.round(Math.round(Number(cleaned.Squat)*100)*85/100)/100,
+      bench:cleaned.Bench === '' ? null : Math.round(Math.round(Number(cleaned.Bench)*100)*85/100)/100,
+      deadlift:cleaned.Deadlift === '' ? null : Math.round(Math.round(Number(cleaned.Deadlift)*100)*85/100)/100,
+      press:cleaned.Press === '' ? null : Math.round(Math.round(Number(cleaned.Press)*100)*85/100)/100,
       updated_at:updatedAt,
     }
-    const [oneRmResult,tmResult]=await Promise.all([
-      upsertOfflineFirst(supabase,{
-        userId:session.user.id,table:'one_rep_maxes',payload:oneRmPayload,
-        onConflict:'user_id',dedupeKey:'one-rep-maxes:'+session.user.id,
-      }),
-      upsertOfflineFirst(supabase,{
-        userId:session.user.id,table:'training_maxes',payload:tmPayload,
-        onConflict:'user_id',dedupeKey:'training-maxes:'+session.user.id,
-      }),
-    ])
-    // The database is authoritative. Auth profile metadata is a legacy
-    // convenience mirror and must not turn a successful DB save into a failure.
-    if(!oneRmResult.error&&!tmResult.error&&navigator.onLine!==false&&!session.offline){
+    const userId=session.user.id
+    const bases=strengthBasesRef.current.get(userId)||{one:{kind:'unknown'},training:{kind:'unknown'}}
+    let pending=true
+    try{
+      if(activeOneRmUserRef.current!==userId)throw Error('Account changed.')
+      await queueUpserts([
+        {userId,table:'one_rep_maxes',payload:oneRmPayload,onConflict:'user_id',dedupeKey:'one-rep-maxes:'+userId,baseRevision:bases.one,strengthGroup:true},
+        {userId,table:'training_maxes',payload:tmPayload,onConflict:'user_id',dedupeKey:'training-maxes:'+userId,baseRevision:bases.training,strengthGroup:true},
+      ])
+      const nextBases={one:diaryBaseRevision(oneRmPayload),training:diaryBaseRevision(tmPayload)}
+      strengthBasesRef.current.set(userId,nextBases)
+      writeOfflineState(userId,'strength-revisions-v1',{...nextBases,values:cleaned})
+    }catch(error){return {error}}
+    if(navigator.onLine!==false&&!session.offline){
       try{
-        const authResult=await supabase.auth.updateUser({data:{...session.user.user_metadata,one_rep_maxes:cleaned}})
-        if(authResult.error)console.warn('Optional 1RM profile metadata sync did not complete.')
-      }catch{console.warn('Optional 1RM profile metadata sync is unavailable.')}
+        await syncOfflineQueue(supabase,userId)
+        pending=(await readOwnedRecoveryQueue(userId)).some(op=>['one_rep_maxes','training_maxes'].includes(op.table))
+        if(!pending&&activeOneRmUserRef.current===userId)
+          await supabase.auth.updateUser({data:{...session.user.user_metadata,one_rep_maxes:cleaned}})
+      }catch{/* confirmed or durably queued database values remain authoritative */}
     }
-    return {error:oneRmResult.error||tmResult.error||null,offline:Boolean(oneRmResult.offline||tmResult.offline)}
+    return {error:null,offline:pending}
   }
 
   // Each account gets its own ordered save queue. Only confirmed (or
@@ -3104,7 +3194,7 @@ function App() {
     if(notify){
       const notice=result?.error
         ? {type:'error',text:'Could not save '+name+' 1RM: '+(result.error.message||'Try again.')}
-        : {type:'success',name,value,text:value===''?name+' 1RM cleared':name+' 1RM saved at '+Number(value).toFixed(2)+' lb'}
+        : {type:'success',name,value,text:(value===''?name+' 1RM cleared':name+' 1RM saved at '+Number(value).toFixed(2)+' lb')+(result?.offline?' — pending synchronization':'')}
       setOneRmNotice(notice)
       setTimeout(()=>setOneRmNotice(current=>current===notice?null:current),2800)
     }
@@ -3174,84 +3264,69 @@ function App() {
     }))
   }
 
-  const saveSharedResult = async payload => {
-    if (!activeSession?.id || !session?.user || !sharedWorkoutActive) return
-    const metrics = metricsForWorkout(payload,workoutProgramId,week,lift)
-    await supabase.from('session_results').upsert({
-      session_id:activeSession.id,
-      user_id:session.user.id,
-      workout:withoutExerciseFeedback(payload),
-      total_volume:Math.round(metrics.volume),
-      estimated_1rm:metrics.estimated1rm || null,
-      completed_at:payload.complete ? payload.savedAt : null,
-      updated_at:new Date().toISOString(),
-    },{onConflict:'session_id,user_id'})
+  const readClassicAccount=async()=>{
+    if(!session?.user||navigator.onLine===false)throw Error('Reconnect to review your workout.')
+    const owner=session.user.id
+    const result=await supabase.from('workout_logs').select('*').eq('user_id',owner).eq('program',workoutProgram.dbName).eq('week',week).eq('lift',lift).maybeSingle()
+    if(result.error||activeOneRmUserRef.current!==owner)throw Error('Account workout could not be verified.')
+    return result.data||null
   }
-
+  const reviewClassicDraft=async()=>{
+    const draft=classicDraftRef.current
+    if(!draft||draft.key!==classicKey)return
+    try{
+      const server=await readClassicAccount()
+      if(classicDraftRef.current!==draft||draft.key!==classicKey)return
+      setClassicReview({key:classicKey,server,local:log})
+    }catch(error){setSaveState(error.message)}
+  }
+  const resolveClassicDraft=async choice=>{
+    const draft=classicDraftRef.current,review=classicReview
+    if(!draft||review?.key!==classicKey||draft.key!==classicKey||!sameReviewedDiaryRow(log,review.local))return
+    try{
+      const server=await readClassicAccount()
+      if(classicDraftRef.current!==draft||!sameReviewedDiaryRow(server,review.server)||!sameReviewedDiaryRow(latestClassicLogRef.current,review.local))throw Error('Workout changed again. Review the versions.')
+      if(choice==='device'&&(!server||server.completed_at))throw Error('Missing or completed workouts cannot be overwritten. Use workout history corrections or start a new workout.')
+      const archive=readOfflineState(session.user.id,'classic-draft-recovery-v1',[])
+      if(!writeOfflineState(session.user.id,'classic-draft-recovery-v1',[{key:classicKey,workout:log,base:draft.base,savedAt:new Date().toISOString()},...(Array.isArray(archive)?archive:[])]))throw Error('Could not preserve the recovery copy.')
+      const next=choice==='device'?log:normalizeLog(server?.workout||null,workoutProgramId,week,lift,tm)
+      const base=classicBase(server)
+      localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(base,next,choice==='device')))
+      classicDraftRef.current={key:classicKey,base,dirty:choice==='device',loaded:next}
+      setClassicReview(null);setLog(next);setSaveState(choice==='device'?'Saved draft — tap Save draft or Finish':'Saved')
+    }catch(error){setSaveState(error.message)}
+  }
   const saveWorkout = async (complete=false) => {
-    if (!session?.user) return null
+    if(!session?.user||classicSaveLock.current||erasedOnDevice(session.user.id))return null
+    const owner=session.user.id,draft=classicDraftRef.current
+    if(!draft||draft.key!==classicKey){setSaveState('Workout draft not ready');return null}
+    draft.dirty=true
+    try{localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(draft.base,log,true)))}
+    catch{setSaveState('Draft storage unavailable — keep this workout open');return null}
+    if(navigator.onLine===false){setSaveState('Saved on device — reconnect to save');return null}
+    if(draft.base.kind==='unknown'){setSaveState('Saved draft — review needed');return null}
+    classicSaveLock.current=true
     setSaveState('Saving…')
-    const now = new Date().toISOString()
+    try{
+    const now=new Date().toISOString()
     const classicTrack=trackedProgramsInfo.find(info=>info.kind==='classic'&&info.programId===workoutProgramId)
-    const payload = {
-      ...log,complete,savedAt:now,week,lift,phase:plan.phase,program:workoutProgram.name,
-      ...(classicTrack?{
-        tracking_program_key:classicTrack.key,
-        tracking_workout_key:`${classicTrack.key}|w${week}|${String(lift).toLowerCase()}`
-      }:{})
-    }
-
-    // Classic workout_logs has one row per program/week/lift. When a new tracked
-    // run starts over, detach the old completed durable session before reusing
-    // that legacy row so historical runs remain intact.
-    if(classicTrack){
-      const {data:priorLegacy}=await supabase.from('workout_logs').select('id,completed_at')
-        .eq('user_id',session.user.id).eq('program',workoutProgram.dbName).eq('week',week).eq('lift',lift).maybeSingle()
-      if(priorLegacy?.id && priorLegacy.completed_at && new Date(priorLegacy.completed_at).getTime()<new Date(classicTrack.startedAt||0).getTime()){
-        await supabase.from('training_sessions').update({legacy_log_id:null}).eq('legacy_log_id',priorLegacy.id).not('completed_at','is',null)
-      }
-    }
-
-    const {data,error} = await supabase.from('workout_logs').upsert({
-      user_id:session.user.id,
-      program:workoutProgram.dbName,
-      week,
-      lift,
-      workout_date:localDateKey(),
-      workout:payload,
-      completed_at:complete ? now : null,
-      updated_at:now,
-    },{onConflict:'user_id,program,week,lift'}).select().single()
-
-    if (error || !data) {
-      setSaveState('Save failed')
+    const payload={...log,complete,savedAt:now,week,lift,phase:plan.phase,program:workoutProgram.name,
+      ...(classicTrack?{tracking_program_key:classicTrack.key,tracking_workout_key:`${classicTrack.key}|w${week}|${String(lift).toLowerCase()}`}:{})}
+    const workoutMetrics=metricsForWorkout(payload,workoutProgramId,week,lift)
+    const sharedId=sharedWorkoutActive&&activeSession?activeSession.id:null
+    const row={user_id:owner,program:workoutProgram.dbName,week,lift,workout_date:localDateKey(),workout:payload,completed_at:complete?now:null,updated_at:now}
+    const historyRow={user_id:owner,shared_session_id:sharedId,title:lift+' Day',program:workoutProgram.dbName,week,primary_lift:lift,session_date:row.workout_date,workout:payload,total_volume:Math.round(workoutMetrics.volume),estimated_1rm:workoutMetrics.estimated1rm||null,bodyweight:Number(payload.bodyweight||0)||null,completed_at:row.completed_at,updated_at:now}
+    const sharedRow=sharedId?{session_id:sharedId,user_id:owner,workout:withoutExerciseFeedback(payload),total_volume:historyRow.total_volume,estimated_1rm:historyRow.estimated_1rm,completed_at:row.completed_at,updated_at:now}:null
+    const result=await supabase.rpc('workset_save_classic_workout',{p_log:row,p_base:draft.base,p_history:historyRow,p_shared:sharedRow,p_restart_after:classicTrack?.startedAt||null})
+    const data=result.data?.log,durableSession=result.data?.session
+    if(result.error||!data?.id||!durableSession?.id||data.user_id!==owner||durableSession.user_id!==owner){
+      if(classicDraftRef.current===draft)setSaveState(result.error?.code==='40001'?'Saved draft — review needed':'Saved draft — server save not confirmed')
       return null
     }
-
-    await saveSharedResult(payload)
-
-    // Platform v2 dual-write. If the new tables are not deployed yet, legacy saving still succeeds.
-    const workoutMetrics = metricsForWorkout(payload,workoutProgramId,week,lift)
-    const {data:durableSession} = await supabase.from('training_sessions').upsert({
-      legacy_log_id:data.id,
-      user_id:session.user.id,
-      shared_session_id:sharedWorkoutActive && activeSession ? activeSession.id : null,
-      title:lift + ' Day',
-      program:workoutProgram.dbName,
-      week,
-      primary_lift:lift,
-      session_date:localDateKey(),
-      workout:payload,
-      total_volume:Math.round(workoutMetrics.volume),
-      estimated_1rm:workoutMetrics.estimated1rm || null,
-      bodyweight:Number(payload.bodyweight || 0) || null,
-      started_at:data.created_at || now,
-      completed_at:complete ? now : null,
-      updated_at:now,
-    },{onConflict:'legacy_log_id'}).select().maybeSingle()
+    if(erasedOnDevice(owner)||activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
 
     if (complete && durableSession && profile?.community_opt_in) {
-      await supabase.from('community_activity').upsert({
+      try{await supabase.from('community_activity').upsert({
         user_id:session.user.id,
         training_session_id:durableSession.id,
         display_name:profile?.community_display_name || profile?.display_name || session.user.email?.split('@')[0] || 'Member',
@@ -3267,13 +3342,20 @@ function App() {
           estimated_1rm:workoutMetrics.estimated1rm || null,
           bodyweight:profile?.community_share_bodyweight ? (Number(payload.bodyweight || 0) || null) : null
         }
-      },{onConflict:'training_session_id'})
+      },{onConflict:'training_session_id'})}catch{/* optional sharing */}
     }
 
-    setLog(payload)
+    if(erasedOnDevice(owner)||activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
+    const newer=latestClassicLogRef.current!==log
+    const retained=newer?latestClassicLogRef.current:payload
+    draft.base=classicBase(data);draft.dirty=newer;draft.loaded=retained
+    try{localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(draft.base,retained,newer)))}catch{}
+    setLog(retained)
     setHistory(rows => [data,...rows.filter(row => row.id !== data.id && !(row.program === workoutProgram.dbName && row.week === week && row.lift === lift))])
-    setSaveState('Saved')
-    return {...data,durableSession}
+    setSaveState(newer?'Saved draft — newer edits retained':'Saved')
+    return newer?null:{...data,durableSession}
+    }catch(error){if(classicDraftRef.current===draft)setSaveState('Saved draft — server save not confirmed');return null}
+    finally{classicSaveLock.current=false}
   }
 
   useEffect(() => {
@@ -3324,17 +3406,17 @@ function App() {
   const cancelClassicWorkout = async () => {
     if(!session?.user || classicCancelling)return
     setClassicCancelling(true)
-    const cacheKey=`wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`
-    try { localStorage.removeItem(cacheKey) } catch {}
-
-    const {data:existing}=await supabase.from('workout_logs').select('id,completed_at')
-      .eq('user_id',session.user.id).eq('program',workoutProgram.dbName).eq('week',week).eq('lift',lift).maybeSingle()
-
-    if(existing?.id && !existing.completed_at){
-      await supabase.from('training_sessions').delete().eq('legacy_log_id',existing.id).is('completed_at',null)
-      await supabase.from('workout_logs').delete().eq('id',existing.id).is('completed_at',null)
-      setHistory(rows=>rows.filter(row=>row.id!==existing.id))
-    }
+    const draft=classicDraftRef.current
+    try{
+      if(!draft||draft.key!==classicKey||draft.base.kind==='unknown'||navigator.onLine===false)throw Error('Reconnect and review the draft before cancelling.')
+      if(draft.base.kind==='update'){
+        const {data,error}=await supabase.rpc('workset_cancel_classic_workout',{p_id:draft.base.id,p_revision:draft.base.updatedAt})
+        if(error||data!==true)throw Error('Workout changed; review before cancelling.')
+        setHistory(rows=>rows.filter(row=>row.id!==draft.base.id))
+      }
+      localStorage.removeItem(classicKey)
+      draft.dirty=false;draft.base={kind:'insert'}
+    }catch(error){setSaveState(error.message);setClassicCancelConfirm(false);setClassicCancelling(false);return}
 
     setLog(makeLog(workoutProgramId,week,lift,tm))
     setSaveState('Saved')
@@ -3829,6 +3911,7 @@ function App() {
   const meNavActive=['me','history','progress','admin'].includes(activeTab)||(activeTab==='nutrition'&&window.history.state?.nutritionFrom==='me')
   if (authLoading) return <div className="loading-screen">Loading Workset…</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
+  if(rawSession&&accountAccess.route!=='active'&&!localOnly)return <AccountAccessScreen access={accountAccess} onSignOut={async()=>{const {error}=await supabase.auth.signOut({scope:'local'});if(error)throw error;clearOfflineSession();setWorksetAccountOwner(null);setSession(null)}}/>
   if (!session) return <AuthScreen />
   if(startupError&&dataLoading)return <main className="workset-crash-screen" role="alert"><h1>WorkSet couldn’t open your workouts</h1><p>{startupError}</p><button type="button" onClick={()=>{setStartupError('');setStartupRetry(v=>v+1)}}>Try again</button><small>Your saved workouts have not been deleted.</small></main>
   if(loadedDataOwner!==session.user.id)return <div className="loading-screen" role="status">Loading your workouts…</div>
@@ -4415,6 +4498,8 @@ function App() {
             </details>
 
             <div className="save-line">● {saveState}</div>
+            {saveState!=='Saved'&&saveState!=='Saving…'&&<div className="row-actions"><button type="button" className="secondary-action" onClick={()=>saveWorkout(false)}>Save draft</button><button type="button" className="secondary-action" onClick={reviewClassicDraft}>Review versions</button></div>}
+            {classicReview?.key===classicKey&&<section className="nutrition-review-alert"><strong>Classic workout draft</strong><details><summary>Device version</summary><pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(classicReview.local,null,2)}</pre></details><details><summary>Account version</summary><pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(classicReview.server?.workout||null,null,2)}</pre></details>{classicReview.server&&!classicReview.server.completed_at&&<button type="button" onClick={()=>resolveClassicDraft('device')}>Keep device progress</button>}<button type="button" onClick={()=>resolveClassicDraft('account')}>Keep account and preserve recovery copy</button><button type="button" onClick={()=>setClassicReview(null)}>Review later</button></section>}
             {!log.complete&&<button type="button" className="secondary-action cancel-workout-button" onClick={()=>setClassicCancelConfirm(true)}>Cancel workout</button>}
             {classicCancelConfirm&&<DialogPortal label="Cancel this workout?" onDismiss={()=>{if(!classicCancelling)setClassicCancelConfirm(false)}}><section className="cancel-workout-confirm">
               <strong>Cancel this workout?</strong>
@@ -4812,7 +4897,26 @@ function App() {
             displayName={displayName} onSaveDisplayName={saveDisplayName}
             onOpenHistory={()=>openHistory()}
             onReviewLatest={(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id)?()=>openHistory(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id):null}
+            accountAccess={accountAccess}
             onOpenNutrition={openNutrition}
+            onWorkoutConflictResolved={async review=>{
+              const owner=session.user.id
+              if(workoutReadOwnerRef.current!==owner||review.local?.user_id!==owner)return
+              if(['one_rep_maxes','training_maxes'].includes(review.table)){
+                setStartupRetry(value=>value+1)
+                return
+              }
+              const id=review.local.id
+              if(review.table==='planned_workouts'){
+                setPlannedToday(row=>row?.id===id?null:row)
+                setResumeStandalonePlan(row=>row?.id===id?null:row)
+                clearActiveWorkoutId(owner,id)
+              }else if(review.table==='training_sessions'){
+                setCompletedTrainingSessions(rows=>rows.filter(row=>row.id!==id))
+                setTodayCompletedWorkouts(rows=>rows.filter(row=>row.id!==id))
+              }
+              await Promise.all([refreshPlannedToday(),refreshOneRmCandidates()])
+            }}
             onOpenProgress={()=>openProgress('Overview')}
             onOpenWeight={()=>openTrack('measurements')}
             onOpenPrograms={()=>navigateTo('program')}

@@ -28,6 +28,12 @@ Deno.serve(async(req:Request)=>{
   const {data:userData,error:authError}=await publicClient.auth.getUser(jwt);
   const caller=userData?.user?.id;
   if(authError||!caller)return output({status:"unauthorized"},401);
+  // Check current account and session before privileged notification lookup.
+  try {
+    const scoped=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:`Bearer ${jwt}`}}});
+    const {data:active,error:gateError}=await scoped.rpc("workset_edge_account_active");
+    if(gateError||active!==true)return output({status:"account_unavailable"},403);
+  } catch { return output({status:"account_unavailable"},403); }
 
   let payload:Record<string,unknown>;
   try{payload=await req.json()}catch{return output({status:"invalid_request"},400)}

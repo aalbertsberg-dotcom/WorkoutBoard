@@ -1,3 +1,6 @@
+import {ContentReport,AdminContentReports} from './ContentReport.jsx'
+import {BlockMember} from './BlockMember.jsx'
+import {AdminDeletionRequests} from './AccountDeletionRequest.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {ProgramSuggestions} from './TrainingGuidance.jsx'
 import SmartProgramBuilder from './SmartProgramBuilder.jsx'
@@ -156,14 +159,17 @@ export function PlatformProgress({
   const [communityDeleteId,setCommunityDeleteId] = useState(null)
   const [communityDeleteBusy,setCommunityDeleteBusy] = useState(false)
 
+  const communityLoadVersion=useRef(0)
   const loadData = async () => {
     if (!session?.user) return
+    const version=++communityLoadVersion.current
     if(navigator.onLine===false){
       const cached=readOfflineState(session.user.id,'progress-data',null)
       const toolsCached=readOfflineState(session.user.id,'training-tools-data',null)
       if(cached||toolsCached){
         setReady(true)
-        setCommunity(cached?.community||[])
+        // Social content needs a current block/moderation policy check.
+        setCommunity([])
         setFlexSessions(cached?.flexSessions||[])
         setMeasurements(toolsCached?.measurements||cached?.measurements||[])
         setOneRmHistory(cached?.oneRmHistory||[])
@@ -177,6 +183,7 @@ export function PlatformProgress({
       supabase.from('one_rep_max_history').select('id,lift,old_value,new_value,changed_by,change_source,recorded_at')
         .eq('user_id',session.user.id).order('recorded_at',{ascending:false}).limit(400),
     ])
+    if(version!==communityLoadVersion.current)return
     if (communityError) { setReady(false); return }
     setReady(true)
     const nextCommunity=communityRows||[]
@@ -189,14 +196,19 @@ export function PlatformProgress({
     setFlexSessions(nextSessions)
     setMeasurements(nextMeasurements)
     writeOfflineState(session.user.id,'progress-data',{
-      community:nextCommunity,
+      community:[],
       flexSessions:nextSessions,
       measurements:nextMeasurements,
       oneRmHistory:nextOneRmHistory,
     })
   }
 
-  useEffect(() => { loadData() },[session?.user?.id,effectiveMode])
+  useEffect(() => { loadData();return()=>{communityLoadVersion.current++} },[session?.user?.id,effectiveMode])
+  useEffect(()=>{
+    const changed=e=>{if(e.detail?.userId===session?.user?.id){++communityLoadVersion.current;setCommunity([]);void loadData()}}
+    window.addEventListener('workset:block-changed',changed)
+    return()=>window.removeEventListener('workset:block-changed',changed)
+  },[session?.user?.id,effectiveMode])
   useEffect(() => { setProgressSection(initialSection) },[initialSection])
 
   const selectProgressSection=section=>{
@@ -230,9 +242,13 @@ export function PlatformProgress({
     setMessage('Saving…')
     const {error}=await supabase.from('profiles').update({community_opt_in:enabled,updated_at:new Date().toISOString()}).eq('id',session.user.id)
     if(error){setReady(false);setMessage('Platform migration still needs to be run.');return}
-    if(!enabled) await supabase.from('community_activity').delete().eq('user_id',session.user.id)
     setProfile(v=>({...v,community_opt_in:enabled}))
-    setMessage(enabled?'Community sharing is on for future completed workouts.':'Community sharing is off and your community posts were removed.')
+    if(!enabled){
+      ++communityLoadVersion.current
+      setCommunity(rows=>rows.filter(row=>row.user_id!==session.user.id))
+      const {error:removeError}=await supabase.from('community_activity').delete().eq('user_id',session.user.id)
+      setMessage(removeError?'Community sharing is off and your posts are hidden from other members. Removing old posts could not be confirmed; contact support if needed.':'Community sharing is off and your community posts were removed.')
+    }else setMessage('Community sharing is on for future completed workouts.')
     await loadData()
   }
 
@@ -849,10 +865,11 @@ export function PlatformProgress({
         <div className="community-feed">{community.map(item=><article className="community-card" key={item.id}>
           <div className="community-card-head"><strong>{item.display_name}</strong><span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
           <h3>{item.title}</h3>
+          {item.user_id!==session?.user?.id&&<div className="workset-safety-actions"><ContentReport key={session?.user?.id+':'+item.id} userId={session?.user?.id} kind="community_post" contentId={item.id}/><BlockMember userId={session?.user?.id} peerId={item.user_id} peerName={item.display_name}/></div>}
           {item.user_id===session?.user?.id&&<button type="button" className="community-remove-post" onClick={()=>setCommunityDeleteId(item.id)}>Remove this post</button>}
           <div className="community-stats"><span>{item.summary?.volume?Number(item.summary.volume).toLocaleString()+' lb volume':'Workout complete'}</span>{item.summary?.estimated_1rm?<span>e1RM {Math.round(item.summary.estimated_1rm)} lb</span>:null}{item.summary?.bodyweight?<span>BW {item.summary.bodyweight} lb</span>:null}</div>
         </article>)}
-        {!community.length&&<div className="empty-state">No community workouts yet. Opt in above if you want to share completed workout summaries.</div>}</div>
+        {!community.length&&<div className="empty-state">{navigator.onLine===false?'Reconnect to view current community posts.':'No community workouts yet. Opt in above if you want to share completed workout summaries.'}</div>}</div>
         {communityDeleteId&&<DialogPortal label="Remove shared post?" onDismiss={()=>{if(!communityDeleteBusy)setCommunityDeleteId(null)}}><div className="simple-card community-delete-confirm">
           <h3>Remove this shared post?</h3>
           <p>This removes it from Community, not your workout history.</p>
@@ -1512,16 +1529,11 @@ export function PlanPage({
 
     const {error}=await supabase.rpc('cancel_program_tracking',{target_tracking_id:track.id})
     if(error){
-      // Older deployments may not have the cancelled-state RPC yet. Deleting only
-      // the paused tracking row gives the same user-facing behavior: workout history
-      // stays intact and tracking the program again starts from the beginning.
-      const fallback=await supabase.from('user_program_tracking').delete()
-        .eq('id',track.id).eq('user_id',session.user.id).eq('status','paused').select('id')
-      if(fallback.error || !fallback.data?.length){
-        setMessage(fallback.error?.message || error.message || 'Could not stop tracking this program.')
-        setCancelBusy(false)
-        return
-      }
+      // Never remove the tracking row when the server transition fails.
+      // Retrying after the backend is ready preserves the stopped-program archive.
+      setMessage('Could not stop tracking this program. Your program history is unchanged. Please try again.')
+      setCancelBusy(false)
+      return
     }
 
     setCancelPrompt(null)
@@ -2149,6 +2161,8 @@ export function AdminPanel({ programs }) {
     const totalWorkouts=users.reduce((sum,u)=>sum+Number(u.workout_count||0),0)
     return <section className="page-section">
       <AdminDashboardSummary />
+      <AdminDeletionRequests />
+      <AdminContentReports />
       <section className="summary-grid"><div><span>Users</span><strong>{users.length}</strong></div><div><span>Completed workouts</span><strong>{totalWorkouts}</strong></div></section>
       <section className="simple-card admin-feedback-inbox">
         <div className="section-heading"><div><span className="card-label">FEEDBACK INBOX</span><h3>User feedback</h3></div><b className="feedback-count">{feedback.filter(row=>row.status!=='resolved').length}</b></div>

@@ -31,7 +31,10 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let storedMaxes={squat:null,bench:197.33,deadlift:261.33,press:160}
   let storedAliases=[]
   let correctedSession=null
+  const initialCorrectionRevision='2026-12-15T10:00:00.000001+00:00'
   let finishedTestSession=null
+  let storedRunnerPlan=null
+  const runnerRevision='2026-12-15T10:00:00.000001+00:00'
   const workoutWrites=[]
   const maxWrites=[]
   const trackingWrites=[]
@@ -93,25 +96,45 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       }else await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(matches?[scheduleRow]:[])})
       return
     }
+    if(method==='POST'&&url.includes('/rpc/workset_complete_workout')){
+      const {p_plan,p_plan_base,p_session,p_shared}=req.postDataJSON()
+      expect(p_plan.user_id).toBe(userId);expect(p_session.user_id).toBe(userId)
+      expect(p_plan.id).toBe(p_session.planned_workout_id)
+      if(storedRunnerPlan&&p_plan_base.kind==='update'&&storedRunnerPlan.updated_at!==p_plan_base.updatedAt){
+        await route.fulfill({status:409,contentType:'application/json',headers,body:JSON.stringify({code:'40001',message:'Plan changed'})});return
+      }
+      if(!finishedTestSession){finishedTestSession=p_session;workoutWrites.push(p_session)}
+      storedRunnerPlan=p_plan
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({committed:true,session_id:p_session.id})});return
+    }
     if(withStartedStrength&&method==='POST'&&url.includes('/rest/v1/training_sessions')){
       const payload=req.postDataJSON()
       finishedTestSession=Array.isArray(payload)?payload[0]:payload
       workoutWrites.push(finishedTestSession)
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
-      await route.fulfill({status:201,contentType:'application/json',headers,body:JSON.stringify(singular?{id:finishedTestSession.id}:[{id:finishedTestSession.id}])})
+      await route.fulfill({status:201,contentType:'application/json',headers,body:JSON.stringify(singular?finishedTestSession:[finishedTestSession])})
       return
     }
     if(withStartedStrength&&method==='GET'&&url.includes('/rest/v1/training_sessions')&&url.includes('planned_workout_id=eq.')){
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(finishedTestSession?[{id:finishedTestSession.id}]:[])})
       return
     }
+    if((withStartedStrength||withStartedWalk||withOvernightWalk)&&method==='PATCH'&&url.includes('/rest/v1/planned_workouts')){
+      const params=new URL(url).searchParams;
+      const patch=req.postDataJSON();
+      if(!storedRunnerPlan||params.get('id')!=='eq.'+storedRunnerPlan.id||params.get('user_id')!=='eq.'+userId||params.get('updated_at')!=='eq.'+storedRunnerPlan.updated_at){
+        await route.fulfill({status:200,contentType:'application/json',headers,body:'[]'});return
+      }
+      storedRunnerPlan={...storedRunnerPlan,...patch};
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([storedRunnerPlan])});return
+    }
     if(withStartedStrength && method==='GET' && url.includes('/rest/v1/planned_workouts')){
-      if(finishedTestSession){await route.fulfill({status:200,contentType:'application/json',headers,body:'[]'});return}
+      if(finishedTestSession&&!new URL(url).searchParams.has('id')){await route.fulfill({status:200,contentType:'application/json',headers,body:'[]'});return}
       const now=new Date().toISOString()
       const row={
         id:'00000000-0000-4000-8000-000000000099',user_id:userId,
         title:'Strength set test',scheduled_date:now.slice(0,10),status:'started',
-        created_at:now,updated_at:now,source_program_name:'Test Workout',
+        created_at:runnerRevision,updated_at:runnerRevision,source_program_name:'Test Workout',
         workout:{version:2,type:'flexible',standalone:true,started_explicitly:true,
           exercises:[{id:'test-press',name:'Strict press',prescription:'4x4',
             done:false,setProgress:[
@@ -123,8 +146,10 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
           metcon:{activity:'',duration:'',distance:''}}
       }
       if(withAlternatingStrength)row.workout.exercises.push({id:'test-row',name:'Dumbbell Row',prescription:'3x10',done:false,setProgress:[1,2,3].map(set=>({set,reps:10,done:false,weight:'45'}))})
+      storedRunnerPlan??=row;
+      const requestedId=new URL(url).searchParams.get('id');
       await route.fulfill({status:200,contentType:'application/json',headers,
-        body:JSON.stringify([row])})
+        body:JSON.stringify(!requestedId||requestedId==='eq.'+storedRunnerPlan.id?[storedRunnerPlan]:[])})
       return
     }
     if(withOvernightWalk && method==='GET' && url.includes('/rest/v1/planned_workouts')){
@@ -134,16 +159,17 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       const now=new Date().toISOString()
       const row={id:'00000000-0000-4000-8000-000000000007',user_id:userId,
         title:'Walk',scheduled_date:y,status:'started',
-        created_at:new Date(Date.now()-30*60*1000).toISOString(),updated_at:now,
+        created_at:new Date(Date.now()-30*60*1000).toISOString(),updated_at:runnerRevision,
         workout:{version:2,type:'flexible',standalone:true,started_explicitly:true,
           quick_cardio:true,quick_cardio_kind:'walk',exercises:[],
           quick_timer_started_at:new Date(Date.now()-60*1000).toISOString(),
           quick_timer_elapsed_seconds:40,
           metcon:{activity:'Walk',intensity:'Light',duration:'',distance:''}}
       }
-      const isPreviousDateRequest=url.includes('scheduled_date=eq.'+y)
+      storedRunnerPlan??=row;
+      const isPreviousDateRequest=url.includes('scheduled_date=eq.'+y)||url.includes('id=eq.'+row.id)
       await route.fulfill({status:200,contentType:'application/json',headers,
-        body:JSON.stringify(isPreviousDateRequest?[row]:[])})
+        body:JSON.stringify(isPreviousDateRequest?[storedRunnerPlan]:[])})
       return
     }
     if(withStartedWalk && method==='GET' && url.includes('/rest/v1/planned_workouts')){
@@ -151,7 +177,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       const row={
         id:'00000000-0000-4000-8000-000000000002',user_id:userId,
         title:'Walk',scheduled_date:now.slice(0,10),status:'started',
-        created_at:now,updated_at:now,
+        created_at:runnerRevision,updated_at:runnerRevision,
         workout:{
           version:2,type:'flexible',standalone:true,started_explicitly:true,
           quick_cardio:true,quick_cardio_kind:'walk',
@@ -173,12 +199,17 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
           {set:1,done:true,weight:40+i*5,actual_reps:10}
         ]}]}
       }))
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(finishedTestSession?[finishedTestSession,...rows]:rows)})
+      const id=new URL(url).searchParams.get('id');
+      const list=finishedTestSession?[finishedTestSession,...rows]:rows;
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(id?list.filter(row=>'eq.'+row.id===id):list)})
       return
     }
-    if(withStrengthSession && method==='POST' && url.includes('/rpc/update_my_training_session')){
+    if(withStrengthSession && method==='POST' && url.includes('/rpc/workset_correct_training_session')){
       const d=req.postDataJSON()
-      correctedSession={title:d.new_title,workout:d.new_workout,total_volume:d.new_total_volume,estimated_1rm:d.new_estimated_1rm,bodyweight:d.new_bodyweight}
+      if(d.expected_revision!==(correctedSession?.updated_at||initialCorrectionRevision)){
+        await route.fulfill({status:409,contentType:'application/json',headers,body:JSON.stringify({code:'40001',message:'Workout changed on another device'})});return
+      }
+      correctedSession={title:d.new_title,workout:d.new_workout,total_volume:d.new_total_volume,estimated_1rm:d.new_estimated_1rm,bodyweight:d.new_bodyweight,updated_at:new Date().toISOString()}
       await route.fulfill({status:200,contentType:'application/json',headers,body:'null'})
       return
     }
@@ -203,7 +234,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       const row={
         id:'00000000-0000-4000-8000-000000000004',user_id:userId,
         title:'Bench workout',primary_lift:'Bench',program:'Test strength',
-        session_date:now.slice(0,10),completed_at:now,legacy_log_id:null,
+        session_date:now.slice(0,10),completed_at:now,legacy_log_id:null,updated_at:initialCorrectionRevision,
         total_volume:990,estimated_1rm:0,
         workout:{version:2,type:'flexible',exercises:[
           {id:'bench',name:'Bench Press',result:'',setProgress:[
@@ -238,10 +269,18 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       await route.fulfill({status:200,contentType:'application/json',headers,body:'null'})
       return
     }
+    if(method==='POST'&&url.includes('/rpc/workset_save_strength_maxes')){
+      const {p_one,p_training,p_one_base,p_training_base}=req.postDataJSON()
+      expect(p_one.user_id).toBe(userId);expect(p_training.user_id).toBe(userId)
+      expect(['insert','update']).toContain(p_one_base.kind)
+      expect(['insert','update']).toContain(p_training_base.kind)
+      maxWrites.push(p_one);storedMaxes={...storedMaxes,...p_one}
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({committed:true,user_id:userId})});return
+    }
     if(withMissingMaxes && url.includes('/rest/v1/one_rep_maxes')){
       if(method==='POST'){const payload=req.postDataJSON();const row=Array.isArray(payload)?payload[0]:payload;maxWrites.push(row);storedMaxes={...storedMaxes,...row};await route.fulfill({status:201,contentType:'application/json',headers,body:'[]'});return}
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
-      const row={user_id:userId,...storedMaxes}
+      const row={user_id:userId,updated_at:'2026-12-15T10:00:00Z',...storedMaxes}
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(singular?row:[row])});return
     }
     if(withMissingMaxes && url.includes('/rest/v1/program_versions')&&method==='POST'){
@@ -254,7 +293,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     }
     if(withAdmin && url.includes('/rest/v1/one_rep_maxes')){
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
-      const row={user_id:userId,...storedMaxes}
+      const row={user_id:userId,updated_at:'2026-12-15T10:00:00Z',...storedMaxes}
       await route.fulfill({status:200,contentType:'application/json',headers,
         body:JSON.stringify(singular?row:[row])})
       return
@@ -2034,3 +2073,224 @@ test('Free Workout hub opens from real signed-in Today and returns without creat
  expect(writes).toEqual([]);
  expect(errors).toEqual([]);
 });
+
+test('Account deletion preview is not exposed in the ordinary application before backend activation',async({page})=>{
+ await signedIn(page)
+ const requests=[]
+ page.on('request',req=>{if(/account.deletion|workset_request_account_deletion/.test(req.url()))requests.push(req.url())})
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ await page.locator('[data-me-section="security"] .me-section-toggle').click()
+ await expect(page.getByRole('region',{name:'Account deletion and recovery'})).toHaveCount(0)
+ await expect(page.getByRole('button',{name:'Request account deletion'})).toHaveCount(0)
+ await expect(page.getByRole('button',{name:'Send password reset'})).toBeVisible()
+ expect(requests).toEqual([])
+})
+
+test('Account deletion recovery choices require password and explicit consent',async({page})=>{
+ await page.goto('/tests/fixtures/account-deletion.html')
+ const panel=page.getByRole('region',{name:'Account deletion and recovery'})
+ const status=page.getByLabel('Confirmed account status')
+ await expect(status).toHaveText('active')
+ await panel.getByRole('button',{name:'Delete with 30-day recovery'}).click()
+ const submit=panel.getByRole('button',{name:'Delete with 30-day recovery'})
+ await expect(submit).toBeDisabled()
+ await panel.getByLabel('Confirm your current password').fill('wrong')
+ await panel.getByRole('checkbox').check()
+ await submit.click()
+ await expect(status).toHaveText('unknown')
+ await expect(panel.getByRole('button',{name:'Permanently delete now'})).toHaveCount(0)
+ await panel.getByRole('button',{name:'Check account status'}).click()
+ await expect(status).toHaveText('active')
+ await panel.getByRole('button',{name:'Delete with 30-day recovery'}).click()
+ await panel.getByLabel('Confirm your current password').fill('fixture-password')
+ await panel.getByRole('checkbox').check()
+ await submit.click()
+ await expect(status).toHaveText('scheduled')
+ await expect(panel.getByText(/Recovery deadline/)).toBeVisible()
+ await panel.getByRole('button',{name:'Restore my account'}).click()
+ await panel.getByLabel('Confirm your current password').fill('fixture-password')
+ await panel.getByRole('checkbox').check()
+ await panel.getByRole('button',{name:'Restore my account'}).click()
+ await expect(status).toHaveText('active')
+ await panel.getByRole('button',{name:'Permanently delete now'}).click()
+ await panel.getByLabel('Confirm your current password').fill('fixture-password')
+ await panel.getByRole('checkbox').check()
+ await panel.getByRole('button',{name:'Permanently delete now'}).click()
+ await expect(status).toHaveText('purging')
+ await expect(panel.getByText('Permanent deletion in progress')).toBeVisible()
+ await expect(panel.getByRole('button',{name:'Restore my account'})).toHaveCount(0)
+})
+
+test('Verified account erasure cleans real IndexedDB and two browser tabs without touching another account',async({page,context})=>{
+ const A='f4000000-0000-4000-8000-000000000001',B='f4000000-0000-4000-8000-000000000002'
+ const other=await context.newPage()
+ try{
+  await page.goto('/tests/fixtures/account-deletion.html')
+  await other.goto('/tests/fixtures/account-deletion.html')
+  await page.evaluate(async({A,B})=>{
+   const q=await import('/src/offline.js'),d=await import('/src/durableStore.js')
+   q.setOfflineSyncOwner(A)
+   await q.queueUpsert({userId:A,table:'planned_workouts',payload:{id:'plan-a',user_id:A},baseRevision:{kind:'insert'}})
+   await d.persistWorkoutDraft(A,'plan-a',{note:'private A'})
+   q.setOfflineSyncOwner(B)
+   await q.queueUpsert({userId:B,table:'planned_workouts',payload:{id:'plan-b',user_id:B},baseRevision:{kind:'insert'}})
+   await d.persistWorkoutDraft(B,'plan-b',{note:'private B'})
+   q.setOfflineSyncOwner(null)
+   for(const id of [A,B])localStorage.setItem('workset:device-nutrition:v1:'+id,'raw private nutrition')
+   localStorage.setItem('workset:device-erasure-receipt:v1:'+A,'ab'.repeat(32))
+   sessionStorage.setItem('workset:message-drafts:'+A,'private A')
+  },{A,B})
+  await other.evaluate(({A,B})=>{
+   sessionStorage.setItem('workset:message-drafts:'+A,'private A second tab')
+   sessionStorage.setItem('workset:message-drafts:'+B,'private B second tab')
+  },{A,B})
+  const first=await page.evaluate(async({A,B})=>{
+   const e=await import('/src/deviceErasure.js'),c=await import('/src/deviceErasureCleanup.js'),d=await import('/src/durableStore.js'),q=await import('/src/offline.js')
+   if((await d.readOwnedDurableDrafts(A)).length!==1)throw Error('Expected actual IndexedDB draft before cleanup')
+   const rejected=await e.checkDeviceReceipt({id:A,client:{rpc:async()=>({data:false})}})
+   if(rejected||e.erasedOnDevice(A))throw Error('Unconfirmed deletion changed local state')
+   await e.checkDeviceReceipt({id:A,client:{rpc:async()=>({data:true})}})
+   const result=await c.cleanupVerifiedDeviceOwner(A)
+   return {complete:result.complete,aDrafts:(await d.readOwnedDurableDrafts(A)).length,bDrafts:(await d.readOwnedDurableDrafts(B)).length,
+    aQueue:await q.readOwnedRecoveryQueue(A),bQueue:await q.readOwnedRecoveryQueue(B),aNutrition:localStorage.getItem('workset:device-nutrition:v1:'+A),bNutrition:localStorage.getItem('workset:device-nutrition:v1:'+B),
+    proof:localStorage.getItem(e.receiptPrefix+A),marker:e.erasedOnDevice(A)}
+  },{A,B})
+  expect(first).toMatchObject({complete:true,aDrafts:0,bDrafts:1,aQueue:[],aNutrition:null,bNutrition:'raw private nutrition',proof:null,marker:true})
+  expect(first.bQueue).toHaveLength(1)
+  const second=await other.evaluate(async({A,B})=>{
+   const e=await import('/src/deviceErasure.js'),c=await import('/src/deviceErasureCleanup.js'),d=await import('/src/durableStore.js'),q=await import('/src/offline.js'),m=await import('/src/messagePresentation.js')
+   q.setOfflineSyncOwner(null)
+   if(!e.erasedOwners().includes(A))throw Error('Missing cross-tab marker')
+   const result=await c.cleanupVerifiedDeviceOwner(A)
+   m.writeMessageDrafts(A,{chat:'stale'})
+   const saved=await d.persistWorkoutDraft(A,'plan-a',{note:'stale'})
+   let queued=false
+   try{await q.queueUpsert({userId:A,table:'planned_workouts',payload:{id:'plan-a',user_id:A}});queued=true}catch{}
+   return {complete:result.complete,staleDraft:saved,staleQueue:queued,aMessage:sessionStorage.getItem('workset:message-drafts:'+A),bMessage:sessionStorage.getItem('workset:message-drafts:'+B)}
+  },{A,B})
+  expect(second).toEqual({complete:true,staleDraft:false,staleQueue:false,aMessage:null,bMessage:'private B second tab'})
+ }finally{await other.close()}
+})
+
+test('Privacy policy is readable without sign-in and matches the public page',async({page})=>{
+ await page.goto('/')
+ const open=page.getByRole('button',{name:'Privacy policy',exact:true})
+ await expect(open).toBeVisible()
+ await open.click()
+ const dialog=page.getByRole('dialog',{name:'WorkSet Privacy Policy'})
+ await expect(dialog).toBeVisible()
+ await expect(dialog.getByText('Account deletion, recovery and retention',{exact:true})).toBeVisible()
+ await expect(dialog.getByText(/30-day recovery period/)).toBeVisible()
+ await dialog.getByRole('button',{name:'Close',exact:true}).click()
+ await expect(dialog).toHaveCount(0)
+ await expect(open).toBeFocused()
+ await page.goto('/privacy/index.html')
+ await expect(page.getByRole('heading',{name:'WorkSet Privacy Policy',exact:true})).toBeVisible()
+ await expect(page.getByText(/30-day recovery period/)).toBeVisible()
+})
+test('Privacy policy remains accessible in Account and Security settings',async({page})=>{
+ await signedIn(page)
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ await page.locator('[data-me-section="security"] .me-section-toggle').click()
+ await page.getByRole('button',{name:'Privacy policy',exact:true}).click()
+ const dialog=page.getByRole('dialog',{name:'WorkSet Privacy Policy'})
+ await expect(dialog.getByText('Device-only information and backups',{exact:true})).toBeVisible()
+ await page.keyboard.press('Escape')
+ await expect(dialog).toHaveCount(0)
+})
+
+test('Admin moderation queue prioritizes pending reports and verifies decisions',async({page})=>{
+ await signedIn(page,{withAdmin:true})
+ const rows=Array.from({length:27},(_,i)=>({id:'report-'+String(i+1).padStart(2,'0'),reported_user_id:'synthetic-member',content_kind:'message',reason:'spam',evidence:'Synthetic report '+(i+1),created_at:new Date(Date.UTC(2026,0,1,0,i)).toISOString(),status:'pending',resolved_at:null}))
+ rows.unshift({id:'old-resolved',reported_user_id:'other-member',content_kind:'community_post',reason:'other',evidence:'Old resolved report',created_at:'2025-01-01T00:00:00Z',status:'dismissed',resolved_at:'2025-01-02T00:00:00Z'})
+ const calls=[]
+ let rejectDecision=false
+ const moderationHeaders={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info','Access-Control-Expose-Headers':'Content-Range'}
+ await page.route(/\/rest\/v1\/workset_content_reports\?/,async route=>{
+  if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers:moderationHeaders});return}
+  const params=new URL(route.request().url()).searchParams
+  const status=params.get('status')?.replace(/^eq\./,'')
+  expect(['pending','removed','dismissed']).toContain(status)
+  const matching=rows.filter(r=>r.status===status).sort((a,b)=>status==='pending'?a.created_at.localeCompare(b.created_at):b.created_at.localeCompare(a.created_at))
+  const offset=Number(params.get('offset')||0),limit=Number(params.get('limit')||25)
+  const data=matching.slice(offset,offset+limit)
+  await route.fulfill({status:200,contentType:'application/json',headers:{...moderationHeaders,'Content-Range':data.length?offset+'-'+(offset+data.length-1)+'/'+matching.length:'*/'+matching.length},body:JSON.stringify(data)})
+ })
+ await page.route(/\/rest\/v1\/rpc\/workset_(resolve_content_report|restrict_reported_member)$/,async route=>{
+  if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers:moderationHeaders});return}
+  const args=route.request().postDataJSON()
+  calls.push(args);expect(args.p_expected_user).toBe(userId)
+  const row=rows.find(r=>r.id===args.p_report)
+  expect(row).toBeTruthy()
+  if(rejectDecision){await route.fulfill({status:403,contentType:'application/json',headers:moderationHeaders,body:JSON.stringify({code:'42501',message:'Denied'})});return}
+  if(args.p_action){row.status=args.p_action;row.resolved_at='2026-01-02T00:00:00Z'}
+  await route.fulfill({status:200,contentType:'application/json',headers:moderationHeaders,body:JSON.stringify(args.p_action||'2027-01-01T00:00:00Z')})
+ })
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Administration/}).click()
+ const queue=page.getByRole('region',{name:'Community moderation reports'})
+ await queue.getByRole('button',{name:'Load reports'}).click()
+ await expect(queue.getByText('Showing 1–25 of 27')).toBeVisible()
+ await expect(queue.getByText('Old resolved report',{exact:true})).toHaveCount(0)
+ await queue.getByRole('button',{name:'Next',exact:true}).click()
+ await expect(queue.getByText('Showing 26–27 of 27')).toBeVisible()
+ const last=queue.locator('article').filter({hasText:'Synthetic report 27'})
+ await last.getByRole('button',{name:'Remove reported content'}).click()
+ const dialog=page.getByRole('alertdialog',{name:'Confirm moderation decision'})
+ await dialog.getByRole('button',{name:'Cancel',exact:true}).click()
+ expect(calls).toHaveLength(0)
+ await last.getByRole('button',{name:'Remove reported content'}).click()
+ await dialog.getByRole('button',{name:'Confirm',exact:true}).click()
+ await expect(queue.getByRole('status')).toContainText('Reported content removed')
+ await expect(queue.getByText('Showing 26–26 of 26')).toBeVisible()
+ await queue.getByLabel('Report status').selectOption('removed')
+ const removed=queue.locator('article').filter({hasText:'Synthetic report 27'})
+ await expect(removed).toBeVisible()
+ await removed.getByRole('button',{name:'Restrict posting for 7 days'}).click()
+ await dialog.getByRole('button',{name:'Confirm',exact:true}).click()
+ await expect(queue.getByRole('status')).toContainText('Posting restricted until')
+ expect(calls.at(-1)).toMatchObject({p_report:'report-27',p_days:7})
+ await removed.getByRole('button',{name:'Lift posting restriction'}).click()
+ await dialog.getByRole('button',{name:'Confirm',exact:true}).click()
+ await expect(queue.getByRole('status')).toContainText('Posting restriction lifted')
+ await queue.getByLabel('Report status').selectOption('pending')
+ await expect(queue.getByText('Showing 1–25 of 26')).toBeVisible()
+ rejectDecision=true
+ await queue.locator('article').first().getByRole('button',{name:'Dismiss report'}).click()
+ await dialog.getByRole('button',{name:'Confirm',exact:true}).click()
+ await expect(queue.getByRole('status')).toContainText('Could not confirm this decision')
+ await expect(queue.locator('article')).toHaveCount(0)
+ await queue.getByRole('button',{name:'Load reports'}).click()
+ await expect(queue.getByText('Showing 1–25 of 26')).toBeVisible()
+})
+
+test('Combined offline account access preserves local session and locks remote writes until verified',async({page})=>{
+ await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>sessionStorage.getItem('test-offline')!=='yes'}))
+ await page.goto('/tests/fixtures/local-account-access.html')
+ const route=page.getByLabel('Account route'),result=page.getByLabel('Remote result')
+ const send=()=>page.getByRole('button',{name:'Try remote write'}).click()
+ await expect(route).toHaveText('active')
+ await send();await expect(result).toHaveText('sent 1')
+ await page.evaluate(()=>{sessionStorage.setItem('test-offline','yes');window.dispatchEvent(new Event('offline'))})
+ await expect(route).toHaveText('local-only')
+ await send();await expect(result).toHaveText('blocked 1')
+ await page.getByRole('button',{name:'Recover local session'}).click()
+ await expect(route).toHaveText('local-only')
+ await page.reload()
+ await expect(route).toHaveText('local-only')
+ await send();await expect(result).toHaveText('blocked 0')
+ await page.getByRole('button',{name:'Hold status'}).click()
+ await page.evaluate(()=>{sessionStorage.removeItem('test-offline');window.dispatchEvent(new Event('online'))})
+ await expect(route).toHaveText('checking')
+ await send();await expect(result).toHaveText('blocked 0')
+ await page.getByRole('button',{name:'Release status'}).click()
+ await expect(route).toHaveText('active')
+ await send();await expect(result).toHaveText('sent 1')
+ await page.getByRole('button',{name:'Suspend account'}).click()
+ await expect(route).toHaveText('recovery')
+ await page.evaluate(()=>{sessionStorage.setItem('test-offline','yes');window.dispatchEvent(new Event('offline'))})
+ await expect(route).toHaveText('recovery')
+ await send();await expect(result).toHaveText('blocked 1')
+})

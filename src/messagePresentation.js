@@ -1,9 +1,12 @@
+import {erasedOnDevice} from './deviceErasure.js'
 const key=id=>'workset:message-drafts:'+id
 export function readMessageDrafts(id,storage){
+ if(erasedOnDevice(id))return {}
  if(!id)return {}
  try{storage??=globalThis.sessionStorage;const value=JSON.parse(storage?.getItem(key(id))||'{}');return Object.fromEntries(Object.entries(value||{}).filter(([k,v])=>typeof k==='string'&&k.length<=100&&typeof v==='string'&&v.length<=2000&&v.trim()).slice(-30))}catch{return {}}
 }
 export function writeMessageDrafts(id,drafts,storage){
+ if(erasedOnDevice(id))return
  if(!id)return
  try{storage??=globalThis.sessionStorage;const valid=Object.entries(drafts||{}).filter(([k,v])=>k.length<=100&&typeof v==='string'&&v.length<=2000&&v.trim()).slice(-30);if(valid.length)storage?.setItem(key(id),JSON.stringify(Object.fromEntries(valid)));else storage?.removeItem(key(id))}catch{}
 }

@@ -280,6 +280,10 @@ Deno.serve(async (req: Request) => {
     const client = createClient(url, key, { auth: { persistSession: false } });
     const { data, error } = await client.auth.getUser(jwt);
     if (error || !data.user?.id) return reply(req, 401, { error: "Sign in to search foods" });
+    // Use the verified caller's token, never a service-role client. Fail closed.
+    const scoped = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${jwt}` } } });
+    const { data: active, error: gateError } = await scoped.rpc("workset_edge_account_active");
+    if (gateError || active !== true) return reply(req, 403, { error: "Account access unavailable" });
     if (!takeSlot(data.user.id)) return reply(req, 429, { error: "Too many searches. Try again in a minute." });
     let payload: any;
     try { payload = await req.json(); }

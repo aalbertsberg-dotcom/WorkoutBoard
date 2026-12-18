@@ -134,3 +134,47 @@ test('Conversation scroll stays on older messages during refresh and latest retu
  await expect(page.getByRole('button',{name:'Send',exact:true})).toBeInViewport()
  await expect.poll(async()=>{const m=await metrics();return Math.abs(m.max-m.top)<=2}).toBe(true)
 })
+
+test('Reporting and blocking a member clears the visible conversation and notifications',async({page})=>{
+ const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*'}
+ const when='2026-12-17T12:00:00Z'
+ let blocked=false,reports=0,blocks=0
+ await page.route(/\/rest\/v1\//,async route=>{
+  const req=route.request(),u=new URL(req.url()),table=u.pathname.split('/').pop()
+  const fulfill=body=>route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(body)})
+  if(req.method()==='OPTIONS')return fulfill({})
+  if(table==='workset_notifications')return fulfill(blocked?[]:[{id:'peer-notice',actor_user_id:'account-b',title:'Peer notification',body:'New message',kind:'message',created_at:when}])
+  if(table==='workset_chat_members')return fulfill(blocked?[]:[{chat_id:'chat-1',user_id:'account-a'},{chat_id:'chat-1',user_id:'account-b'}])
+  if(table==='workset_chats')return fulfill(u.searchParams.get('id')?.startsWith('eq.')?{program_group_id:null}:blocked?[]:[{id:'chat-1',kind:'direct',title:'Peer conversation',updated_at:when}])
+  if(table==='workset_chat_messages')return fulfill(blocked?[]:[{id:'peer-message',chat_id:'chat-1',sender_user_id:'account-b',body:'Synthetic reported message',created_at:when}])
+  if(table==='workset_report_content'){
+   reports++;expect(req.postDataJSON()).toEqual({p_kind:'message',p_target:'peer-message',p_reason:'spam',p_expected_user:'account-a'})
+   return fulfill('synthetic-report-receipt')
+  }
+  if(table==='workset_set_user_block'){
+   blocks++;expect(req.postDataJSON()).toMatchObject({p_peer:'account-b',p_block:true,p_expected_user:'account-a'})
+   blocked=true;return fulfill(true)
+  }
+  return fulfill(null)
+ })
+ await page.goto('/tests/fixtures/inbox-isolation.html?bell=1')
+ await expect(page.getByRole('button',{name:'1 unread WorkSet notifications'})).toBeVisible()
+ await expect(page.getByText('Peer notification',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Messages',exact:true}).click()
+ await page.getByRole('button',{name:/^Member\b/}).click()
+ await expect(page.getByText('Synthetic reported message',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Report message'}).click()
+ await page.getByLabel('Reason').selectOption('spam')
+ await page.getByRole('button',{name:'Submit report'}).click()
+ await expect(page.getByText('Report received for review.')).toBeVisible()
+ expect(reports).toBe(1)
+ await page.getByRole('button',{name:'Block member',exact:true}).click()
+ await page.getByRole('button',{name:'Confirm block'}).click()
+ await expect(page.getByText('Synthetic reported message',{exact:true})).toHaveCount(0)
+ await expect(page.getByRole('button',{name:/^Member\b/})).toHaveCount(0)
+ expect(blocks).toBe(1)
+ await expect(page.getByRole('button',{name:'0 unread WorkSet notifications'})).toBeVisible({timeout:4000})
+ await page.getByRole('button',{name:'Notifications',exact:true}).click()
+ await expect(page.getByText('No notifications yet.')).toBeVisible()
+ await expect(page.getByText('Peer notification',{exact:true})).toHaveCount(0)
+})

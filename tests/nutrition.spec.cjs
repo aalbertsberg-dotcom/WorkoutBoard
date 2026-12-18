@@ -1,5 +1,46 @@
 const {test,expect}=require('@playwright/test')
 
+ // These search/UI tests exercise real client persistence against a disposable
+ // PostgREST double, not the unresolvable smoke-test Supabase hostname.
+ // Keep the online path enabled: the revision guard must read before inserting.
+async function mockOnlineDiary(page){
+  const tables=new Map(),reads=new Set(),writes=[];
+  const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS','access-control-allow-headers':'*'};
+  const reply=(route,status,body)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
+  await page.route(/\/rest\/v1\//,async route=>{
+    const req=route.request(),url=new URL(req.url()),table=url.pathname.split('/').at(-1);
+    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+    if(!tables.has(table))tables.set(table,new Map());
+    const rows=tables.get(table);
+    const owner=url.searchParams.get('user_id')?.replace(/^eq\./,'');
+    const id=url.searchParams.get('id')?.replace(/^eq\./,'');
+    if(req.method()==='GET'){
+      if(owner&&id)reads.add(table+':'+owner+':'+id);
+      return reply(route,200,[...rows.values()].filter(row=>(!owner||row.user_id===owner)&&(!id||row.id===id)));
+    }
+    if(req.method()==='POST'){
+      const row=req.postDataJSON();
+      const guarded=['nutrition_entries','nutrition_foods','hydration_entries'].includes(table);
+      if(guarded&&(!reads.has(table+':'+row.user_id+':'+row.id)||!req.headers().prefer?.includes('resolution=ignore-duplicates')))
+        return reply(route,400,{message:'Expected owner-scoped read and insert-only replay'});
+      const key=row.id||row.user_id;
+      if(guarded&&rows.has(key))return reply(route,200,[]);
+      rows.set(key,row);writes.push({table,row});
+      return reply(route,201,[row]);
+    }
+    if(req.method()==='PATCH'){
+      const row=req.postDataJSON(),previous=rows.get(id);
+      const stamp=url.searchParams.get('updated_at')?.replace(/^eq\./,'');
+      if(!owner||!id||!stamp||!reads.has(table+':'+owner+':'+id))return reply(route,400,{message:'Expected owner-scoped revision CAS'});
+      if(!previous||previous.user_id!==owner||previous.updated_at!==stamp)return reply(route,200,[]);
+      const merged={...previous,...row};rows.set(id,merged);writes.push({table,row:merged});
+      return reply(route,200,[merged]);
+    }
+    return reply(route,405,{message:'Unexpected diary fixture method'});
+  });
+  return {writes,tables};
+}
+
 async function visitOffline(page){
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false})
@@ -55,6 +96,7 @@ test('Custom food logs macros and supports confirmation before deleting',async({
 
 
 test('Public food search matches query and empty calorie meter is not a green button',async({page})=>{
+  const {writes:diaryWrites}=await mockOnlineDiary(page);
   const calls=[];
   await page.route('https://search.openfoodfacts.org/search**',async route=>{
     const url=new URL(route.request().url());
@@ -93,6 +135,8 @@ test('Public food search matches query and empty calorie meter is not a green bu
   await page.locator('.nutrition-results button').click();
   await page.getByRole('button',{name:'Log food',exact:true}).click();
   await expect(page.locator('.nutrition-food-diary')).toContainText('Pepper Jack Cheese');
+  expect(diaryWrites.filter(({table})=>table==='nutrition_entries')).toHaveLength(1);
+  expect(diaryWrites.find(({table})=>table==='nutrition_entries').row).toMatchObject({user_id:'00000000-0000-4000-8000-000000000087'});
   const after=await meter.evaluate(node=>{
     const track=node.querySelector('.nutrient-meter-track');
     const fill=track.firstElementChild;
@@ -137,6 +181,7 @@ test('Egg search falls back to product catalog and cached results remain availab
 
 
 test('USDA nutrition is loggable while FatSecret restaurant data remains preview-only',async({page})=>{
+  await mockOnlineDiary(page);
   await page.route(/\/functions\/v1\/nutrition-search(?:\?.*)?$/,async route=>{
     await route.fulfill({status:200,contentType:'application/json',
       headers:{'access-control-allow-origin':'*','access-control-allow-headers':'authorization, apikey, content-type'},
@@ -183,6 +228,7 @@ test('USDA nutrition is loggable while FatSecret restaurant data remains preview
 
 
 test('Mobile results have one scroller, non-overlapping cards, and compact log selection',async({page})=>{
+  await mockOnlineDiary(page);
   const foods=Array.from({length:14},(_,i)=>({
     name:'Chicken breast '+(i+1),brand:'',source:'usda',source_id:'food-'+i,
     calories:165+i,protein_g:31,carbs_g:0,fat_g:4,serving_label:'100 g',can_log:true
@@ -263,6 +309,7 @@ test('Marco’s Pizza only shows matching places and clears old results when que
 });
 
 test('Food diary keeps meal selection and offers Add another or Done after logging',async({page})=>{
+  await mockOnlineDiary(page);
  await page.goto('/tests/fixtures/nutrition.html')
  await page.getByRole('button',{name:'Add food',exact:true}).click()
  await page.locator('.nutrition-custom summary').click()
@@ -287,6 +334,7 @@ test('Food diary keeps meal selection and offers Add another or Done after loggi
  await expect(page.locator('.nutrition-selection select').first()).toHaveValue('Snacks')
 })
 test('USDA verified serving sizes scale live calories and protect bad records',async({page})=>{
+  await mockOnlineDiary(page);
  const foods=[
   {name:'Egg, whole',source:'usda',source_id:'111',serving_label:'100 g',serving_grams:100,
    serving_options:[{label:'100 g',grams:100},{label:'1 large egg (50 g)',grams:50}],
@@ -827,4 +875,88 @@ test('FatSecret Premier logs verified servings locally and never writes raw rows
  await page.getByRole('button',{name:'Switch nutrition account'}).click();
  await expect(page.locator('.nutrition-food-diary')).toContainText('Bacon breakfast bowl');
  expect(writes).toEqual([]);
+});
+
+test('Offline water entries persist when a concurrent server edit causes a conflict',async({page})=>{
+ const owner='00000000-0000-4000-8000-000000000087';
+ const {tables,writes}=await mockOnlineDiary(page);
+ await page.goto('/tests/fixtures/nutrition.html');
+ const water=page.locator('.nutrition-water-card');
+ await page.getByRole('button',{name:'+ 8 oz'}).click();
+ await expect(water).toContainText('8 / 64 oz');
+ const original=writes.find(write=>write.table==='hydration_entries').row;
+ const server={...original,amount_oz:24,updated_at:new Date(Date.parse(original.updated_at)+1000).toISOString()};
+ tables.get('hydration_entries').set(original.id,server);
+ await water.locator('summary').click();
+ await water.getByRole('button',{name:'Edit',exact:true}).click();
+ await water.getByPlaceholder('Amount in oz').fill('12');
+ await water.getByRole('button',{name:'Save edit'}).click();
+ await expect(water).toContainText('12 / 64 oz');
+ await expect(page.getByText('Another device changed this entry. Your edit is preserved locally for review.',{exact:true})).toBeVisible();
+ expect(tables.get('hydration_entries').get(original.id)).toEqual(server);
+ expect(writes.filter(write=>write.table==='hydration_entries')).toHaveLength(1);
+ const pending=await page.evaluate(async({owner,id})=>{
+   const {readOwnedRecoveryQueue}=await import('/src/offline.js');
+   return (await readOwnedRecoveryQueue(owner)).find(op=>op.table==='hydration_entries'&&op.payload.id===id);
+ },{owner,id:original.id});
+ expect(pending.payload.amount_oz).toBe(12);
+ expect(pending.baseRevision).toEqual({kind:'update',updatedAt:original.updated_at});
+ expect(pending.needsReview).toBe(true);
+ await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false}));
+ await page.reload();
+ await expect(water).toContainText('12 / 64 oz');
+});
+
+test('Conflicting water edits can explicitly keep the account version without overwriting it',async({page})=>{
+ const {tables,writes}=await mockOnlineDiary(page);
+ await page.goto('/tests/fixtures/nutrition.html');
+ const water=page.locator('.nutrition-water-card');
+ await page.getByRole('button',{name:'+ 8 oz'}).click();
+ await expect(water).toContainText('8 / 64 oz');
+ const original=writes.find(write=>write.table==='hydration_entries').row;
+ const server={...original,amount_oz:24,updated_at:new Date(Date.parse(original.updated_at)+1000).toISOString()};
+ tables.get('hydration_entries').set(original.id,server);
+ await water.locator('summary').click();
+ await water.getByRole('button',{name:'Edit',exact:true}).click();
+ await water.getByPlaceholder('Amount in oz').fill('12');
+ await water.getByRole('button',{name:'Save edit'}).click();
+ await expect(water).toContainText('12 / 64 oz');
+ const review=page.getByRole('region',{name:'Saved edits needing review'});
+ await review.getByRole('button',{name:'Review 12 oz water'}).click();
+ await expect(review).toContainText('Device version');
+ await expect(review).toContainText('24 oz water');
+ await review.getByRole('button',{name:'Keep account version'}).click();
+ await expect(water).toContainText('24 / 64 oz');
+ await expect(review).toHaveCount(0);
+ expect(writes.filter(write=>write.table==='hydration_entries')).toHaveLength(1);
+ await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false}));
+ await page.reload();
+ await expect(water).toContainText('24 / 64 oz');
+ await expect(review).toHaveCount(0);
+});
+
+test('Conflicting water edits can keep the device version through a fresh conditional update',async({page})=>{
+ const {tables,writes}=await mockOnlineDiary(page);
+ await page.goto('/tests/fixtures/nutrition.html');
+ const water=page.locator('.nutrition-water-card');
+ await page.getByRole('button',{name:'+ 8 oz'}).click();
+ await expect(water).toContainText('8 / 64 oz');
+ const original=writes.find(write=>write.table==='hydration_entries').row;
+ const server={...original,amount_oz:24,updated_at:new Date(Date.parse(original.updated_at)+1000).toISOString()};
+ tables.get('hydration_entries').set(original.id,server);
+ await water.locator('summary').click();
+ await water.getByRole('button',{name:'Edit',exact:true}).click();
+ await water.getByPlaceholder('Amount in oz').fill('12');
+ await water.getByRole('button',{name:'Save edit'}).click();
+ await expect(water).toContainText('12 / 64 oz');
+ const review=page.getByRole('region',{name:'Saved edits needing review'});
+ await review.getByRole('button',{name:'Review 12 oz water'}).click();
+ await expect(review).toContainText('24 oz water');
+ await review.getByRole('button',{name:'Keep device version'}).click();
+ await expect.poll(()=>tables.get('hydration_entries').get(original.id).amount_oz).toBe(12);
+ await expect(review).toHaveCount(0);
+ expect(writes.filter(write=>write.table==='hydration_entries')).toHaveLength(2);
+ await page.reload();
+ await expect(water).toContainText('12 / 64 oz');
+ await expect(review).toHaveCount(0);
 });

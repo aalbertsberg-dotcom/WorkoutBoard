@@ -1,3 +1,4 @@
+import {erasedOnDevice} from './deviceErasure.js'
 import {confirmWorkset,noticeWorkset,DialogPortal} from './worksetDialogs'
 import {GuidanceSettings} from './TrainingGuidance.jsx'
 import {buildAccountBackup,mergeAccountBackup} from './accountBackup.js'
@@ -193,14 +194,15 @@ export function MetconTracker({value,onChange,onRemove}) {
 
 export function EditableWorkout({sessionRow,onSaved,onCancel}){
   const draftKey='workset:completed-edit:'+sessionRow.user_id+':'+sessionRow.id
-  const base=String(sessionRow.updated_at||sessionRow.completed_at||'')
+  const [base,setBase]=useState(()=>{try{const d=JSON.parse(localStorage.getItem(draftKey)||'null');if(d?.data&&typeof d.base==='string')return d.base}catch{}return String(sessionRow.updated_at||'')})
   const original=()=>({title:sessionRow.title||'Workout',workout:structuredClone(sessionRow.workout||{}),bodyweight:sessionRow.bodyweight??sessionRow.workout?.bodyweight??''})
-  const [draft,setDraft]=useState(()=>{try{const d=JSON.parse(localStorage.getItem(draftKey)||'null');if(d?.base===base&&d.data)return d.data}catch{}return original()})
+  const [draft,setDraft]=useState(()=>{try{const d=JSON.parse(localStorage.getItem(draftKey)||'null');if(d?.data&&typeof d.base==='string')return d.data}catch{}return original()})
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[localSaved,setLocalSaved]=useState(false)
   const lock=useRef(false)
+  const [review,setReview]=useState(null)
   const {title,workout,bodyweight}=draft
-  const dirty=JSON.stringify(draft)!==JSON.stringify(original())
-  useEffect(()=>{if(!dirty)return;try{localStorage.setItem(draftKey,JSON.stringify({base,data:draft}));setLocalSaved(true)}catch{setLocalSaved(false)}},[draft,dirty,draftKey,base])
+  const dirty=JSON.stringify(draft)!==JSON.stringify(original())||base!==String(sessionRow.updated_at||'')
+  useEffect(()=>{if(!dirty||erasedOnDevice(sessionRow.user_id))return;try{localStorage.setItem(draftKey,JSON.stringify({base,data:draft}));setLocalSaved(true)}catch{setLocalSaved(false)}},[draft,dirty,draftKey,base])
   const field=(key,value)=>setDraft(v=>({...v,[key]:value}))
   const change=fn=>setDraft(v=>({...v,workout:fn(v.workout)}))
   const exChange=(i,fn)=>change(v=>({...v,exercises:(v.exercises||[]).map((ex,j)=>j===i?fn(ex):ex)}))
@@ -227,10 +229,10 @@ export function EditableWorkout({sessionRow,onSaved,onCancel}){
       const getRow=()=>supabase.from('training_sessions').select('*').eq('id',sessionRow.id).eq('user_id',sessionRow.user_id).maybeSingle()
       const latest=await getRow()
       if(latest.error||!latest.data)throw Error(latest.error?.message||'Workout not found.')
-      if(sessionRow.updated_at&&latest.data.updated_at!==sessionRow.updated_at)throw Error('Workout changed on another device. Reopen it before applying corrections.')
+      if(!base||latest.data.updated_at!==base){setReview(latest.data);throw Error('Workout changed on another device. Compare the versions before saving.')}
       const nextWorkout={...workout,bodyweight:bodyweight===''?'':Number(bodyweight)}
-      const {error}=await supabase.rpc('update_my_training_session',{target_session:sessionRow.id,new_title:title.trim(),new_workout:nextWorkout,new_total_volume:metrics.volume,new_estimated_1rm:metrics.e1rm,new_bodyweight:bodyweight===''?null:Number(bodyweight)})
-      if(error)throw Error(error.message)
+      const {error}=await supabase.rpc('workset_correct_training_session',{target_session:sessionRow.id,expected_revision:base,new_title:title.trim(),new_workout:nextWorkout,new_total_volume:metrics.volume,new_estimated_1rm:metrics.e1rm,new_bodyweight:bodyweight===''?null:Number(bodyweight)})
+      if(error){if(error.code==='40001'){const changed=await getRow();if(!changed.error&&changed.data)setReview(changed.data)}throw Error(error.message)}
       const check=await getRow()
       const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x
       if(check.error||!check.data||check.data.title!==title.trim()||Number(check.data.total_volume)!==metrics.volume||Number(check.data.estimated_1rm||0)!==metrics.e1rm||JSON.stringify(canonical(check.data.workout))!==JSON.stringify(canonical(nextWorkout)))throw Error('Save sent but not verified. Reopen the workout before retrying.')
@@ -240,6 +242,20 @@ export function EditableWorkout({sessionRow,onSaved,onCancel}){
   }
   return <section className="edit-workout-card review-workout-editor" aria-label="Edit workout">
     <div className="section-heading"><div><span className="card-label">EDIT COMPLETED WORKOUT</span><h3>{sessionRow.title}</h3><small>Correct what actually happened. Your program and saved 1RMs are unchanged.</small></div></div>
+    {review&&<div className="nutrition-review-alert" aria-label="Workout correction conflict">
+      <strong>Compare workout versions</strong>
+      <p>Device draft: {title} · {metrics.volume.toLocaleString()} lb</p>
+      <p>Account version: {review.title} · {Number(review.total_volume||0).toLocaleString()} lb</p>
+      <details><summary>Review recorded workout details</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(review.workout,null,2)}</pre></details>
+      <button type="button" disabled={busy||!review.updated_at} onClick={async()=>{
+        if(!await confirmWorkset('Keep your draft and replace the reviewed workout details when you next save? Other new changes will still be checked.',{title:'Keep device draft',confirmLabel:'Keep draft'}))return;
+        setBase(String(review.updated_at));setReview(null);setNotice('Draft retained. Tap Save changes to apply it to the reviewed revision.');
+      }}>Keep device draft</button>
+      <button type="button" disabled={busy} onClick={async()=>{
+        if(!await confirmWorkset('Discard this local correction draft and use the account workout instead?',{title:'Keep account version',confirmLabel:'Discard draft'}))return;
+        clear();setReview(null);await onSaved?.(review);
+      }}>Keep account version</button>
+    </div>}
     <fieldset disabled={busy}>
     <label>Title<input value={title} onChange={e=>field('title',e.target.value)}/></label>
     {(workout.main||[]).map((s,i)=><div className="edit-set-row" key={i}><strong>Set {i+1}</strong><input type="number" min="0" inputMode="decimal" aria-label={'Main set '+(i+1)+' weight'} value={s.weight??''} onChange={e=>mainChange(i,'weight',e.target.value)}/><span>lb ×</span><input type="number" min="0" inputMode="numeric" aria-label={'Main set '+(i+1)+' reps'} value={s.actualReps??''} onChange={e=>mainChange(i,'actualReps',e.target.value)}/><span>reps</span></div>)}
