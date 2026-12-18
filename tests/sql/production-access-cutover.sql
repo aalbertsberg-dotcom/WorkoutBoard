@@ -179,3 +179,48 @@ do $$begin
 end$$;
 reset role;
 \echo 'Phase 3B canonical definitions compiled, permissions denied, Auth trigger detached (no execution)'
+
+-- Stopped-program history: fixture mirrors production status check, owner
+-- policies and the already installed active-session gate.
+create table public.user_program_tracking(id uuid primary key,user_id uuid not null references auth.users(id),status text not null,completed_at timestamptz,updated_at timestamptz default now(),constraint user_program_tracking_status_check check(status in ('tracking','paused','completed')));
+alter table public.user_program_tracking enable row level security;
+grant select,update on public.user_program_tracking to authenticated;
+create policy fixture_tracking_read on public.user_program_tracking for select to authenticated using(user_id=auth.uid());
+create policy fixture_tracking_update on public.user_program_tracking for update to authenticated using(user_id=auth.uid()) with check(user_id=auth.uid());
+create policy workset_active_account_gate on public.user_program_tracking as restrictive for all to authenticated using ((select workset_deletion_gate.current_account_active())) with check ((select workset_deletion_gate.current_account_active()));
+insert into public.user_program_tracking(id,user_id,status) values
+ ('00000000-0000-4000-8000-000000000101','00000000-0000-4000-8000-000000000001','paused'),
+ ('00000000-0000-4000-8000-000000000102','00000000-0000-4000-8000-000000000002','paused'),
+ ('00000000-0000-4000-8000-000000000103','00000000-0000-4000-8000-000000000001','tracking'),
+ ('00000000-0000-4000-8000-000000000104','00000000-0000-4000-8000-000000000001','paused');
+\ir ../../docs/release-review/program-stop-preserve-history.sql
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+select set_config('request.jwt.claims','{"session_id":"00000000-0000-4000-8000-000000000011"}',false);
+select public.cancel_program_tracking('00000000-0000-4000-8000-000000000101');
+do $$begin
+ if (select status from public.user_program_tracking where id='00000000-0000-4000-8000-000000000101') is distinct from 'cancelled' then raise exception 'Stopped history not preserved';end if;
+ begin
+  perform public.cancel_program_tracking('00000000-0000-4000-8000-000000000102');
+  raise exception 'Cross-owner transition unexpectedly succeeded';
+ exception when no_data_found then null;end;
+ begin
+  perform public.cancel_program_tracking('00000000-0000-4000-8000-000000000103');
+  raise exception 'Active tracking transition unexpectedly succeeded';
+ exception when no_data_found then null;end;
+end$$;
+select set_config('request.jwt.claims','{"session_id":"00000000-0000-4000-8000-000000000033"}',false);
+do $$begin
+ begin
+  perform public.cancel_program_tracking('00000000-0000-4000-8000-000000000104');
+  raise exception 'Expired-session transition unexpectedly succeeded';
+ exception when no_data_found then null;end;
+end$$;
+reset role;
+do $$begin
+ if (select count(*) from public.user_program_tracking)<>4 or
+ (select count(*) from public.user_program_tracking where status='cancelled')<>1 or
+ (select count(*) from public.user_program_tracking where status='paused')<>2 then raise exception 'Tracking history altered unexpectedly';end if;
+ if has_function_privilege('anon','public.cancel_program_tracking(uuid)','execute') or has_function_privilege('service_role','public.cancel_program_tracking(uuid)','execute') or not has_function_privilege('authenticated','public.cancel_program_tracking(uuid)','execute') then raise exception 'Invalid transition privileges';end if;
+end$$;
+\echo 'Stopped-program history preserved; cross-owner, active-run and expired-session transitions denied'
