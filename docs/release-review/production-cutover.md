@@ -1,0 +1,23 @@
+# Production cutover review — December 17, 2026
+
+This is a preparation record, not approval to deploy. The intended single release is the normal WorkSet website, signed Android update and TestFlight. No separate staging installation is required of the owner.
+
+## Verified baseline
+
+- PR #144 exact tested implementation 45e3a1a66b143e25ad06ed9eb11f2bb72d2eec03: 551 unit tests, 505 browser tests, SQL and both native compile jobs passed. Review current head and rerun any changed code.
+- Read-only metadata comparison of production lplybuzlgowxeszkvtqe and staging wcycxkncsnfitsgkaycq: 135 column definitions in the selected core workout, social, nutrition and photo tables match by name/type/nullability. This is not an exhaustive comparison of constraints, RLS, triggers, grants or RPC bodies.
+- Production does not have canonical deletion, blocking, moderation or reporting schemas, or any of the five sampled release RPCs; staging has all five. Production has only workset-invite-email v11 and nutrition-search v20 deployed. Staging account-deletion v3 is active; staging worker remains test-only.
+- Staging's ten deployed canonical lifecycle/gate/notice/authorization/receipt migration bodies are preserved verbatim in canonical-staging-migration-source.sql.txt with original version/name/MD5; deployed account-deletion v3 source preserved in deployed-account-deletion-v3.md. Neither is an executable deployment bundle. No secret values copied. Do not run the concatenated historical source.
+
+## Ordered implementation and activation
+
+1. Reconcile the exact staged canonical migration lineage with production baseline, including prerequisites and live RLS/constraints. Build and verify a clean reviewed migration set. Do not install the superseded alternate request/claim/drain architecture or staging fixture/ticket/dispatch functions. Include workout revision and atomic completion, strength/classic revision, canonical lifecycle/access/erasure/notice/session/receipt/final authorization, then community safety/access, erasure compatibility and content filter. Preserve existing data and owner constraints.
+2. Resolve the outstanding live synthetic-account erasure acceptance through an authorized canonical worker; do not bypass the blocked invocation or delete Auth directly. Validate integration of worker, storage, shared ownership, notices and blocked chats. Confirm exact schema on a disposable representative database before production.
+3. Prepare production-compatible account-deletion endpoint, strict server-side project and release authorization, leased scheduled worker and real Resend notice adapter. Keep disabled until reviewed; no production calls, scheduled jobs or email while preparing. Establish monitored retries and approved operator responsibility. The existing client account access flag and canonical adapter currently explicitly restrict operation to staging; a frontend merge cannot enable production account deletion. Do not remove these guards to simulate success.
+4. Owner approves production rollout and operational recovery plan. Take a verified recoverable backup/export appropriate to the actual plan and storage; confirm migration rollback/forward-fix steps and preserve records. Verify actual production provider configuration; no secrets in Git. Apply only reviewed changes and verify with nondestructive health and permissions checks. Do not erase a production user's account for testing.
+5. Enable the production-compatible client only after the backend and worker are ready. Reserve the next release version once, run all checks against that exact candidate, merge approved PR and verify web and signed Android deployment through existing workflows. Explicitly authorize TestFlight upload; validate the exact signed archive. Keep public release manual.
+6. Owner performs one consolidated test of normal WorkSet web, Android and TestFlight. Use designated disposable account for deletion verification; do not use personal account. Collect actual screenshots, reviewer accounts and App Store Connect declarations for final approval.
+
+## Unresolved
+
+Live canonical erasure rerun remains blocked, production rollout prerequisites have not been applied, and actual physical acceptance is outstanding. Prior simulator/browser tests are not real iPhone acceptance. No production or public changes made. Avoid further unrelated features.
