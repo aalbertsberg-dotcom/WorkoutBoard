@@ -15,7 +15,8 @@ Deno.serve(async req=>{
   const body=await req.json()
   if(typeof body.ticket!=='string'||body.ticket.length!==72||await rpc('workset_stage_consume_worker_ticket',{p_ticket:body.ticket})!==true)return reply(403,{code:'forbidden'})
   const deps=createCanonicalErasureDependencies({client:service,projectUrl:STAGE,enabled:true})
-  const erasure=await processAccountErasure(deps)
+  // Fixed stage labels only; no account identifiers, ticket, email, or errors.
+  const erasure=await processAccountErasure({...deps,reportDiagnostic:diagnostic=>console.warn('workset_erasure_diagnostic',JSON.stringify(diagnostic))})
   let job:any=null
   const notice=await processDeletionNotice({
    assertReady:async()=>true,
