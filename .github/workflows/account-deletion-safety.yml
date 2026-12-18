@@ -27,6 +27,10 @@ on:
       - 'tests/sql/community-reporting.sql'
       - 'tests/sql/account-deletion-request.sql'
       - 'tests/sql/account-deletion-shared-record-guard.sql'
+      - 'docs/release-review/account-access-foundation-review.sql'
+      - 'docs/release-review/phase-2-community-safety.sql'
+      - 'supabase/staging/edge-account-access.sql'
+      - 'tests/sql/production-access-cutover.sql'
       - '.github/workflows/account-deletion-safety.yml'
   workflow_dispatch:
 permissions:
@@ -149,3 +153,16 @@ jobs:
         env:
           PGPASSWORD: test-only
         run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/classic-workout-revision.sql
+
+  production-access-cutover:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify exact production access and community migration candidates
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/production-access-cutover.sql
