@@ -99,3 +99,18 @@ test('expired or absent final authorization prevents Auth deletion',async()=>{
  assert.equal((await processAccountErasure(deps)).status,'retry')
  assert.ok(!calls.includes('deleteAuth')&&!calls.includes('complete'))
 })
+
+test('retry diagnostics identify failed stage without exposing private exception data',async()=>{
+ for(const [method,stage] of [['ensureCompletionReceipt','capture_receipt'],['prepareSharedErasure','prepare_shared_records'],['listOwnedObjects','inventory_storage'],['authorizeFinalDeletion','authorize_final'],['verifyErasure','verify_references']]){
+  const diagnostics=[]
+  const {deps}=harness({[method]:async()=>{throw Error('private path or token')},reportDiagnostic:event=>diagnostics.push(event)})
+  assert.deepEqual(await processAccountErasure(deps),{status:'retry'})
+  assert.deepEqual(diagnostics,[{event:'erasure_retry',stage}])
+ }
+})
+test('diagnostic failure cannot change retry behavior or skip lease release',async()=>{
+ const {deps,calls}=harness({prepareSharedErasure:async()=>false,reportDiagnostic:()=>{throw Error('logging unavailable')}})
+ assert.deepEqual(await processAccountErasure(deps),{status:'retry'})
+ assert.ok(calls.includes('retry'))
+ assert.ok(!calls.includes('deleteAuth'))
+})
