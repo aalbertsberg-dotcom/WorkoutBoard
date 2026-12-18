@@ -114,3 +114,27 @@ do $$begin
  if (select count(*) from auth.users)<>2 or (select count(*) from auth.sessions)<>3 or exists(select 1 from workset_deletion_private.requests) then raise exception 'Fixture accounts or lifecycle unexpectedly modified';end if;
 end$$;
 \echo 'Exact passive production phase 2 migration PASS (deletion execution absent)'
+
+-- Verify the dormant Phase 3A data layer with the exact Phase 2 schema.
+\ir ../../docs/release-review/phase-3a-dormant-storage.sql
+do $$begin
+ if exists(select 1 from workset_deletion_private.requests)
+ or exists(select 1 from workset_deletion_private.completion_notices)
+ or exists(select 1 from workset_deletion_private.reauth_attempts)
+ or exists(select 1 from workset_deletion_private.final_erasure_authorizations)
+ or exists(select 1 from workset_deletion_private.device_erasure_receipts) then
+  raise exception 'Unexpected data in dormant tables';
+ end if;
+ if exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='public' and p.proname in ('workset_deletion_request','workset_deletion_claim','workset_deletion_worker','workset_deletion_request_for_session','workset_authorize_final_erasure','workset_complete_deletion_and_notice')) then
+  raise exception 'Deletion execution unexpectedly enabled';
+ end if;
+end$$;
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+select set_config('request.jwt.claims','{"session_id":"00000000-0000-4000-8000-000000000011"}',false);
+do $$begin
+ if not public.workset_edge_account_active() or (select count(*) from public.nutrition_device_daily)<>1 then raise exception 'Dormant storage altered existing user access';end if;
+end$$;
+reset role;
+\echo 'Phase 3A dormant data layer PASS (no account deletion, email or scheduler activated)'
