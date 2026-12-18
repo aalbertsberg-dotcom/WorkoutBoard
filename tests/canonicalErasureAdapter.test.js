@@ -76,8 +76,8 @@ test('composed worker, adapter and notice respect verified completion and idempo
    workset_deletion_claim:scope,
    workset_deletion_worker:{status:'purging'},
    workset_capture_deletion_receipt:true,
-   workset_prepare_shared_erasure:{directPairsScrubbed:0},
-   workset_scrub_erasure_actor_refs:true,
+   workset_prepare_shared_erasure:{groupsTransferred:0,sessionsTransferred:0,chatsTransferred:0,directPairsScrubbed:0,actorNotificationsRemoved:0},
+   workset_scrub_erasure_actor_refs:0,
    workset_erasure_inventory:{authPresent:false,objects:[]},
    workset_verify_erasure_references:{ok:true},
    workset_complete_deletion_and_notice:true
@@ -117,4 +117,32 @@ test('composed worker, adapter and notice respect verified completion and idempo
  assert.deepEqual(await processDeletionNotice(noticeDeps),{status:'idle'})
  assert.ok(calls.indexOf('workset_capture_deletion_receipt')<calls.indexOf('workset_prepare_shared_erasure'))
  assert.ok(calls.indexOf('workset_verify_erasure_references')<calls.indexOf('workset_complete_deletion_and_notice'))
+})
+
+
+test('shared preparation requires complete, nonnegative SQL count evidence',async()=>{
+ const valid={groupsTransferred:0,sessionsTransferred:0,chatsTransferred:1,directPairsScrubbed:1,actorNotificationsRemoved:0}
+ for(const [prepared,scrubbed,expected,expectedCalls] of [
+  [valid,0,true,2],
+  [valid,2,true,2],
+  [null,0,false,1],
+  [true,0,false,1],
+  [{directPairsScrubbed:0},0,false,1],
+  [{...valid,chatsTransferred:-1},0,false,1],
+  [{...valid,actorNotificationsRemoved:'0'},0,false,1],
+  [valid,null,false,2],
+  [valid,true,false,2],
+  [valid,-1,false,2]
+ ]){
+  const calls=[]
+  const client={rpc:async(name,args)=>{
+   assert.deepEqual(args,{p_account:scope.accountId,p_token:scope.leaseToken})
+   calls.push(name)
+   assert.ok(['workset_prepare_shared_erasure','workset_scrub_erasure_actor_refs'].includes(name))
+   return {data:name==='workset_prepare_shared_erasure'?prepared:scrubbed,error:null}
+  }}
+  const deps=createCanonicalErasureDependencies({client,projectUrl:stage,enabled:true})
+  assert.equal(await deps.prepareSharedErasure(scope),expected)
+  assert.equal(calls.length,expectedCalls)
+ }
 })
