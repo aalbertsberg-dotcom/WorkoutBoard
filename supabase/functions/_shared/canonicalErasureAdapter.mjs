@@ -18,9 +18,14 @@ export function createCanonicalErasureDependencies({client,projectUrl,enabled=fa
   renew:async s=>(await rpc('workset_deletion_worker',{...scoped(s),p_action:'renew'}))?.status==='purging',
   ensureCompletionReceipt:s=>rpc('workset_capture_deletion_receipt',scoped(s)),
   prepareSharedErasure:async s=>{
-   await rpc('workset_prepare_shared_erasure',scoped(s))
-   await rpc('workset_scrub_erasure_actor_refs',scoped(s))
-   return true
+   // A transport-level success is insufficient: require the canonical SQL
+   // preservation result and a nonnegative actor-reference update count.
+   const prepared=await rpc('workset_prepare_shared_erasure',scoped(s))
+   const count=value=>Number.isSafeInteger(value)&&value>=0
+   const fields=['groupsTransferred','sessionsTransferred','chatsTransferred','directPairsScrubbed','actorNotificationsRemoved']
+   if(!prepared||typeof prepared!=='object'||Array.isArray(prepared)||!fields.every(key=>Object.hasOwn(prepared,key)&&count(prepared[key])))return false
+   const scrubbed=await rpc('workset_scrub_erasure_actor_refs',scoped(s))
+   return count(scrubbed)
   },
   listOwnedObjects:async s=>(await inventory(s))?.objects,
   removeObjects:async(s,{bucket,paths})=>{
