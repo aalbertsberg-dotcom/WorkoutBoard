@@ -1529,16 +1529,11 @@ export function PlanPage({
 
     const {error}=await supabase.rpc('cancel_program_tracking',{target_tracking_id:track.id})
     if(error){
-      // Older deployments may not have the cancelled-state RPC yet. Deleting only
-      // the paused tracking row gives the same user-facing behavior: workout history
-      // stays intact and tracking the program again starts from the beginning.
-      const fallback=await supabase.from('user_program_tracking').delete()
-        .eq('id',track.id).eq('user_id',session.user.id).eq('status','paused').select('id')
-      if(fallback.error || !fallback.data?.length){
-        setMessage(fallback.error?.message || error.message || 'Could not stop tracking this program.')
-        setCancelBusy(false)
-        return
-      }
+      // Never remove the tracking row when the server transition fails.
+      // Retrying after the backend is ready preserves the stopped-program archive.
+      setMessage('Could not stop tracking this program. Your program history is unchanged. Please try again.')
+      setCancelBusy(false)
+      return
     }
 
     setCancelPrompt(null)
