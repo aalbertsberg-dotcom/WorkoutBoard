@@ -138,3 +138,44 @@ do $$begin
 end$$;
 reset role;
 \echo 'Phase 3A dormant data layer PASS (no account deletion, email or scheduler activated)'
+
+-- Extend the disposable fixture with the columns referenced by the canonical
+-- shared-record dependency inventory. No real user schema export or data.
+alter table public.program_groups add column owner_user_id uuid;
+alter table public.program_group_posts add column group_id uuid;
+alter table public.workset_chats add column program_group_id uuid;
+alter table public.program_group_invites add column group_id uuid;
+alter table public.together_invites add column session_id uuid;
+alter table public.community_activity add column training_session_id uuid;
+create table public.shared_sessions(id uuid primary key,host_user_id uuid);
+create table public.training_sessions(id uuid primary key,user_id uuid);
+create table public.program_group_members(group_id uuid,user_id uuid,joined_at timestamptz);
+create table public.program_group_results(post_id uuid,training_session_id uuid,user_id uuid);
+create table public.session_participants(session_id uuid,user_id uuid,joined_at timestamptz);
+create table public.session_results(session_id uuid,user_id uuid);
+create table public.workout_edit_audit(session_id uuid,user_id uuid);
+create table public.progress_photos(id uuid primary key,user_id uuid);
+create table public.one_rep_max_history(id uuid primary key,user_id uuid);
+alter table auth.users add column banned_until timestamptz;
+alter table storage.objects add column bucket_id text,add column name text,add column owner_id text;
+-- The new fixture-only relations are protected; do not create exposed
+-- unprotected tables even in this catalog-level acceptance.
+do $$declare t text;begin
+ foreach t in array array['shared_sessions','training_sessions','program_group_members','program_group_results','session_participants','session_results','workout_edit_audit','progress_photos','one_rep_max_history'] loop
+  execute format('alter table public.%I enable row level security',t);
+  execute format('create policy workset_active_account_gate on public.%I as restrictive for all to authenticated using ((select workset_deletion_gate.current_account_active())) with check ((select workset_deletion_gate.current_account_active()))',t);
+ end loop;
+end$$;
+\ir ../../docs/release-review/phase-3b-dormant-functions.sql
+do $$begin
+ if exists(select 1 from workset_deletion_private.requests) or (select count(*) from auth.users)<>2 or (select count(*) from auth.sessions)<>3 then raise exception 'Dormant definitions modified accounts';end if;
+ if has_schema_privilege('service_role','workset_private','USAGE') then raise exception 'Internal helper schema exposed';end if;
+end$$;
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+select set_config('request.jwt.claims','{"session_id":"00000000-0000-4000-8000-000000000011"}',false);
+do $$begin
+ if not public.workset_edge_account_active() or (select count(*) from public.nutrition_device_daily)<>1 then raise exception 'Dormant definitions altered existing user access';end if;
+end$$;
+reset role;
+\echo 'Phase 3B canonical definitions compiled, permissions denied, Auth trigger detached (no execution)'
