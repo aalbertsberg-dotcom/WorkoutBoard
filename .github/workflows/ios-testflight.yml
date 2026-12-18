@@ -94,8 +94,24 @@ jobs:
           VITE_PUBLIC_APP_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
       - name: Generate and configure iOS wrapper
         run: |
-          npx cap add ios
-          npx cap sync ios
+          # cap add generates the Xcode project before attempting CocoaPods sync.
+          # If the CDN is temporarily unavailable, retry sync without recreating
+          # the generated project. Preserve failures for incomplete scaffolding.
+          if ! npx cap add ios; then
+            test -f ios/App/App.xcodeproj/project.pbxproj
+            test -f ios/App/Podfile
+          fi
+          for attempt in 1 2 3; do
+            if npx cap sync ios; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::iOS dependency synchronization failed after three attempts"
+              exit 1
+            fi
+            echo "::warning::iOS sync failed; retrying after $((attempt * 20)) seconds"
+            sleep "$((attempt * 20))"
+          done
           WORKSET_IOS_APP_VERSION="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")" \
           WORKSET_IOS_BUILD_NUMBER="${{ github.run_number }}" \
             bash scripts/configure-ios.sh
