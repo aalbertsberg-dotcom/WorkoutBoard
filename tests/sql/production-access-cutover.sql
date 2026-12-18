@@ -69,9 +69,7 @@ insert into public.nutrition_device_daily values ('00000000-0000-4000-8000-00000
 insert into storage.objects values ('00000000-0000-4000-8000-000000000044','00000000-0000-4000-8000-000000000001');
 insert into public.community_activity(id,user_id,title) values
  ('00000000-0000-4000-8000-000000000055','00000000-0000-4000-8000-000000000002','Benign fixture post');
-\ir ../../docs/release-review/account-access-foundation-review.sql
-\ir ../../docs/release-review/phase-2-community-safety.sql
-\ir ../../supabase/staging/edge-account-access.sql
+\ir ../../docs/release-review/phase-2-passive-production.sql
 
 -- Verify all public tables and storage have both RLS and the restrictive gate.
 do $$begin
@@ -115,4 +113,4 @@ reset role;
 do $$begin
  if (select count(*) from auth.users)<>2 or (select count(*) from auth.sessions)<>3 or exists(select 1 from workset_deletion_private.requests) then raise exception 'Fixture accounts or lifecycle unexpectedly modified';end if;
 end$$;
-\echo 'Exact account access + community + Edge gate migration fixture PASS (no erasure execution)'
+\echo 'Exact passive production phase 2 migration PASS (deletion execution absent)'
