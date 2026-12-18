@@ -38,15 +38,30 @@ export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStar
    <button type="button" className="secondary-action" disabled={busy} onClick={view==='home'?onClose:back}>{view==='home'?'Close':'← Back'}</button>
   </div>
   {view==='home'&&<>
-   <button type="button" className="free-hub-featured" onClick={()=>open(wod,'home')}>
-    <span className="card-label">WORKOUT OF THE DAY</span><strong>{wod.title}</strong><Tags workout={wod}/>
-    <small>{wod.collection} · {wod.mode}</small><span className="free-hub-view">View Workout ›</span>
-   </button>
-   <button type="button" className="free-hub-action" onClick={onGenerate}><strong>Generate a Workout</strong><small>Personalized to your goals, equipment and time.</small></button>
-   <button type="button" className="free-hub-action" onClick={onBuild}><strong>Build a Workout</strong><small>Create your own workout from scratch.</small></button>
-   <div className="free-hub-bottom">
-    <button type="button" className="secondary-action" onClick={()=>{setMessage('');setView('browse')}}>Browse Workouts</button>
-    <button type="button" className="secondary-action" disabled={remaining==null||remaining===0} onClick={random}>Random Workout<small>{remaining==null?'Checking limit…':remaining+' remaining today'}</small></button>
+   <p className="free-hub-intro">Choose one of three ways to start your workout.</p>
+   <div className="free-hub-choices" role="group" aria-label="Three ways to start a workout">
+    <button type="button" className="free-hub-featured" onClick={()=>open(wod,'home')}>
+     <span className="free-hub-choice-label"><span className="free-hub-choice-number" aria-hidden="true">1</span>WORKOUT OF THE DAY</span>
+     <strong>{wod.title}</strong><Tags workout={wod}/>
+     <small>{wod.collection} · {wod.mode}</small><span className="free-hub-view">View Workout ›</span>
+    </button>
+    <button type="button" className="free-hub-action free-hub-generate" onClick={onGenerate}>
+     <span className="free-hub-choice-label" aria-hidden="true"><span className="free-hub-choice-number">2</span>PERSONALIZED</span>
+     <strong>Generate a Workout</strong><small>Personalized to your goals, equipment and time.</small>
+     <span className="free-hub-choice-link" aria-hidden="true"><span>Generate</span><span>›</span></span>
+    </button>
+    <button type="button" className="free-hub-action free-hub-build" onClick={onBuild}>
+     <span className="free-hub-choice-label" aria-hidden="true"><span className="free-hub-choice-number">3</span>YOUR OWN WORKOUT</span>
+     <strong>Build a Workout</strong><small>Create your own workout from scratch.</small>
+     <span className="free-hub-choice-link" aria-hidden="true"><span>Build</span><span>›</span></span>
+    </button>
+   </div>
+   <div className="free-hub-library">
+    <h4>Explore the workout library</h4>
+    <div className="free-hub-bottom">
+     <button type="button" className="secondary-action" onClick={()=>{setMessage('');setView('browse')}}>Browse Workouts</button>
+     <button type="button" className="secondary-action" disabled={remaining==null||remaining===0} onClick={random}>Random Workout<small>{remaining==null?'Checking limit…':remaining+' remaining today'}</small></button>
+    </div>
    </div>
    {remaining===0&&<p className="helper-text">Random selections are limited daily. Browse and build as much as you like.</p>}
   </>}
