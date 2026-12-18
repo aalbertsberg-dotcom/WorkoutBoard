@@ -98,8 +98,24 @@ jobs:
       - name: Generate iOS wrapper and sync plugins
         if: matrix.platform == 'ios'
         run: |
-          npx cap add ios
-          npx cap sync ios
+          # cap add generates the Xcode project before attempting CocoaPods sync.
+          # If the CDN is temporarily unavailable, retry sync without recreating
+          # the generated project. Preserve failures for incomplete scaffolding.
+          if ! npx cap add ios; then
+            test -f ios/App/App.xcodeproj/project.pbxproj
+            test -f ios/App/Podfile
+          fi
+          for attempt in 1 2 3; do
+            if npx cap sync ios; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::iOS dependency synchronization failed after three attempts"
+              exit 1
+            fi
+            echo "::warning::iOS sync failed; retrying after $((attempt * 20)) seconds"
+            sleep "$((attempt * 20))"
+          done
           bash scripts/configure-ios.sh
       - name: Compile unsigned iOS simulator
         if: matrix.platform == 'ios'
