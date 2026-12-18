@@ -21,3 +21,18 @@ This is a preparation record, not approval to deploy. The intended single releas
 ## Unresolved
 
 Live canonical erasure rerun remains blocked, production rollout prerequisites have not been applied, and actual physical acceptance is outstanding. Prior simulator/browser tests are not real iPhone acceptance. No production or public changes made. Avoid further unrelated features.
+
+## Phase 1 — verified workout reliability migration inputs
+
+The four files below match the actual deployed staging migration bodies after normalizing line endings and outer BEGIN/COMMIT wrappers. Do not run the historical deletion bundle. Apply these independent workout migrations in the documented order only after a verified backup and approval of the cutover. The current production UI does not use the new entry points yet. Recheck preflight immediately before rollout.
+
+| Order | Repository source | Staging version | Git blob |
+| --- | --- | --- | --- |
+| 1 | docs/workout-correction-revision.sql | 20261217015606 | ef941a0bc0721a70bc66df5c380c7ce4b6f374a9 |
+| 2 | docs/workout-atomic-completion.sql | 20261217015608 | 6ec81598e52a74667d66afbc88efe99c6afdfe51 |
+| 3 | docs/strength-maxes-revision.sql | 20261217015611 | e3bd0db316f1ee98729952183aedaaad48259094 |
+| 4 | docs/classic-workout-revision.sql | 20261217015613 | e49ef2dd37d18eca5567a2aacacbab98f047075c |
+
+Read-only production preflight returned zero duplicate owner/plan groups, zero public tables without RLS, no existing pre-request hook, none of the four revision RPCs, no candidate unique index and neither scheduler extension installed. Existing audited workout edit function body matches staging after CRLF normalization. This is a positive prerequisite check, not proof that all backend changes can be deployed. Production scheduler configuration, live erasure acceptance, and a verified recoverable backup still need resolution. No data or schema modifications were performed.
+
+Repeatable query: production-preflight.sql (read-only). Keep the four revision SQL files separate from canonical deletion/community activation; no partial frontend deployment until its required backend interfaces and acceptance gates are satisfied.
