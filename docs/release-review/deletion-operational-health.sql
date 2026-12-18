@@ -25,12 +25,15 @@ requests as (
  count(*) filter(where expires_at<=ts) as expired_authorizations
  from workset_deletion_private.final_erasure_authorizations cross join clock
 ), capabilities as (
- select count(*) filter(where n.nspname='public' and p.proname in ('workset_deletion_request_for_session','workset_deletion_claim','workset_deletion_worker','workset_authorize_final_erasure','workset_complete_deletion_and_notice')) as execution_rpcs,
+ select count(*) filter(where n.nspname='public' and p.proname in ('workset_deletion_request_for_session','workset_deletion_claim','workset_deletion_worker','workset_authorize_final_erasure','workset_complete_deletion_and_notice')) as installed_execution_rpcs,
+ count(*) filter(where n.nspname='public' and p.proname in ('workset_deletion_request_for_session','workset_deletion_claim','workset_deletion_worker','workset_authorize_final_erasure','workset_complete_deletion_and_notice') and has_function_privilege('service_role',p.oid,'EXECUTE')) as execution_rpcs,
+ count(*) filter(where n.nspname='public' and p.proname in ('workset_deletion_request_for_session','workset_deletion_claim','workset_deletion_worker','workset_authorize_final_erasure','workset_complete_deletion_and_notice') and (has_function_privilege('anon',p.oid,'EXECUTE') or has_function_privilege('authenticated',p.oid,'EXECUTE'))) as unsafe_public_execution_rpcs,
  (select count(*) from pg_extension where extname in ('pg_cron','pg_net')) as scheduler_extensions
  from pg_proc p join pg_namespace n on n.oid=p.pronamespace
 )
 select requests.*,notices.*,authz.*,capabilities.*,
- case when capabilities.execution_rpcs=0 and requests.scheduled=0 and requests.purging=0 then 'disabled'
+ case when capabilities.unsafe_public_execution_rpcs>0 then 'unsafe_permissions'
+ when capabilities.execution_rpcs=0 and requests.scheduled=0 and requests.purging=0 then 'disabled'
  when requests.purging_over_hour>0 or notices.pending_over_hour>0 then 'needs_attention'
  when capabilities.execution_rpcs<>5 or capabilities.scheduler_extensions<>2 then 'incomplete'
  when requests.overdue_scheduled>0 or requests.awaiting_worker>0 or notices.due>0 then 'work_due'
