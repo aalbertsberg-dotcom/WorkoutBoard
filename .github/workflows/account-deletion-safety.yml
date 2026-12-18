@@ -31,6 +31,7 @@ on:
       - 'docs/release-review/phase-2-community-safety.sql'
       - 'docs/release-review/phase-2-passive-production.sql'
       - 'docs/release-review/phase-3a-dormant-storage.sql'
+      - 'docs/release-review/phase-3b-dormant-functions.sql'
       - 'supabase/staging/edge-account-access.sql'
       - 'tests/sql/production-access-cutover.sql'
       - '.github/workflows/account-deletion-safety.yml'
