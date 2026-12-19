@@ -608,7 +608,11 @@ test('AMRAP stays open, remains active across Board and cannot be silently repla
   const nav=page.viewportSize().width<700
     ?page.getByRole('navigation',{name:'Workset mobile navigation'})
     :page.locator('.primary-nav')
-  await nav.getByRole('button',{name:'Board'}).click()
+  const board=nav.getByRole('button',{name:'Board'})
+  // The dropdown must not intercept navigation even while the timer is open.
+  await expect(timer).toHaveAttribute('open','')
+  expect(await board.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})).toBe(true)
+  await board.click()
   await expect(page.locator('.header-timer-live')).toContainText('AMRAP')
   await timer.locator('summary').click()
   await expect(page.locator('.app-header h1')).toHaveText('Whiteboard')
@@ -1084,7 +1088,11 @@ test('Five equal navigation destinations fit on phone and desktop; Me is last',a
   const boxes=await buttons.evaluateAll(items=>items.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,right:r.right,width:r.width,height:r.height,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}}))
   for(const b of boxes){expect(b.x).toBeGreaterThanOrEqual(0);expect(b.right).toBeLessThanOrEqual(page.viewportSize().width+1);expect(b.width).toBeGreaterThanOrEqual(44);expect(b.height).toBeGreaterThanOrEqual(44);expect(b.hit).toBe(true)}
   expect(Math.max(...boxes.map(b=>b.width))-Math.min(...boxes.map(b=>b.width))).toBeLessThanOrEqual(2)
-  await expect(page.locator('.ws-header-actions button')).toHaveCount(2)
+  const utilities=page.locator('.ws-header-actions :is(.header-training-timer>summary,.ws-calendar-header-button,.ws-bell,.ws-messages-header-button)')
+  await expect(utilities).toHaveCount(4)
+  for(const utility of await utilities.all())await expect(utility).toBeVisible()
+  const utilityBoxes=await utilities.evaluateAll(items=>items.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,right:r.right,y:r.y,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}}))
+  for(const b of utilityBoxes){expect(b.x).toBeGreaterThanOrEqual(0);expect(b.right).toBeLessThanOrEqual(page.viewportSize().width+1);expect(Math.abs(b.y-utilityBoxes[0].y)).toBeLessThanOrEqual(1);expect(b.hit).toBe(true)}
   await buttons.last().click()
   await expect(page.locator('.me-view-home')).toBeVisible()
   await expect(buttons.last()).toHaveAttribute('aria-current','page')
