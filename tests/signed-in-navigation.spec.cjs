@@ -1,6 +1,13 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
+async function expandTodayCompleted(page){
+ const section=page.getByRole('region',{name:"Today's completed workouts"})
+ const head=section.locator('.today-completed-head')
+ await expect(head).toBeVisible()
+ if(await head.getAttribute('aria-expanded')==='false')await head.click()
+ await expect(head).toHaveAttribute('aria-expanded','true')
+}
 async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
@@ -1094,6 +1101,7 @@ test('Food & Water opened from Me has one Back and returns to Me even after relo
 
 test('Today completed strength volume survives reload and matches History',async({page})=>{
   await signedIn(page,{withStrengthSession:true})
+  await expandTodayCompleted(page)
   const entry=page.locator('.today-completed-entry').filter({hasText:'Bench workout'})
   await expect(entry).toContainText('990 lb')
   await page.reload()
@@ -1162,6 +1170,7 @@ test("What's New shows user-facing updates only, with reload and correct Back",a
 
 test('Review latest workout corrects completed sets, previews volume and confirms read-back',async({page})=>{
   await signedIn(page,{withStrengthSession:true})
+  await expandTodayCompleted(page)
   await page.getByRole('button',{name:/View latest workout summary/}).click()
   const summary=page.locator('.history-workout-summary')
   await expect(summary).toBeVisible()
@@ -1236,6 +1245,7 @@ test('Finishing an untracked strength workout opens a focused review before retu
 
 test('Reopening a completed workout shows read-only summary at top and separate readable editor',async({page})=>{
  await signedIn(page,{withStrengthSession:true})
+ await expandTodayCompleted(page)
  await page.getByRole('button',{name:/View latest workout summary/}).click()
  const summary=page.locator('.history-workout-summary')
  await expect(summary).toHaveAttribute('open','')
@@ -1267,6 +1277,7 @@ test('Reopening a completed workout shows read-only summary at top and separate 
 
 test('Workout summary opened from Today returns directly to Today, including after refresh',async({page})=>{
  await signedIn(page,{withStrengthSession:true})
+ await expandTodayCompleted(page)
  await page.getByRole('button',{name:/View latest workout summary/}).click()
  await expect(page.locator('.history-workout-summary')).toBeVisible()
  await expect(page.getByRole('button',{name:'← Today',exact:true})).toBeVisible()
@@ -1447,6 +1458,7 @@ test('iPhone regression: recovered summary shows fifteen sets and readable exerc
  page.on('pageerror',e=>console.log('Browser exception:',e.message))
  page.on('console',msg=>{if(msg.type()==='error')console.log('Browser console:',msg.text())})
  await signedIn(page,{withRecoveredSession:true})
+ await expandTodayCompleted(page)
  const entry=page.locator('.today-completed-entry').filter({hasText:'Recovered free workout'})
  if(browserName==='webkit')await entry.tap();else await entry.click()
  await expect(page.locator('.app-header h1')).toHaveText('History')
@@ -1650,10 +1662,10 @@ test('iPhone regression: Today activity cards align in pairs and full-width summ
  const cards=page.locator('.today-choice-grid > button')
  const rects=await cards.evaluateAll(items=>items.map(el=>{
   const r=el.getBoundingClientRect(),s=getComputedStyle(el)
-  return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,full:s.gridColumnEnd==='-1'||s.gridColumnEnd==='auto'&&el.classList.contains('today-choice-program')}
+  return {mobility:el.classList.contains('today-choice-mobility'),x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,full:s.gridColumnEnd==='-1'||s.gridColumnEnd==='auto'&&el.classList.contains('today-choice-program')}
  }))
  for(const r of rects){
-  expect(r.height).toBeGreaterThanOrEqual(80)
+  expect(r.height).toBeGreaterThanOrEqual(r.mobility?54:80)
   expect(r.scrollWidth).toBeLessThanOrEqual(r.clientWidth+2)
   expect(r.right).toBeLessThanOrEqual(page.viewportSize().width+1)
  }
@@ -1708,6 +1720,9 @@ test('iPhone regression: program preview remains readable and returns to selecte
 })
 test('iPhone regression: Today program day previews show readable full prescriptions without changing program',async({page})=>{
  await signedIn(page,{withTrackedPreview:true})
+ const homePreview=page.locator('.today-next-program-preview')
+ await expect(homePreview.locator('.today-next-program-detail')).toBeVisible()
+ await expect(homePreview.locator('.today-next-program-exercise').first()).toBeVisible()
  await page.getByRole('button',{name:'Continue a program',exact:false}).click()
  const cards=page.locator('.continue-program-card')
  await expect(cards).toHaveCount(2)
@@ -1776,6 +1791,7 @@ test('iPhone regression: optional difficulty rating leaves recorded workout tota
 
 test('iPhone regression: difficulty feedback is optional and editable in history without changing workout totals',async({page})=>{
  await signedIn(page,{withStrengthSession:true})
+ await expandTodayCompleted(page)
  await page.getByRole('button',{name:/View latest workout summary/}).click()
  const summary=page.locator('.history-workout-summary')
  await expect(summary).toContainText('990 lb')
@@ -1839,6 +1855,7 @@ test('iPhone regression: missing program 1RM is actionable without losing the pr
 
 test('iPhone regression: export a single completed workout without accessing account backup',async({page})=>{
  await signedIn(page,{withStrengthSession:true})
+ await expandTodayCompleted(page)
  await page.getByRole('button',{name:/View latest workout summary/}).click()
  const summary=page.locator('.history-workout-summary')
  const trigger=page.getByRole('button',{name:'Export workout',exact:true})
@@ -1857,6 +1874,7 @@ test('iPhone regression: export a single completed workout without accessing acc
 
 test('iPhone regression: WHOOP export copies completed strength text in two taps',async({page})=>{
  const {workoutWrites}=await signedIn(page,{withStrengthSession:true})
+ await expandTodayCompleted(page)
  await page.getByRole('button',{name:/View latest workout summary/}).click()
  const summary=page.locator('.history-workout-summary')
  const trigger=page.getByRole('button',{name:'Export workout',exact:true})
@@ -2002,6 +2020,7 @@ test('iPhone regression: offline set progress recovers from durable queue withou
  await expect.poll(()=>workoutWrites.length).toBe(1)
  await expect.poll(()=>page.evaluate(async()=>{const {getPendingOfflineCount}=await import('/src/offline.js');return getPendingOfflineCount('00000000-0000-4000-8000-000000000001')})).toBe(0)
  await page.reload()
+ await expandTodayCompleted(page)
  await expect(page.locator('.today-completed-entry').filter({hasText:'Strength set test'})).toHaveCount(1)
  await expect(page.locator('.today-completed-entry').filter({hasText:'Strength set test'})).toContainText('1,180 lb')
  await expect(page.getByRole('button',{name:'FINISH WORKOUT',exact:true})).toHaveCount(0)
@@ -2549,4 +2568,45 @@ test('Batch B unlink removes both badges without modifying logged sets',async({p
  await expect(page.locator('.superset-badge')).toHaveCount(0)
  await expect(press.locator('.set-progress-button.done')).toHaveCount(2)
  await expect(row.locator('.set-progress-button.done')).toHaveCount(0)
+})
+
+test('Batch C completed workouts default collapsed, expansion persists per day and new day resets',async({page})=>{
+ await signedIn(page,{withStrengthSession:true})
+ const head=page.locator('.today-completed-head')
+ await expect(head).toHaveAttribute('aria-expanded','false')
+ await expect(head).toContainText('1 completed')
+ await expect(page.locator('.today-completed-entry')).toHaveCount(0)
+ await head.click()
+ await expect(head).toHaveAttribute('aria-expanded','true')
+ await expect(page.locator('.today-completed-entry')).toContainText('990 lb')
+ await page.reload()
+ await expect(head).toHaveAttribute('aria-expanded','true')
+ await head.click()
+ await page.reload()
+ await expect(head).toHaveAttribute('aria-expanded','false')
+ await page.evaluate(id=>localStorage.setItem('workset:today-workouts-expanded:'+id,JSON.stringify({day:'2000-01-01',expanded:true})),userId)
+ await page.reload()
+ await expect(head).toHaveAttribute('aria-expanded','false')
+ await head.click()
+ await page.getByRole('button',{name:'Open history & calendar ›',exact:true}).click()
+ await expect(page.locator('.app-header h1')).toHaveText('History')
+})
+test('Batch C Today primary pair, program, cardio grid and slim recovery strip have balanced order',async({page})=>{
+ await signedIn(page)
+ const head=page.locator('.today-completed-head')
+ await expect(head).toHaveAttribute('aria-expanded','true')
+ await expect(head).toBeDisabled()
+ await expect(page.locator('.today-completed-empty')).toBeVisible()
+ const grid=page.locator('.batch-c-today-grid')
+ const keys=await grid.locator(':scope > button').evaluateAll(items=>items.map(el=>[...el.classList].find(c=>c.startsWith('today-choice-'))))
+ expect(keys).toEqual(['today-choice-wod','today-choice-free','today-choice-program','today-choice-run','today-choice-bike','today-choice-walk','today-choice-conditioning','today-choice-mobility','today-choice-nutrition'])
+ const box=cls=>grid.locator('.today-choice-'+cls).boundingBox()
+ const [wod,free,program,run,bike,walk,other,warm,food]=await Promise.all(['wod','free','program','run','bike','walk','conditioning','mobility','nutrition'].map(box))
+ for(const [a,b] of [[wod,free],[run,bike],[walk,other]]){expect(Math.abs(a.y-b.y)).toBeLessThan(2);expect(Math.abs(a.width-b.width)).toBeLessThan(2)}
+ expect(program.y).toBeGreaterThan(wod.y)
+ expect(run.y).toBeGreaterThan(program.y)
+ expect(warm.y).toBeGreaterThan(walk.y)
+ expect(warm.height).toBeLessThan(run.height)
+ expect(Math.abs(warm.width-food.width)).toBeLessThan(2)
+ expect(Math.abs(program.width-food.width)).toBeLessThan(2)
 })
