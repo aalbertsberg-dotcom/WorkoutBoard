@@ -48,10 +48,12 @@ export function DialogPortal({children,onDismiss,onBack,label='WorkSet confirmat
 }
 
 // Portal the existing richer, multi-action sheets without changing their logic.
-export function OverlayPortal({children,onDismiss}){
+export function OverlayPortal({children,onDismiss,onBack}){
   const rootRef=useRef(null)
   const dismissRef=useRef(onDismiss)
+  const backRef=useRef(onBack)
   dismissRef.current=onDismiss
+  backRef.current=onBack
   useEffect(()=>{
     const previous=document.activeElement
     const overflow=document.body.style.overflow
@@ -61,7 +63,7 @@ export function OverlayPortal({children,onDismiss}){
       .filter(node=>node.getClientRects().length)
     ;(focusables()[0]||root)?.focus?.()
     const onKey=e=>{
-      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();dismissRef.current?.();return}
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();(backRef.current||dismissRef.current)?.();return}
       if(e.key!=='Tab')return
       const nodes=focusables()
       if(!nodes.length){e.preventDefault();root?.focus();return}
@@ -69,7 +71,7 @@ export function OverlayPortal({children,onDismiss}){
       if(e.shiftKey&&(document.activeElement===first||document.activeElement===root)){e.preventDefault();last.focus()}
       else if(!e.shiftKey&&(document.activeElement===last||document.activeElement===root)){e.preventDefault();first.focus()}
     }
-    const onNativeBack=e=>{e.preventDefault();e.stopImmediatePropagation();dismissRef.current?.()}
+    const onNativeBack=e=>{e.preventDefault();e.stopImmediatePropagation();(backRef.current||dismissRef.current)?.()}
     window.addEventListener('workset-native-back',onNativeBack,true)
     document.addEventListener('keydown',onKey,true)
     return()=>{
