@@ -31,7 +31,10 @@ export default function GuestEmailBanner({session,appUrl}){
   if(!address)return
   const {data,error}=await supabase.auth.getUser()
   if(error||!canLinkGuestEmail(owner,data?.user)){setMessage('Open your original guest session to verify its email.');return}
-  const result=await supabase.auth.updateUser({email:address},{emailRedirectTo:appUrl()})
+  const pending=String(data.user.new_email||'').trim().toLowerCase()
+  const result=pending===address.toLowerCase()
+   ?await supabase.auth.resend({type:'email_change',email:address,options:{emailRedirectTo:appUrl()}})
+   :await supabase.auth.updateUser({email:address},{emailRedirectTo:appUrl()})
   if(result.error){setMessage('Could not send confirmation. If you already have an account, do not sign out before saving your guest workouts.');return}
   setMessage('Confirmation requested. Open the newest email on this device, or request another.')
  })
@@ -46,6 +49,8 @@ export default function GuestEmailBanner({session,appUrl}){
   if(error||!canSetGuestPassword(owner,data?.user)){setMessage('Verify your email first.');return}
   const screen=await screenCompromisedPassword(password)
   if(screen.status==='compromised'){setMessage('Choose a different password.');return}
+  const current=await supabase.auth.getUser()
+  if(current.error||!canSetGuestPassword(owner,current.data?.user)){setMessage('Account changed. Reopen the original account.');return}
   const result=await supabase.auth.updateUser({password})
   if(result.error){setMessage('Could not set password. Please try again.');return}
   if(result.data?.user?.id!==owner){setMessage('Account changed. Please reopen the original account.');return}
