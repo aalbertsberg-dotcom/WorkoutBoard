@@ -67,9 +67,9 @@ begin
 end $$;
 -- Privileged Edge functions can verify the live caller using this narrow RPC.
 create function public.workset_edge_email_verified()
-returns boolean language sql stable security invoker set search_path to '' as $
+returns boolean language sql stable security invoker set search_path to '' as $$
  select workset_deletion_gate.current_account_active() and workset_deletion_gate.current_email_verified()
-$;
+$$;
 revoke all on function public.workset_edge_email_verified() from public,anon,authenticated,service_role;
 grant execute on function public.workset_edge_email_verified() to authenticated;
 -- A guest must be able to ask for the verification status (false), not mutate it.
