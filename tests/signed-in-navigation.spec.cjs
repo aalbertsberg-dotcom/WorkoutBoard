@@ -2502,7 +2502,7 @@ test('Batch B superset alternates separate cards and preserves workout history',
  await expect(press.locator('.current-set-panel')).toBeVisible()
  await expect(row.locator('.current-set-panel')).toHaveCount(0)
  await expect.poll(()=>page.evaluate(()=>{
-  const draft=JSON.parse(localStorage.getItem('wb-planned-draft-00000000-0000-4000-8000-000000000099')||'null')
+  const draft=JSON.parse(localStorage.getItem('workset-local-draft-v2:00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000099')||'null')?.value
   return Boolean(draft?.exercises?.[0]?.supersetGroupId&&draft.exercises[0].supersetGroupId===draft.exercises[1].supersetGroupId)
  })).toBe(true)
  await page.reload()

@@ -1577,7 +1577,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       </section>
     </details>
 
-    {supersetLinkIndex!==null&&workout.exercises?.[supersetLinkIndex]&&<DialogPortal label="Link superset" onDismiss={()=>setSupersetLinkIndex(null)}>
+    {supersetLinkIndex!==null&&workout.exercises?.[supersetLinkIndex]&&<DialogPortal role="dialog" label="Link superset" onDismiss={()=>setSupersetLinkIndex(null)}>
       <div className="superset-picker">
         <h3>Link {workout.exercises[supersetLinkIndex].name}</h3>
         <p>Choose a partner exercise in this workout. Cards and recorded sets stay separate.</p>
