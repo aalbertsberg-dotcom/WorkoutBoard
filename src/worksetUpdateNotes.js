@@ -2,6 +2,7 @@
 // Technical and administrator history stays in repository commits and checkpoints.
 // Only include features shipped in this build; label upcoming work separately if approved.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2.16.19',date:'2026-12-19',version:'2.16.19',title:'Simpler exercise actions and easier Together gestures',items:[['Improved','Use the top X to skip or remove an unstarted exercise, without a duplicate Skip button.'],['Improved','Swipe across empty space and padding in Together, while vertical scrolling remains available.']]},
   {id:'2.16.18',date:'2026-12-19',version:'2.16.18',title:'Easier workout navigation and clearer cards',items:[['Fix','Return from a random workout preview to Free Workout without leaving the app.'],['Improved','Blue and rose workout and program card accents make choices easier to distinguish, while active workouts remain green.'],['New','Swipe between Friends & Live, My Team and Community in Together.']]},
   {id:'2.16.17',date:'2026-12-15',version:'2.16.17',title:'FatSecret Premier food tracking',items:[['New','Log verified restaurant foods using provider serving information.'],['New','FatSecret barcode fallback and suggested searches.'],['Privacy','Individual FatSecret nutrition stays on your device; daily totals and food IDs sync separately.']]},
   {id:'2.16.16',date:'2026-12-15',version:'2.16.16',title:'Workout browsing and build reliability',items:[['Improved','Clear accessibility labels for workout search, filters and scaling controls.']]},

@@ -1303,30 +1303,47 @@ function App() {
   const [trackedProgramsInfo,setTrackedProgramsInfo] = useState([])
   const [togetherView,setTogetherView] = useState('live')
   const togetherTouch=useRef(null)
-  const startTogetherSwipe=e=>{
-    togetherTouch.current=null
-    if(e.touches.length!==1||!e.currentTarget.contains(e.target))return
+  const togetherSuppressClick=useRef(false)
+  const clearTogetherSwipe=()=>{togetherTouch.current=null}
+  const startTogetherSwipe=(e,point,kind,id)=>{
+    clearTogetherSwipe()
+    togetherSuppressClick.current=false
+    if(activeTab!=='together'||!e.currentTarget.contains(e.target))return
     const target=e.target
-    if(target.closest?.('input,textarea,select,[contenteditable="true"],[role="slider"],[data-no-tab-swipe]'))return
-    // Leave horizontally scrollable child controls in charge of their own gestures.
+    if(target.closest?.('input,textarea,select,[contenteditable="true"],[role="slider"],[data-no-tab-swipe],.app-header,.primary-nav,[role="dialog"],[role="alertdialog"]'))return
+    // Preserve horizontal child rails, native controls, and OS edge gestures.
     for(let node=target;node&&node!==e.currentTarget;node=node.parentElement){
       if(node.scrollWidth>node.clientWidth+4&&/auto|scroll/.test(getComputedStyle(node).overflowX))return
     }
-    const {clientX:x,clientY:y}=e.touches[0]
+    const {clientX:x,clientY:y}=point
     if(x<24||x>window.innerWidth-24)return
-    togetherTouch.current={x,y,view:togetherView}
+    togetherTouch.current={x,y,view:togetherView,kind,id}
   }
-  const finishTogetherSwipe=e=>{
+  const finishTogetherSwipe=(point,kind,id)=>{
     const start=togetherTouch.current
-    togetherTouch.current=null
-    if(!start||start.view!==togetherView||e.changedTouches.length!==1)return
-    const {clientX:x,clientY:y}=e.changedTouches[0]
-    const dx=x-start.x,dy=y-start.y
+    if(!start||start.kind!==kind||start.id!==id)return
+    clearTogetherSwipe()
+    if(activeTab!=='together'||start.view!==togetherView)return
+    const dx=point.clientX-start.x,dy=point.clientY-start.y
     if(Math.abs(dx)<65||Math.abs(dx)<1.6*Math.abs(dy))return
+    togetherSuppressClick.current=true
     const tabs=['live','community','feed']
     const index=tabs.indexOf(start.view)+(dx<0?1:-1)
     if(index>=0&&index<tabs.length)setTogetherView(tabs[index])
   }
+  // Touch events cover mobile Safari/Chromium and Capacitor WebViews.
+  // Pointer events cover mouse/pen without processing the same touch twice.
+  const togetherSwipeHandlers=activeTab==='together'?{
+    onTouchStartCapture:e=>{if(e.touches.length===1)startTogetherSwipe(e,e.touches[0],'touch',e.touches[0].identifier);else clearTogetherSwipe()},
+    onTouchEndCapture:e=>{if(e.touches.length===0&&e.changedTouches.length===1)finishTogetherSwipe(e.changedTouches[0],'touch',e.changedTouches[0].identifier);else clearTogetherSwipe()},
+    onTouchCancelCapture:clearTogetherSwipe,
+    onPointerDownCapture:e=>{if(e.pointerType!=='touch'&&e.isPrimary&&e.button===0)startTogetherSwipe(e,e,'pointer',e.pointerId)},
+    onPointerUpCapture:e=>{if(e.pointerType!=='touch')finishTogetherSwipe(e,'pointer',e.pointerId)},
+    onPointerCancelCapture:e=>{if(e.pointerType!=='touch')clearTogetherSwipe()},
+    onPointerLeave:e=>{if(e.pointerType!=='touch')clearTogetherSwipe()},
+    onClickCapture:e=>{if(togetherSuppressClick.current&&e.detail!==0){togetherSuppressClick.current=false;e.preventDefault();e.stopPropagation()}},
+  }:{}
+  useEffect(()=>{clearTogetherSwipe();togetherSuppressClick.current=false},[activeTab])
   useEffect(()=>{
     sharedRefreshGuard.current.invalidate();lobbyRefreshGuard.current.invalidate();friendsRefreshGuard.current.invalidate()
     setActiveSession(null);setParticipants([]);setSessionResults([]);setSessionOneRms({});setFriends([]);setIncomingFriendRequests([]);setOutgoingFriendRequests([]);setSelectedFriendIds([]);setIncomingTogetherInvites([]);setRecentTogetherSessions([]);setTogetherReady(false);setSharedWorkoutActive(false)
@@ -4029,7 +4046,7 @@ function App() {
 
   return (
     <>
-      <main className="app">
+      <main className={'app'+(activeTab==='together'?' app-together':'')} {...togetherSwipeHandlers}>
         <header className="app-header">
           <div>
             <div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt="" /><span>Work<b>set</b></span></div>
@@ -4628,7 +4645,7 @@ function App() {
         ) : isGuestAccount(session.user)&&['together','admin'].includes(activeTab) ? (
           <section className="simple-card"><h2>Verify your email</h2><p>Community and account administration are available after verification. Your personal workouts are available now.</p><button type="button" className="primary-action" onClick={openToday}>Return to Today</button></section>
         ) : activeTab === 'together' ? (
-          <section className="page-section together-swipe-area" onTouchStart={startTogetherSwipe} onTouchEnd={finishTogetherSwipe} onTouchCancel={()=>{togetherTouch.current=null}}>
+          <section className="page-section together-swipe-area">
             <div className="segmented together-view-tabs">
               <button className={togetherView==='live'?'active':''} aria-pressed={togetherView==='live'} onClick={()=>setTogetherView('live')}>Friends &amp; Live</button>
               <button className={togetherView==='community'?'active':''} aria-pressed={togetherView==='community'} onClick={()=>setTogetherView('community')}>My Team</button>
