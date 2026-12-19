@@ -8,7 +8,7 @@ const durationLabel=w=>w.id==='wb-369'?'15–16 min':w.minutes==null?'Open durat
 function Tags({workout:w}){
  return <div className="free-hub-tags"><span>{w.type[0]}</span><span>{w.equipment.length===1?w.equipment[0]:'Mixed equipment'}</span><span>{durationLabel(w)}</span></div>
 }
-export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStart}){
+export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStart,backHandlerRef}){
  const [view,setView]=useState('home'),[selected,setSelected]=useState(null),[origin,setOrigin]=useState('home')
  const [filters,setFilters]=useState(emptyFilters),[day,setDay]=useState(()=>utcDay()),[remaining,setRemaining]=useState(null)
  const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[scale,setScale]=useState('Rx')
@@ -18,7 +18,19 @@ export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStar
  useEffect(()=>{heading.current?.focus({preventScroll:true});const modal=heading.current?.closest('.smart-builder-overlay');if(modal)modal.scrollTop=0},[view,selected?.id])
  const wod=dailyWorkout(new Date(day+'T00:00:00Z'))
  const open=(w,from)=>{setOrigin(from);setSelected(w);setScale('Rx');setMessage('');setView('detail')}
- const back=()=>{setMessage('');if(view==='detail'){setView(origin);setSelected(null)}else setView('home')}
+ const back=()=>{
+  if(busy)return
+  setMessage('')
+  if(view==='detail'){setView(origin);setSelected(null)}
+  else if(view==='browse')setView('home')
+  else onClose()
+ }
+ // The modal owns its navigation. Never route a detail Back to window.history.back().
+ useEffect(()=>{
+  if(!backHandlerRef)return
+  backHandlerRef.current=back
+  return()=>{if(backHandlerRef.current===back)backHandlerRef.current=null}
+ },[backHandlerRef,view,origin,busy,onClose])
  const random=()=>{
   try{const w=pickRandomWorkout(localStorage,userId);refresh();if(w)open(w,'home');else setMessage('Daily random limit reached. Browse workouts anytime.')}
   catch{setRemaining(0);setMessage('Random selection unavailable because this device cannot save its daily limit. Browse workouts instead.')}
@@ -35,7 +47,7 @@ export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStar
  return <section className="simple-card free-workout-hub" aria-label="Free workout">
   <div className="free-hub-header">
    <div><span className="card-label">TRAIN YOUR WAY</span><h3 ref={heading} tabIndex={-1}>{view==='home'?'Free Workout':view==='browse'?'Browse Workouts':selected?.title}</h3></div>
-   <button type="button" className="secondary-action" disabled={busy} onClick={view==='home'?onClose:back}>{view==='home'?'Close':'← Back'}</button>
+   <button type="button" className="secondary-action" disabled={busy} onClick={event=>{event.preventDefault();event.stopPropagation();back()}}>{view==='home'?'Close':'← Back'}</button>
   </div>
   {view==='home'&&<>
    <p className="free-hub-intro">Choose one of three ways to start your workout.</p>
