@@ -10003,3 +10003,12 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .flex-exercise.current-exercise {
   background-color:#192b29;
 }
+
+/* Guest verification: keep labels, full-width fields and actions stacked. */
+.app .guest-email-banner {min-width:0;overflow-wrap:anywhere}
+.app .guest-email-banner .section-heading {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
+.app .guest-email-banner .section-heading>button {width:auto;min-width:72px;margin:0;padding:8px 14px;min-height:44px}
+.app .guest-email-banner .guest-email-form {display:grid;gap:10px;min-width:0;margin-top:12px}
+.app .guest-email-banner .guest-email-form label {display:grid;gap:6px;min-width:0;width:100%;text-align:left}
+.app .guest-email-banner .guest-email-form input {display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid #405572;border-radius:9px;background:#101c30;color:#f2f7ff;font-size:16px}
+.app .guest-email-banner .guest-email-form button {margin:0;width:100%;min-height:44px}
