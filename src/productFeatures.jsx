@@ -28,6 +28,7 @@ import ExerciseNamePicker from './ExerciseNamePicker.jsx'
 import {workoutStrengthMetrics} from './workoutMetrics.js'
 import {completionCounts} from './completionReview.js'
 import {resolveRestSeconds} from './timerPolicies.js'
+import {supersetEligible,supersetPair,linkSuperset,unlinkSuperset,supersetNextTarget} from './supersetPairs.js'
 
 function parseVolume(value) {
   if (!value) return 0
@@ -158,8 +159,9 @@ function plannedAlternatives(name) {
 
 // Wait for the newly expanded current-set panel to render before nudging
 // the card into view. Very tall cards keep their active controls visible.
-function scrollFocusedWorkoutCard(index){
+function scrollFocusedWorkoutCard(index,shouldScroll=()=>true){
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if(!shouldScroll())return
   const card=document.getElementById('workout-exercise-'+index)
   if(!card)return
   const viewport=window.visualViewport?.height||window.innerHeight
@@ -215,6 +217,22 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
   const lastRunnerWorkoutIdRef=useRef(planned?.id)
   const restoredRunnerFocusIdRef=useRef(null)
   const [removeExercisePrompt,setRemoveExercisePrompt]=useState(null)
+  const [supersetLinkIndex,setSupersetLinkIndex]=useState(null)
+  const supersetScrollVersion=useRef(0)
+  useEffect(()=>{
+    const invalidate=()=>{supersetScrollVersion.current++}
+    document.addEventListener('focusin',invalidate)
+    document.addEventListener('pointerdown',invalidate)
+    document.addEventListener('touchstart',invalidate)
+    document.addEventListener('input',invalidate)
+    return()=>{
+      invalidate()
+      document.removeEventListener('focusin',invalidate)
+      document.removeEventListener('pointerdown',invalidate)
+      document.removeEventListener('touchstart',invalidate)
+      document.removeEventListener('input',invalidate)
+    }
+  },[planned?.id])
   const [quickClock,setQuickClock]=useState(()=>Date.now())
   const [cardioDetailsOpen,setCardioDetailsOpen]=useState(()=>Boolean(
     workout?.note||workout?.metcon?.distance||workout?.metcon?.duration||workout?.metcon?.calories
@@ -388,6 +406,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     setExerciseAdderOpen(false)
     setNewExercise({name:'',sets:3,target:'10',rest:90})
     setRemoveExercisePrompt(null)
+    setSupersetLinkIndex(null)
   },[planned?.id])
 
   // Recover the newest saved draft before writing any replacement.
@@ -647,7 +666,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     )
   )
 
-  const activateExercise=(index,setIndex=null,{scroll=true}={})=>{
+  const activateExercise=(index,setIndex=null,{scroll=true,superset=false}={})=>{
     const item=(workout.exercises||[])[index]
     if(!item)return
     setActiveExerciseIndex(index)
@@ -657,7 +676,12 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       const key=item.id||String(index)
       setActiveSetByExercise(v=>({...v,[key]:setIndex}))
     }
-    if(scroll)scrollFocusedWorkoutCard(index)
+    if(scroll){
+      if(superset){
+        const version=++supersetScrollVersion.current
+        scrollFocusedWorkoutCard(index,()=>version===supersetScrollVersion.current&&!document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'))
+      }else scrollFocusedWorkoutCard(index)
+    }
   }
 
   const goToNextExercise=currentIndex=>{
@@ -697,9 +721,24 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     requestAnimationFrame(()=>document.getElementById('workout-exercise-'+newIndex)?.scrollIntoView({behavior:'smooth',block:'start'}))
   }
 
+  const toggleSuperset=index=>{
+    if(finishing||cancelling)return
+    if(workout.exercises[index]?.supersetGroupId){
+      setSaveState('Unsaved')
+      setWorkout(v=>({...v,exercises:unlinkSuperset(v.exercises||[],index)}))
+    }else setSupersetLinkIndex(index)
+  }
+  const chooseSupersetPartner=index=>{
+    if(supersetLinkIndex===null||finishing||cancelling)return
+    const group='superset-'+offlineUuid()
+    setSaveState('Unsaved')
+    setWorkout(v=>({...v,exercises:linkSuperset(v.exercises||[],supersetLinkIndex,index,group)}))
+    setSupersetLinkIndex(null)
+  }
+
   const removeExercise=index=>{
     setSaveState('Unsaved')
-    setWorkout(v=>({...v,exercises:(v.exercises||[]).filter((_,i)=>i!==index)}))
+    setWorkout(v=>({...v,exercises:unlinkSuperset(v.exercises||[],index).filter((_,i)=>i!==index)}))
     setActiveExerciseIndex(current=>{
       const nextLength=Math.max(0,(workout.exercises||[]).length-1)
       if(!nextLength)return 0
@@ -760,7 +799,8 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       i===index?completeExerciseEarly(exercise):exercise)}))
     const key=item.id||String(index)
     setActiveSetByExercise(value=>({...value,[key]:null}))
-    goToNextExercise(index)
+    // Skipping or finishing early is not a completed set.
+    if(!supersetPair(workout.exercises||[],index))goToNextExercise(index)
   }
 
   const addDropSetToExercise=index=>{
@@ -1236,6 +1276,8 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     </section>}
 
     {(workout.exercises||[]).map((item,i)=>{
+      const pair=supersetPair(workout.exercises||[],i)
+      const canLink=supersetEligible(item)&&(Boolean(item.supersetGroupId)||(workout.exercises||[]).some((other,j)=>j!==i&&supersetEligible(other)&&!other.supersetGroupId))
       const key=String(item.name||'').trim().toLowerCase()
       const hist=historyByExercise[resolveExerciseHistoryKey(item.name,aliasLookup)]
       const aliasRow=exerciseAliases.find(row=>row.alias_key===exerciseHistoryKey(item.name))
@@ -1274,7 +1316,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       >
         <div className="flex-exercise-title">
           <div>
-            <div className="exercise-name-line"><strong>{item.name}</strong>{isPR&&<b className="pr-mini">PR</b>}<ExerciseHelp userId={planned.user_id} name={item.name} prescription={humanPrescription(item.prescription)} alternatives={Array.isArray(item.alternatives)?item.alternatives:plannedAlternatives(item.name)}/></div>
+            <div className="exercise-name-line"><strong>{item.name}</strong>{pair&&<span className="superset-badge" title={'Paired with '+workout.exercises[pair.partnerIndex].name}>Superset {pair.badge}</span>}{isPR&&<b className="pr-mini">PR</b>}<ExerciseHelp userId={planned.user_id} name={item.name} prescription={humanPrescription(item.prescription)} alternatives={Array.isArray(item.alternatives)?item.alternatives:plannedAlternatives(item.name)}/></div>
             <span className="exercise-plan-line">{humanPrescription(item.prescription)}{rest?' · '+(rest<120?rest+' sec':rest/60+' min')+' rest':''}</span>
             {item.setProgress?.some(set=>Number(set.tm_offset)>0)&&
               <small className="program-increment-indicator">
@@ -1333,6 +1375,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
             {sub&&<small className="sub-suggestion">Saved substitute: {sub.substitute}{sub.reason?' · '+sub.reason:''}</small>}
           </div>
           <div className="exercise-title-actions">
+            {canLink&&<button type="button" className={'superset-toggle'+(item.supersetGroupId?' linked':'')} aria-label={(item.supersetGroupId?'Unlink superset for ':'Link superset for ')+item.name} aria-pressed={Boolean(item.supersetGroupId)} disabled={finishing||cancelling} onClick={()=>toggleSuperset(i)}>{item.supersetGroupId?'Unlink':'Link'}<span className="superset-toggle-label"> superset</span></button>}
             <button type="button" className="remove-exercise-x" title={unfinishedWorkoutSets(item).length&&!item.setProgress?.some(set=>set.done)?'Skip or remove exercise':'Remove exercise'} aria-label={(unfinishedWorkoutSets(item).length&&!item.setProgress?.some(set=>set.done)?'Skip or remove ':'Remove ')+item.name+' from this workout'} onClick={()=>setRemoveExercisePrompt({index:i,name:item.name,canSkip:unfinishedWorkoutSets(item).length>0&&!item.setProgress?.some(set=>set.done),hasCompleted:Boolean(item.done||item.setProgress?.some(set=>set.done))})}>×</button>
             {!item.setProgress?.length&&<button type="button" className={'check '+(item.done?'checked':'')} onClick={()=>{ const next=!item.done; changeExercise(i,{done:next}); if(next) window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:rest}})) }}>✓</button>}
           </div>
@@ -1460,10 +1503,14 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
                 const nextItem=completeExerciseSet(item,activeIndex,loadField?shownWeight:undefined)
                 const nextSetIndex=nextItem.setProgress.findIndex((sp,k)=>k!==activeIndex&&pendingWorkoutSet(sp))
                 changeExercise(i,{...nextItem,load:shownWeight})
-                if(nextSetIndex>=0){
+                const target=supersetNextTarget(workout.exercises||[],i)
+                if(target){
+                  setActiveSetByExercise(v=>({...v,[exerciseKey]:nextSetIndex>=0?nextSetIndex:null}))
+                  activateExercise(target.index,target.setIndex,{superset:true})
+                }else if(nextSetIndex>=0){
                   setActiveSetByExercise(v=>({...v,[exerciseKey]:nextSetIndex}))
                   saveWorkoutFocus(planned?.user_id,planned?.id,item,nextSetIndex)
-                  requestAnimationFrame(()=>document.getElementById('workout-exercise-'+i)?.scrollIntoView({behavior:'smooth',block:'nearest'}))
+                  if(!pair)requestAnimationFrame(()=>document.getElementById('workout-exercise-'+i)?.scrollIntoView({behavior:'smooth',block:'nearest'}))
                 }else{
                   setActiveSetByExercise(v=>({...v,[exerciseKey]:null}))
                   requestAnimationFrame(()=>goToNextExercise(i))
@@ -1529,6 +1576,15 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
         <label className="field-label"><span>Notes</span><textarea value={workout.note||''} onChange={e=>change('note',e.target.value)} placeholder="Anything worth remembering next time…" /></label>
       </section>
     </details>
+
+    {supersetLinkIndex!==null&&workout.exercises?.[supersetLinkIndex]&&<DialogPortal role="dialog" label="Link superset" onDismiss={()=>setSupersetLinkIndex(null)}>
+      <div className="superset-picker">
+        <h3>Link {workout.exercises[supersetLinkIndex].name}</h3>
+        <p>Choose a partner exercise in this workout. Cards and recorded sets stay separate.</p>
+        {(workout.exercises||[]).map((item,index)=>index!==supersetLinkIndex&&supersetEligible(item)&&!item.supersetGroupId?<button type="button" className="secondary-action" key={item.id||index} onClick={()=>chooseSupersetPartner(index)}>{item.name}</button>:null)}
+        <button type="button" className="secondary-action" onClick={()=>setSupersetLinkIndex(null)}>Cancel</button>
+      </div>
+    </DialogPortal>}
 
     {removeExercisePrompt&&<OverlayPortal onDismiss={()=>setRemoveExercisePrompt(null)}><div className="same-day-sheet-backdrop" onClick={()=>setRemoveExercisePrompt(null)}>
       <section className="same-day-sheet remove-exercise-confirm" onClick={e=>e.stopPropagation()}>
