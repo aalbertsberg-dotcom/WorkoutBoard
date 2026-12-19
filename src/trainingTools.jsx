@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import BeatTimer from './BeatTimer.jsx'
-import {keepTimerPanelVisible,canSwitchTimerMode,timerIsActive,resolveRestSeconds} from './timerPolicies'
+import {canSwitchTimerMode,timerIsActive,resolveRestSeconds} from './timerPolicies'
 import {buildPersonalRecords} from './personalRecords'
 import { readOfflineState, writeOfflineState, upsertOfflineFirst } from './offline'
 
@@ -28,7 +28,7 @@ function beep() {
   if(vibrate) try { navigator.vibrate?.([120,60,120]) } catch {}
 }
 
-export function TrainingTimer({showPanel=true,onReveal=null}) {
+export function TrainingTimer({activeTab='today'}) {
   const [mode,setMode]=useState('Rest')
   const [modeMessage,setModeMessage]=useState('')
   const [beatsRunning,setBeatsRunning]=useState(false)
@@ -49,6 +49,23 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
   const [keepAwake,setKeepAwake]=useState(()=>localStorage.getItem('wb-setting-wake-lock')!=='false')
   const [wakeActive,setWakeActive]=useState(false)
   const [expanded,setExpanded]=useState(false)
+  const timerRoot=useRef(null)
+  const previousTab=useRef(activeTab)
+  useEffect(()=>{
+    if(previousTab.current!==activeTab){previousTab.current=activeTab;setExpanded(false)}
+  },[activeTab])
+  useEffect(()=>{
+    if(!expanded)return
+    const outside=e=>{if(!timerRoot.current?.contains(e.target))setExpanded(false)}
+    const escape=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setExpanded(false);timerRoot.current?.querySelector('summary')?.focus()}}
+    const nativeBack=e=>{e.preventDefault();e.stopImmediatePropagation();setExpanded(false)}
+    const browserBack=()=>setExpanded(false)
+    document.addEventListener('pointerdown',outside,true)
+    document.addEventListener('keydown',escape,true)
+    window.addEventListener('workset-native-back',nativeBack,true)
+    window.addEventListener('popstate',browserBack)
+    return()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape,true);window.removeEventListener('workset-native-back',nativeBack,true);window.removeEventListener('popstate',browserBack)}
+  },[expanded])
   const restGuardRef=useRef(null)
   restGuardRef.current={mode,running,elapsed}
   const startAt=useRef(null)
@@ -81,8 +98,10 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
   }
 
   useEffect(()=>{
+    if(running&&keepAwake)void requestWake()
+  },[running,keepAwake])
+  useEffect(()=>{
     if(!running)return
-    requestWake()
     const tick=()=>{
       if(startAt.current===null)return
       const next=baseElapsed.current+(Date.now()-startAt.current)/1000
@@ -94,10 +113,10 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
   },[running])
 
   useEffect(()=>{
-    const vis=()=>{ if(running&&document.visibilityState==='visible')requestWake() }
+    const vis=()=>{ if((running||beatsRunning)&&document.visibilityState==='visible')requestWake() }
     document.addEventListener('visibilitychange',vis)
     return()=>document.removeEventListener('visibilitychange',vis)
-  },[running,keepAwake])
+  },[running,beatsRunning,keepAwake])
 
   useEffect(()=>()=>{releaseWake()},[])
 
@@ -148,7 +167,7 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
     startAt.current=Date.now()
     baseElapsed.current=elapsed
     setRunning(true)
-    setExpanded(keepTimerPanelVisible(mode))
+    setExpanded(true)
   }
   const pause=()=>{
     if(!running)return
@@ -165,12 +184,12 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
     setModeMessage('')
     releaseWake()
   }
-  const startRest=(seconds=restSeconds)=>{
+  const startRest=(seconds=restSeconds,keepOpen=false)=>{
     // An auto-rest event must not replace an ongoing AMRAP/EMOM/Metcon workout.
     const state=restGuardRef.current
     if((state?.running||state?.elapsed>0)&&state?.mode!=='Rest')return
     setMode('Rest');setRestSeconds(seconds);localStorage.setItem('wb-rest-seconds',String(seconds))
-    setElapsed(0);baseElapsed.current=0;startAt.current=Date.now();endBeeped.current=false;setRunning(true);setExpanded(false)
+    setElapsed(0);baseElapsed.current=0;startAt.current=Date.now();endBeeped.current=false;setRunning(true);setExpanded(keepOpen)
   }
 
   useEffect(()=>{
@@ -201,10 +220,6 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
     }
     setModeMessage('');setMode(next)
   }
-  const revealTimer=()=>{
-    setExpanded(true)
-    if(!showPanel)onReveal?.()
-  }
   let display=elapsed
   let phase=''
   let round=''
@@ -229,18 +244,13 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
   }
   if(mode==='Stopwatch') display=elapsed
 
-  return <>
-    {timerActive&&(!expanded||!showPanel)&&<button type="button" className={'floating-workout-timer '+(phase?phase.toLowerCase():'')} onClick={revealTimer}>
-      <span>{phase||mode}</span><strong>{mode==='Beats'?`${beatsTempo} BPM`:fmt(display)}</strong>{round&&<small>{round}</small>}
-    </button>}
-    {/* Keep the panel (and its Beats audio component) mounted off-tab. */}
-    <details className={'training-timer-panel '+(timerActive&&!expanded?'timer-floating-active':'')}
-      style={!showPanel?{display:'none'}:undefined} open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
-    <summary>
-      <span><b>⏱ Timer</b><small>{timerActive?`${mode} · ${mode==='Beats'?beatsTempo+' BPM':fmt(display)}`:'Rest / Metcon / EMOM / Intervals / Beats'}</small></span>
-      {timerActive&&<i className="timer-live-dot">LIVE</i>}
+  return <details ref={timerRoot} className="training-timer-panel header-training-timer" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
+    <summary aria-label="Timer" title={timerActive?mode+' · '+(mode==='Beats'?beatsTempo+' BPM':fmt(display)):'Timer'} aria-expanded={expanded}>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6m-3 0v3m6 2 2-2"/></svg>
+      {timerActive&&<span className="header-timer-live"><span className="sr-only">{phase||mode} </span><strong>{mode==='Beats'?beatsTempo+' BPM':fmt(display)}</strong></span>}
     </summary>
-    <div className="training-timer">
+    <div className="training-timer header-timer-dropdown" role="region" aria-label="Timer controls">
+      <div className="header-timer-heading"><strong>{mode} timer</strong><button type="button" className="header-sheet-close" aria-label="Close timer" onClick={()=>{setExpanded(false);timerRoot.current?.querySelector('summary')?.focus()}}>×</button></div>
       <div className="timer-modes">{['Rest','Beats','Stopwatch','AMRAP','EMOM','Intervals','Metcon'].map(x=><button type="button" key={x} className={mode===x?'active':''} onClick={()=>switchMode(x)}>{x}</button>)}</div>
       {modeMessage&&<p className="timer-mode-warning" role="status">{modeMessage}</p>}
 
@@ -254,7 +264,7 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
       </div>
 
       {!running&&mode==='Rest'&&<div className="timer-presets">
-        {[60,90,120,180].map(s=><button key={s} onClick={()=>startRest(s)}>{s<120?s+' sec':s/60+' min'}</button>)}
+        {[60,90,120,180].map(s=><button key={s} onClick={()=>startRest(s,true)}>{s<120?s+' sec':s/60+' min'}</button>)}
       </div>}
       {!running&&(mode==='AMRAP'||mode==='Metcon')&&<label className="timer-setting">Time cap (minutes)<input type="number" min="1" value={Math.round(duration/60)} onChange={e=>setDuration(Math.max(1,Number(e.target.value))*60)}/></label>}
       {!running&&mode==='EMOM'&&<label className="timer-setting">Minutes<input type="number" min="1" value={emomMinutes} onChange={e=>setEmomMinutes(Math.max(1,Number(e.target.value)))}/></label>}
@@ -268,12 +278,11 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
         <button className="primary-action" onClick={running?pause:start}>{running?'Pause':'Start'}</button>
         <button className="secondary-action" onClick={reset}>Reset</button>
       </div>
-      <label className="wake-toggle"><input type="checkbox" checked={keepAwake} onChange={e=>{setKeepAwake(e.target.checked);localStorage.setItem('wb-setting-wake-lock',String(e.target.checked));if(!e.target.checked)releaseWake();else if(running)requestWake()}}/><span>Keep screen awake while timer runs</span><b>{'wakeLock' in navigator?(wakeActive?'ON':'Available'):'Not supported'}</b></label>
-      <p className="helper-text">Rest mode can start automatically when you mark a set complete. Wake lock only works while WorkSet is visible and the browser/device allows it.</p>
       </>}
+      <label className="wake-toggle"><input type="checkbox" checked={keepAwake} onChange={e=>{setKeepAwake(e.target.checked);localStorage.setItem('wb-setting-wake-lock',String(e.target.checked));if(!e.target.checked)releaseWake()}}/><span>Keep screen awake while timer runs</span><b>{'wakeLock' in navigator?(wakeActive?'ON':'Available'):'Not supported'}</b></label>
+      <p className="helper-text">Rest mode can start automatically when you mark a set complete. Wake lock only works while WorkSet is visible and the browser/device allows it.</p>
     </div>
   </details>
-  </>
 }
 
 const circumferenceFields=[

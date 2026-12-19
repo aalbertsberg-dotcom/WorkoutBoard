@@ -1159,12 +1159,9 @@ function RecoveryScreen({onDone}) {
   )
 }
 
-function TodayCompletedWorkouts({rows:allRows=[],userId,onOpen,onReview}){
+function TodayCompletionPill({rows:allRows=[],onOpen,onReview}){
   const [day,setDay]=useState(()=>localDateKey())
-  const storageKey='workset:today-workouts-expanded:'+userId
-  const readChoice=()=>{try{return JSON.parse(localStorage.getItem(storageKey)||'null')}catch{return null}}
-  const [choice,setChoice]=useState(readChoice)
-  useEffect(()=>{setChoice(readChoice())},[userId])
+  const [open,setOpen]=useState(false)
   useEffect(()=>{
     const refresh=()=>setDay(localDateKey())
     const timer=setInterval(refresh,30000)
@@ -1173,35 +1170,30 @@ function TodayCompletedWorkouts({rows:allRows=[],userId,onOpen,onReview}){
     return()=>{clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)}
   },[])
   const rows=allRows.filter(row=>(row.session_date||localDateKey(row.completed_at))===day)
-  const expanded=!rows.length||(choice?.day===day&&choice.expanded===true)
-  const toggle=()=>{
-    if(!rows.length)return
-    const next={day,expanded:!expanded}
-    setChoice(next)
-    try{localStorage.setItem(storageKey,JSON.stringify(next))}catch{}
-  }
-  return <section className={'today-completed-workouts'+(expanded?' expanded':' collapsed')} aria-label="Today's completed workouts">
-    <button type="button" className="today-completed-head" aria-expanded={expanded} aria-controls="today-completed-content" onClick={toggle} disabled={!rows.length}>
-      <span><strong>Today's workouts</strong><small>{rows.length} completed · Open history &amp; calendar</small></span>
-      <b aria-hidden="true">{expanded?'⌃':'⌄'}</b>
-    </button>
-    {expanded&&<div id="today-completed-content" className="today-completed-content">
-    <button type="button" className="today-review-shortcut" onClick={()=>onOpen()}>Open history &amp; calendar ›</button>
-    {onReview&&rows[0]?.id&&<button type="button" className="today-review-shortcut" onClick={()=>onReview(rows[0].id)}>View latest workout summary ›</button>}
-    {!rows.length&&<p className="today-completed-empty">No workouts completed today yet.</p>}
-    {!!rows.length&&<div className="today-completed-list">
-      {rows.map(row=><button type="button" className="today-completed-entry" key={row.id}
-        onClick={()=>onOpen(row.training_session_id||row.id)}
-        aria-label={'View completed '+(row.title||'workout')}>
-        <span className="today-completed-info">
-          <strong>{row.title||'Workout'}</strong>
-          <small>{row.program||'Standalone workout'}{row.completed_at?' · '+new Date(row.completed_at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}</small>
-        </span>
-        <span className="today-completed-stats"><b>{completedWorkoutSummary(row)}</b><small>View ›</small></span>
-      </button>)}
-    </div>}
-    </div>}
-  </section>
+  useEffect(()=>{if(!rows.length)setOpen(false)},[day,rows.length])
+  if(!rows.length)return null
+  const go=action=>{setOpen(false);action()}
+  return <>
+    <button type="button" className="today-completion-pill" aria-label={rows.length+' completed today'} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}>✓ {rows.length} completed <span aria-hidden="true">›</span></button>
+    {open&&<DialogPortal role="dialog" label="Today's completed workouts" onDismiss={()=>setOpen(false)}>
+      <section className="today-completion-sheet">
+        <div className="today-completion-sheet-head"><h3>{rows.length} completed today</h3><button type="button" className="header-sheet-close" aria-label="Close completed workouts" onClick={()=>setOpen(false)}>×</button></div>
+        {onReview&&rows[0]?.id&&<button type="button" className="primary-action" onClick={()=>go(()=>onReview(rows[0].training_session_id||rows[0].id))}>View latest workout summary</button>}
+        <button type="button" className="secondary-action" onClick={()=>go(()=>onOpen())}>Open history &amp; calendar</button>
+        <div className="today-completed-list">
+          {rows.map(row=><button type="button" className="today-completed-entry" key={row.id}
+            onClick={()=>go(()=>onOpen(row.training_session_id||row.id))}
+            aria-label={'View completed '+(row.title||'workout')}>
+            <span className="today-completed-info">
+              <strong>{row.title||'Workout'}</strong>
+              <small>{row.program||'Standalone workout'}{row.completed_at?' · '+new Date(row.completed_at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}</small>
+            </span>
+            <span className="today-completed-stats"><b>{completedWorkoutSummary(row)}</b><small>View ›</small></span>
+          </button>)}
+        </div>
+      </section>
+    </DialogPortal>}
+  </>
 }
 
 function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms}){
@@ -2822,12 +2814,30 @@ function App() {
   }
 
   const openToday = () => {
-    setNextDayPreviewOpen(false)
-    setExtraWorkoutOpen(false)
-    // Navigate immediately using the current known state. Refresh in the
-    // existing order; a slow connection must not trap the user on another tab.
-    navigateTo('today')
-    void refreshTrackedProgramsInfo().then(()=>refreshPlannedToday()).catch(()=>{})
+    const go=()=>{
+      setNextDayPreviewOpen(false)
+      setProgramPreviewChoiceKey('')
+      setExtraWorkoutOpen(false)
+      // Reset stale Today drill-in markers but never clear an active workout.
+      if(activeTab==='today'&&!plannedToday&&(nextDayPreviewOpen||extraWorkoutOpen)){
+        const url=new URL(window.location.href);url.hash=''
+        window.history.replaceState({...window.history.state,todayView:'chooser',todayOverlay:null},'',url.toString())
+      }
+      navigateTo('today')
+      window.scrollTo({top:0,left:0,behavior:'auto'})
+      void refreshTrackedProgramsInfo().then(()=>refreshPlannedToday()).catch(()=>{})
+    }
+    if(freeRouteRef.current){
+      if(!freeHubBusyRef.current)closeFreeWorkout(go)
+      return
+    }
+    go()
+  }
+  const openBrandHome=()=>{
+    if(activeTab==='today'&&plannedToday){window.scrollTo({top:0,left:0,behavior:'auto'});return}
+    if(activeTab==='today'&&legacyRecovery){closeLegacyRecovery();return}
+    if(activeTab==='today'&&completionSummary){setCompletionSummary(null);setBaselineFinishReview(null)}
+    openToday()
   }
 
   useEffect(() => {
@@ -4138,13 +4148,18 @@ function App() {
   return (
     <>
       <main className={'app'+(activeTab==='together'?' app-together':'')} {...togetherSwipeHandlers}>
-        <header className="app-header">
+        <header className={'app-header compact-app-header'+(activeTab==='today'?' header-today':'')}>
           <div>
-            <div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt="" /><span>Work<b>set</b></span></div>
+            <button type="button" className="brand-lockup" aria-label="Workset home" onClick={openBrandHome}><img src={import.meta.env.BASE_URL+'icon.svg'} alt="" /><span>Work<b>set</b></span></button>
             <h1>{activeTab === 'today' ? 'Today' : activeTab === 'together' ? 'Together' : activeTab === 'program' ? 'Plan' : activeTab === 'whiteboard' ? 'Whiteboard' : activeTab === 'progress' ? 'Progress' : activeTab === 'history' ? 'History' : activeTab === 'nutrition' ? 'Nutrition' : activeTab === 'mobility' ? 'Warm-up & Cool-down' : activeTab === 'admin' ? 'Admin' : 'Me'}</h1>
             {appNavDepth>0&&activeTab!=='history'&&activeTab!=='me'&&activeTab!=='nutrition'&&activeTab!=='mobility'&&<button type="button" className="app-history-back workset-back-control" onClick={navigateBack}>← Back</button>}
           </div>
-          {!isGuestAccount(session.user)&&<div className="ws-header-actions">
+          <div className="ws-header-actions">
+            <TrainingTimer key={session.user.id} activeTab={activeTab}/>
+            <button type="button" className="ws-calendar-header-button" title="History & calendar" aria-label="History & calendar" onClick={()=>openHistory()}>
+              <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h3m2 0h3m-8 3h3"/></svg>
+            </button>
+            {!isGuestAccount(session.user)&&<>
             <InboxBell session={session} onOpenInbox={openMeInbox}/>
             <button type="button" className="ws-messages-header-button" title="Messages"
               aria-label="Open messages" onClick={()=>openMeInbox({view:'messages'})}>
@@ -4155,7 +4170,8 @@ function App() {
                 <path d="M7.5 11.5h8M7.5 14.5H13"/>
               </svg>
             </button>
-          </div>}
+            </>}
+          </div>
         </header>
 
         <nav className="primary-nav">
@@ -4167,8 +4183,6 @@ function App() {
         </nav>
 
         {guestEntryEnabled&&<GuestEmailBanner key={session.user.id} session={session} appUrl={appUrl}/>}
-        {/* Remain mounted across tabs so active AMRAP, EMOM and Metcon timers keep running. */}
-        <TrainingTimer showPanel={activeTab==='today'} onReveal={()=>navigateTo('today')} />
 
         <Suspense fallback={<div className="loading-card" role="status">Opening screen…</div>}>
         {dataLoading ? (
@@ -4333,18 +4347,18 @@ function App() {
             />
           ) : trackedProgramsInfo.length && !legacyRecovery && !sharedWorkoutActive ? (
             <section className="page-section tracked-today-state">
-              <TodayCompletedWorkouts userId={session.user.id} rows={todayCompletedWorkouts} onOpen={openHistory} onReview={id=>openHistory(id)}/>
 
 
               {!nextDayPreviewOpen&&<section className="today-choice-screen">
                 <div className="today-choice-heading">
-                  <div><span className="card-label">TODAY</span>
+                  <div className="today-heading-row">
                     <h2>What are we doing today?</h2>
-                    <p>Choose the thing you actually want to do today.</p></div>
-                  <button type="button" className="today-history-access" onClick={()=>openHistory()}>History & calendar <span aria-hidden="true">›</span></button>
+                    <TodayCompletionPill key={session.user.id} rows={todayCompletedWorkouts} onOpen={openHistory} onReview={id=>openHistory(id)}/>
+                  </div>
+                  <p>Choose the thing you actually want to do today.</p>
                 </div>
 
-                <div className="today-choice-grid batch-c-today-grid batch-d-today-grid">
+                <div className="today-choice-grid batch-c-today-grid batch-d-today-grid batch-e-today-grid">
                   {resumeStandalonePlan&&<button type="button" className="today-choice-resume" onClick={()=>activatePlannedWorkout(resumeStandalonePlan)}>
                     <span className="quick-start-icon">↻</span>
                     <strong>Resume {resumeStandalonePlan.title||'workout'}</strong>
@@ -4470,15 +4484,15 @@ function App() {
             </section>
           ) : !trackedProgramsInfo.length && !legacyRecovery && !sharedWorkoutActive ? (
             <section className="page-section no-program-today">
-              <TodayCompletedWorkouts userId={session.user.id} rows={todayCompletedWorkouts} onOpen={openHistory} onReview={id=>openHistory(id)}/>
               <section className="today-choice-screen">
                 <div className="today-choice-heading">
-                  <div><span className="card-label">TODAY</span>
+                  <div className="today-heading-row">
                     <h2>What are we doing today?</h2>
-                    <p>Pick something simple, start a workout, or choose a program.</p></div>
-                  <button type="button" className="today-history-access" onClick={()=>openHistory()}>History & calendar <span aria-hidden="true">›</span></button>
+                    <TodayCompletionPill key={session.user.id} rows={todayCompletedWorkouts} onOpen={openHistory} onReview={id=>openHistory(id)}/>
+                  </div>
+                  <p>Pick something simple, start a workout, or choose a program.</p>
                 </div>
-                <div className="today-choice-grid batch-c-today-grid batch-d-today-grid">
+                <div className="today-choice-grid batch-c-today-grid batch-d-today-grid batch-e-today-grid">
                   {resumeStandalonePlan&&<button type="button" className="today-choice-resume" onClick={()=>activatePlannedWorkout(resumeStandalonePlan)}>
                     <span className="quick-start-icon">↻</span>
                     <strong>Resume {resumeStandalonePlan.title||'workout'}</strong>

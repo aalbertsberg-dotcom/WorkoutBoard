@@ -10164,3 +10164,57 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .exercise-action-dialog button{min-height:44px;text-align:left}
 .exercise-action-dialog input{width:100%;box-sizing:border-box;min-height:44px}
 @media(max-width:360px){.flex-exercise .exercise-title-actions{gap:2px}.today-hero-actions{gap:4px}.today-hero-link{font-size:11px}}
+
+/* Batch E: compact, shared utility header and inline Today status. */
+.app .compact-app-header{align-items:center;gap:6px;padding-bottom:8px}
+.compact-app-header>div:first-child{min-width:0;flex:1 1 auto}
+.compact-app-header .brand-lockup{border:0;background:none;padding:0;min-height:44px;text-align:left;width:max-content;max-width:100%;cursor:pointer}
+.compact-app-header .brand-lockup:focus-visible{outline:2px solid #b8df9d;outline-offset:2px;border-radius:8px}
+.compact-app-header.header-today h1{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.compact-app-header .ws-header-actions{align-items:center;align-self:center;gap:5px;flex-shrink:0}
+.compact-app-header .ws-header-actions :is(.ws-calendar-header-button,.ws-messages-header-button,.ws-bell,.header-training-timer>summary){
+ display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:44px;height:44px;min-width:44px;min-height:44px;flex:0 0 44px;border:1px solid #4c607e;border-radius:11px;background:#152236;color:#eff7ff;padding:0;cursor:pointer
+}
+.compact-app-header .header-training-timer{position:static;display:block;margin:0;padding:0;overflow:visible;background:none;border:0;border-radius:0;max-width:none;min-width:0;flex:0 0 44px}
+.compact-app-header .header-training-timer>summary{position:relative;list-style:none;flex-direction:column;gap:1px;line-height:1}
+.compact-app-header .header-training-timer>summary::-webkit-details-marker{display:none}
+.compact-app-header .header-training-timer>summary:has(.header-timer-live){border-color:#789363;background:#25382c}
+.compact-app-header .header-training-timer>summary:has(.header-timer-live) svg{width:17px;height:17px}
+.compact-app-header .header-training-timer>summary .header-timer-live{display:block;color:#d8efb8;font-size:9px;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:-.2px}
+.header-timer-live strong{font-size:inherit;font-weight:800}
+.header-training-timer .header-timer-dropdown{position:absolute;right:0;top:100%;width:min(380px,100%);box-sizing:border-box;max-height:min(70dvh,620px);overflow-y:auto;overscroll-behavior:contain;z-index:510;padding:12px;background:#101d30;border:1px solid #465c7a;border-radius:13px;box-shadow:0 12px 32px #0008}
+.header-training-timer:not([open]) .header-timer-dropdown{display:none}
+.header-timer-heading,.today-completion-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.header-sheet-close{display:grid;place-items:center;min-width:44px;min-height:44px;border:1px solid #465c75;border-radius:9px;background:#1c2c41;color:#edf5ff;font-size:22px;line-height:1;padding:0}
+.app .today-choice-heading{display:grid;gap:5px;padding:0 2px}
+.app .today-choice-heading>.today-heading-row{display:flex;align-items:center;justify-content:space-between;gap:7px;min-width:0}
+.app .today-heading-row h2{flex:1 1 auto;min-width:0;margin:0;font-size:clamp(18px,5.3vw,26px);line-height:1.13;overflow-wrap:normal}
+.today-completion-pill{flex:0 0 auto;display:inline-flex;align-items:center;gap:3px;min-height:34px;max-width:48%;padding:5px 8px;white-space:nowrap;border:1px solid #577c63;border-radius:999px;background:#263f34;color:#d7edcd;font-size:11px;font-weight:750;cursor:pointer}
+.today-completion-pill:focus-visible{outline:2px solid #b8df9d;outline-offset:2px}
+.today-completion-sheet{display:grid;gap:10px;min-width:0}
+.today-completion-sheet>.primary-action,.today-completion-sheet>.secondary-action{min-height:44px;text-align:left}
+.today-completion-sheet .today-completed-list{padding:0;min-width:0}
+.today-completion-sheet .today-completed-entry{background:var(--workset-completed-card);border-color:#527b72}
+.app .today-choice-screen{gap:10px}
+.app .batch-e-today-grid>.today-program-hero{margin-bottom:10px}
+.app .batch-e-today-grid>button:is(.today-choice-wod,.today-choice-free){min-height:86px;padding-block:11px}
+.app .batch-e-today-grid>button:is(.today-choice-run,.today-choice-bike,.today-choice-walk,.today-choice-conditioning){min-height:64px;padding-block:7px}
+.app .batch-e-today-grid>.today-choice-mobility{min-height:50px}
+.app .batch-e-today-grid>.today-choice-nutrition,.app .today-choice-screen>.today-week-summary{min-height:76px;box-sizing:border-box}
+.app .batch-e-today-grid>.today-choice-nutrition{background:linear-gradient(135deg,#30434a,#29373f);border-color:#465b64}
+.app .today-choice-screen>.today-week-summary{background:linear-gradient(135deg,#303d50,#263343);border-color:#46566c}
+@media(max-width:700px){
+ .app .compact-app-header{gap:5px}
+ .compact-app-header .brand-lockup{gap:4px}
+ .compact-app-header .brand-lockup img{width:24px;height:24px}
+ .compact-app-header .brand-lockup span{font-size:14px}
+ .compact-app-header .ws-header-actions{gap:4px}
+ .app .compact-app-header h1{font-size:clamp(19px,5vw,25px)}
+}
+@media(max-width:355px){
+ .compact-app-header .ws-header-actions :is(.ws-calendar-header-button,.ws-messages-header-button,.ws-bell,.header-training-timer>summary){width:40px;min-width:40px;flex-basis:40px}
+ .compact-app-header .header-training-timer{flex-basis:40px}
+ .compact-app-header .brand-lockup img{width:22px;height:22px}
+ .compact-app-header .brand-lockup span{font-size:13px}
+ .today-completion-pill{padding-inline:6px;font-size:10px}
+}
