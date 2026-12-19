@@ -1325,6 +1325,34 @@ function App() {
   const [pendingWorkoutStart,setPendingWorkoutStart] = useState(null)
   const [freeBuilderOpen,setFreeBuilderOpen]=useState(false)
   const freeHubBackRef=useRef(null)
+  const freeBuilderModeRef=useRef(false)
+  freeBuilderModeRef.current=freeBuilderOpen
+  const freeHubClosingRef=useRef(false)
+  const openFreeWorkout=()=>{
+    if(freeHubClosingRef.current||freeBuilderModeRef.current)return
+    const state=window.history.state||{}
+    if(!state.worksetFreeWorkout)window.history.pushState({...state,worksetFreeWorkout:true},'',window.location.href)
+    freeBuilderModeRef.current=true
+    setFreeBuilderOpen(true)
+  }
+  const closeFreeWorkout=()=>{
+    freeBuilderModeRef.current=false
+    setFreeBuilderOpen(false)
+    if(window.history.state?.worksetFreeWorkout&&!freeHubClosingRef.current){
+      freeHubClosingRef.current=true
+      window.history.back()
+    }
+  }
+  const backFreeWorkout=()=>{
+    if(freeBuilderModeRef.current==='generate'){
+      freeBuilderModeRef.current=true
+      setFreeBuilderOpen(true)
+      return true
+    }
+    if(freeHubBackRef.current)return freeHubBackRef.current()
+    closeFreeWorkout()
+    return false
+  }
   const smartStarting=useRef(false)
   useEffect(()=>setFreeBuilderOpen(false),[session?.user?.id,activeTab])
   const [todayCompletedWorkouts,setTodayCompletedWorkouts] = useState([])
@@ -1484,7 +1512,8 @@ function App() {
   const openMobility = mode => {setMobilityMode(mode);navigateTo('mobility')}
 
   useEffect(()=>{
-    const state=window.history.state||{}
+    const state={...(window.history.state||{})}
+    if(state.worksetFreeWorkout){delete state.worksetFreeWorkout;window.history.replaceState(state,'',window.location.href)}
     if(state.worksetApp&&state.tab){
       const openingWorkout=Boolean(state.worksetWorkout)
       const openingToday=state.tab==='today'
@@ -1510,6 +1539,22 @@ function App() {
     }
     const onPopState=e=>{
       const next=e.state
+      // Installed web apps use browser history for Android system Back.
+      // Consume the modal's owned entry before app/workout navigation.
+      if(freeHubClosingRef.current){
+        freeHubClosingRef.current=false
+        return
+      }
+      if(freeBuilderModeRef.current&&!next?.worksetFreeWorkout){
+        const remainsOpen=backFreeWorkout()
+        if(remainsOpen)window.history.pushState({...next,worksetFreeWorkout:true},'',window.location.href)
+        return
+      }
+      if(next?.worksetFreeWorkout&&!freeBuilderModeRef.current){
+        const {worksetFreeWorkout,...clean}=next
+        window.history.replaceState(clean,'',window.location.href)
+        return
+      }
       // A stale forward entry must never trigger a workout-exit prompt.
       if(next?.worksetExerciseHelp)return
       if(extraWorkoutOpenRef.current && next?.todayOverlay!=='baseline'){
@@ -2206,7 +2251,10 @@ function App() {
     if(!state.worksetWorkout || state.workoutId!==data?.id){
       const url=new URL(window.location.href)
       url.hash='workout-'+(data?.id||'active')
-      window.history.pushState({...state,worksetApp:true,tab:'today',worksetWorkout:true,workoutId:data?.id||null},'',url.toString())
+      const {worksetFreeWorkout,...base}=state
+      const next={...base,worksetApp:true,tab:'today',worksetWorkout:true,workoutId:data?.id||null}
+      if(worksetFreeWorkout)window.history.replaceState(next,'',url.toString())
+      else window.history.pushState(next,'',url.toString())
     }
     window.scrollTo({top:0,behavior:'smooth'})
   }
@@ -2427,7 +2475,7 @@ function App() {
     if(!session?.user||smartStarting.current||(!day?.exercises?.length&&!day?.libraryWorkout))return false
     if(plannedToday?.status==='started'||sharedWorkoutActive){setWorkoutStartError('Finish or resume your active workout first.');return false}
     if(((todayCompletedWorkouts.length||0)+(trackedTodayInfo?.workoutsToday||0))>0&&!confirmed){
-      setFreeBuilderOpen(false)
+      closeFreeWorkout()
       setPendingWorkoutStart({kind:'smart',day,label:day.libraryWorkout?.title||'generated free workout'})
       return true
     }
@@ -4166,7 +4214,7 @@ function App() {
                   <button type="button" onClick={()=>startStandaloneWorkout('bike')}>
                     <span className="quick-start-icon activity-icon">🚴</span><strong>Bike</strong><small>Outdoor or stationary</small>
                   </button>
-                  <button type="button" onClick={()=>setFreeBuilderOpen(true)}>
+                  <button type="button" onClick={openFreeWorkout}>
                     <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
                   </button>
                   <button type="button" onClick={()=>startStandaloneWorkout('conditioning')}>
@@ -4298,7 +4346,7 @@ function App() {
                   <button type="button" onClick={()=>startStandaloneWorkout('bike')}>
                     <span className="quick-start-icon activity-icon">🚴</span><strong>Bike</strong><small>Outdoor or stationary</small>
                   </button>
-                  <button type="button" onClick={()=>setFreeBuilderOpen(true)}>
+                  <button type="button" onClick={openFreeWorkout}>
                     <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
                   </button>
                   <button type="button" onClick={()=>startStandaloneWorkout('conditioning')}>
@@ -5044,7 +5092,7 @@ function App() {
         </section>
       </div></OverlayPortal>}
 
-      {freeBuilderOpen&&<OverlayPortal onDismiss={()=>setFreeBuilderOpen(false)} onBack={()=>{if(freeBuilderOpen==='generate')setFreeBuilderOpen(true);else if(freeHubBackRef.current)freeHubBackRef.current();else setFreeBuilderOpen(false)}}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={()=>setFreeBuilderOpen(false)}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}>{freeBuilderOpen==='generate'?<><button type="button" className="secondary-action" onClick={()=>setFreeBuilderOpen(true)}>← Free Workout</button><SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={()=>setFreeBuilderOpen(false)} onManual={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}}/></>:<FreeWorkoutHub key={session.user.id} userId={session.user.id} backHandlerRef={freeHubBackRef} onClose={()=>setFreeBuilderOpen(false)} onGenerate={()=>setFreeBuilderOpen('generate')} onBuild={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}} onStart={startSmartWorkout}/> }</section></div></OverlayPortal>}
+      {freeBuilderOpen&&<OverlayPortal onDismiss={closeFreeWorkout} onBack={backFreeWorkout}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={closeFreeWorkout}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}>{freeBuilderOpen==='generate'?<><button type="button" className="secondary-action" onClick={()=>setFreeBuilderOpen(true)}>← Free Workout</button><SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={closeFreeWorkout} onManual={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}}/></>:<FreeWorkoutHub key={session.user.id} userId={session.user.id} backHandlerRef={freeHubBackRef} onClose={closeFreeWorkout} onGenerate={()=>setFreeBuilderOpen('generate')} onBuild={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}} onStart={startSmartWorkout}/> }</section></div></OverlayPortal>}
       {pendingWorkoutStart&&<OverlayPortal onDismiss={()=>setPendingWorkoutStart(null)}><div className="same-day-sheet-backdrop" onClick={()=>setPendingWorkoutStart(null)}>
         <section className="same-day-sheet" onClick={e=>e.stopPropagation()}>
           <span className="card-label">ANOTHER WORKOUT TODAY</span>
