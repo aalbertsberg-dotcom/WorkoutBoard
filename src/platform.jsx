@@ -1,5 +1,6 @@
 import {ContentReport,AdminContentReports} from './ContentReport.jsx'
 import {BlockMember} from './BlockMember.jsx'
+import CommunitySharingControl from './CommunitySharingControl.jsx'
 import {AdminDeletionRequests} from './AccountDeletionRequest.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {ProgramSuggestions} from './TrainingGuidance.jsx'
@@ -115,6 +116,29 @@ function AnalyticsLineChart({series=[],unit='lb',emptyText='Not enough data to d
   </div>
 }
 
+function CommunityMemberProfile({item,userId,friend,incoming,outgoing,onClose,onAdd,onRemove}){
+  const [menu,setMenu]=useState(false)
+  const [action,setAction]=useState(null)
+  return <DialogPortal label={item.display_name||'Community member'} role="dialog" onDismiss={onClose}>
+    <div className="community-member-profile">
+      <div className="community-profile-heading"><div><small className="card-label">COMMUNITY MEMBER</small><h3>{item.display_name||'WorkSet member'}</h3></div><button type="button" className="icon-close" aria-label="Close profile" onClick={onClose}>×</button></div>
+      {!action&&<><div className="community-profile-actions">
+        <button type="button" className="primary-action" disabled={Boolean(friend||outgoing)||!onAdd} onClick={()=>{onClose();onAdd?.()}}>{friend?'Friends':outgoing?'Request pending':incoming?'View friend request':'Add Friend'}</button>
+        <button type="button" className="secondary-action community-profile-menu" aria-label="More member actions" aria-expanded={menu} onClick={()=>setMenu(v=>!v)}>⋮</button>
+      </div>
+      {!friend&&!outgoing&&!incoming&&<small className="helper-text">Add Friend opens the existing email-based friend request.</small>}
+      {menu&&<div className="community-profile-menu-items" aria-label="Member actions">
+        <button type="button" className="secondary-action" disabled={!friend||!onRemove} onClick={()=>{onClose();requestAnimationFrame(()=>onRemove?.(friend))}}>Remove Friend</button>
+        <button type="button" className="secondary-action" onClick={()=>{setMenu(false);setAction('report')}}>Report</button>
+        <button type="button" className="secondary-action" onClick={()=>{setMenu(false);setAction('block')}}>Block</button>
+      </div>}</>}
+      {action&&<><button type="button" className="secondary-action" onClick={()=>setAction(null)}>← Member actions</button>
+        {action==='report'?<ContentReport initialOpen userId={userId} kind="community_post" contentId={item.id}/>:<BlockMember initialOpen userId={userId} peerId={item.user_id} peerName={item.display_name} onChanged={onClose}/>}
+      </>}
+    </div>
+  </DialogPortal>
+}
+
 export function PlatformProgress({
   session,
   profile,
@@ -138,6 +162,7 @@ export function PlatformProgress({
   trackedProgramInfo=null,
   trackedProgramsInfo=[],
   initialSection='Overview',
+  communitySharing,onCommunitySharingChange,friends=[],incomingFriendRequests=[],outgoingFriendRequests=[],onAddCommunityFriend,onRemoveCommunityFriend,
 }) {
   const [mode,setMode] = useState('mine')
   const effectiveMode=view || mode
@@ -156,6 +181,7 @@ export function PlatformProgress({
   const [bodyTrendRange,setBodyTrendRange] = useState('3M')
   const [bodyTrendMetric,setBodyTrendMetric] = useState('waist')
   const [selectedOutdoorId,setSelectedOutdoorId] = useState(null)
+  const [communityMember,setCommunityMember]=useState(null)
   const [communityDeleteId,setCommunityDeleteId] = useState(null)
   const [communityDeleteBusy,setCommunityDeleteBusy] = useState(false)
 
@@ -203,9 +229,10 @@ export function PlatformProgress({
     })
   }
 
-  useEffect(() => { loadData();return()=>{communityLoadVersion.current++} },[session?.user?.id,effectiveMode])
+  useEffect(() => { loadData();return()=>{communityLoadVersion.current++} },[session?.user?.id,effectiveMode,profile?.community_opt_in])
+  useEffect(()=>{setCommunityMember(null)},[session?.user?.id,effectiveMode])
   useEffect(()=>{
-    const changed=e=>{if(e.detail?.userId===session?.user?.id){++communityLoadVersion.current;setCommunity([]);void loadData()}}
+    const changed=e=>{if(e.detail?.userId===session?.user?.id){++communityLoadVersion.current;setCommunity([]);setCommunityMember(null);void loadData()}}
     window.addEventListener('workset:block-changed',changed)
     return()=>window.removeEventListener('workset:block-changed',changed)
   },[session?.user?.id,effectiveMode])
@@ -236,21 +263,6 @@ export function PlatformProgress({
       document.removeEventListener('visibilitychange',refresh)
     }
   },[session?.user?.id,effectiveMode])
-
-  const toggleCommunity = async enabled => {
-    if (!session?.user) return
-    setMessage('Saving…')
-    const {error}=await supabase.from('profiles').update({community_opt_in:enabled,updated_at:new Date().toISOString()}).eq('id',session.user.id)
-    if(error){setReady(false);setMessage('Platform migration still needs to be run.');return}
-    setProfile(v=>({...v,community_opt_in:enabled}))
-    if(!enabled){
-      ++communityLoadVersion.current
-      setCommunity(rows=>rows.filter(row=>row.user_id!==session.user.id))
-      const {error:removeError}=await supabase.from('community_activity').delete().eq('user_id',session.user.id)
-      setMessage(removeError?'Community sharing is off and your posts are hidden from other members. Removing old posts could not be confirmed; contact support if needed.':'Community sharing is off and your community posts were removed.')
-    }else setMessage('Community sharing is on for future completed workouts.')
-    await loadData()
-  }
 
   const deleteCommunityPost=async()=>{
     if(!session?.user?.id||!communityDeleteId||communityDeleteBusy)return
@@ -856,20 +868,17 @@ export function PlatformProgress({
         </details>
       </>}    </>:<>
       {ready===false?<div className="setup-needed"><span className="card-label">PLATFORM UPDATE NEEDED</span><h2>Community is ready in the app</h2><p>Run the platform-foundation SQL migration once to enable it.</p></div>:<>
-        <section className="community-control">
-          <div><span className="card-label">PRIVACY</span><h3>{profile?.community_opt_in?'Community sharing is ON':'Community sharing is OFF'}</h3><p>Off is the default. Turning it on shares future workout summaries, not your email.</p></div>
-          <button className={profile?.community_opt_in?'on':''} onClick={()=>toggleCommunity(!profile?.community_opt_in)}>{profile?.community_opt_in?'Turn off':'Opt in'}</button>
-        </section>
+        <CommunitySharingControl compact profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>
         {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>Off unless you explicitly enable it.</span></div><input type="checkbox" checked={Boolean(profile?.community_share_bodyweight)} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
         {message&&<div className="status-message">{message}</div>}
-        <div className="community-feed">{community.map(item=><article className="community-card" key={item.id}>
-          <div className="community-card-head"><strong>{item.display_name}</strong><span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
+        <div className="community-feed">{community.filter(item=>profile?.community_opt_in||item.user_id!==session?.user?.id).map(item=><article className="community-card" key={item.id}>
+          <div className="community-card-head">{item.user_id!==session?.user?.id?<button type="button" className="community-profile-link" onClick={()=>setCommunityMember(item)}>{item.display_name||'WorkSet member'}</button>:<strong>{item.display_name}</strong>}<span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
           <h3>{item.title}</h3>
-          {item.user_id!==session?.user?.id&&<div className="workset-safety-actions"><ContentReport key={session?.user?.id+':'+item.id} userId={session?.user?.id} kind="community_post" contentId={item.id}/><BlockMember userId={session?.user?.id} peerId={item.user_id} peerName={item.display_name}/></div>}
           {item.user_id===session?.user?.id&&<button type="button" className="community-remove-post" onClick={()=>setCommunityDeleteId(item.id)}>Remove this post</button>}
           <div className="community-stats"><span>{item.summary?.volume?Number(item.summary.volume).toLocaleString()+' lb volume':'Workout complete'}</span>{item.summary?.estimated_1rm?<span>e1RM {Math.round(item.summary.estimated_1rm)} lb</span>:null}{item.summary?.bodyweight?<span>BW {item.summary.bodyweight} lb</span>:null}</div>
         </article>)}
         {!community.length&&<div className="empty-state">{navigator.onLine===false?'Reconnect to view current community posts.':'No community workouts yet. Opt in above if you want to share completed workout summaries.'}</div>}</div>
+        {communityMember&&<CommunityMemberProfile key={session.user.id+':'+communityMember.id} item={communityMember} userId={session.user.id} friend={friends.find(row=>row.user_id===communityMember.user_id)} incoming={incomingFriendRequests.find(row=>row.user_id===communityMember.user_id)} outgoing={outgoingFriendRequests.find(row=>row.user_id===communityMember.user_id)} onClose={()=>setCommunityMember(null)} onAdd={onAddCommunityFriend} onRemove={onRemoveCommunityFriend}/>}
         {communityDeleteId&&<DialogPortal label="Remove shared post?" onDismiss={()=>{if(!communityDeleteBusy)setCommunityDeleteId(null)}}><div className="simple-card community-delete-confirm">
           <h3>Remove this shared post?</h3>
           <p>This removes it from Community, not your workout history.</p>

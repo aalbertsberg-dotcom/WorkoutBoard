@@ -13,7 +13,7 @@ import FreeWorkoutHub from './FreeWorkoutHub.jsx'
 import GuestEmailBanner,{rememberGuest} from './GuestEmailBanner.jsx'
 import {guestOnboardingEnabled,isGuestAccount,signupNextStep} from './guestOnboarding.js'
 const guestEntryEnabled=guestOnboardingEnabled(import.meta.env.VITE_WORKSET_GUEST_ONBOARDING)
-import {standaloneLibraryWorkout} from './whiteboardWorkouts.js'
+import {dailyWorkout,standaloneLibraryWorkout} from './whiteboardWorkouts.js'
 import {standaloneSmartWorkout,likelyEmailTypo} from './smartProgramBuilder.js'
 import { DialogPortal,OverlayPortal,confirmWorkset,noticeWorkset } from './worksetDialogs'
 import {WelcomeTourController} from './WelcomeTour.jsx'
@@ -1214,6 +1214,27 @@ function App() {
   })
   const [nutritionStartView,setNutritionStartView]=useState('log')
   const [profile,setProfile] = useState(null)
+  const communitySharingLock=useRef(null)
+  const [communitySharingState,setCommunitySharingState]=useState({owner:null,busy:false,message:''})
+  const communitySharing=communitySharingState.owner===session?.user?.id?communitySharingState:{busy:false,message:''}
+  const changeCommunitySharing=async enabled=>{
+    const owner=session?.user?.id
+    if(!owner||isGuestAccount(session.user)||communitySharingLock.current===owner||typeof enabled!=='boolean')return
+    communitySharingLock.current=owner
+    const status=(busy,message)=>{if(workoutReadOwnerRef.current===owner)setCommunitySharingState({owner,busy,message})}
+    status(true,'Saving…')
+    try{
+      const {data,error}=await supabase.from('profiles').update({community_opt_in:enabled,updated_at:new Date().toISOString()}).eq('id',owner).select('id,community_opt_in').maybeSingle()
+      if(error||data?.id!==owner||data.community_opt_in!==enabled)throw error||Error('Preference not confirmed')
+      if(workoutReadOwnerRef.current!==owner)return
+      setProfile(v=>v?{...v,community_opt_in:enabled}:v)
+      if(!enabled){
+        const {error:removeError}=await supabase.from('community_activity').delete().eq('user_id',owner)
+        status(false,removeError?'Sharing is off. Removing old posts could not be confirmed; contact support if needed.':'Sharing is off and your community posts were removed.')
+      }else status(false,'Sharing is on for future completed workouts.')
+    }catch{status(false,'Could not confirm your sharing change. Reconnect and try again.')}
+    finally{if(communitySharingLock.current===owner)communitySharingLock.current=null}
+  }
   const [activeProgram,setActiveProgram] = useState('andy-hybrid-12')
   const [week,setWeek] = useState(1)
   const [lift,setLift] = useState('Squat')
@@ -1374,14 +1395,16 @@ function App() {
   const freeHubBackPendingRef=useRef(false)
   const freeHubBusyRef=useRef(false)
   const setFreeWorkoutRoute=route=>{freeRouteRef.current=route;setFreeRoute(route)}
-  const openFreeWorkout=()=>{
+  const openFreeWorkoutRoute=initial=>{
     if(freeHubClosingRef.current||freeRouteRef.current||freeHubBackPendingRef.current)return
     const {worksetFreeWorkout,worksetFreeRoute,...state}=window.history.state||{}
     if(worksetFreeWorkout)window.history.replaceState(state,'',window.location.href)
-    const route={token:Date.now()+':'+Math.random(),depth:1,view:'home'}
+    const route={...initial,token:Date.now()+':'+Math.random(),depth:1}
     window.history.pushState({...state,worksetFreeWorkout:true,worksetFreeRoute:route},'',window.location.href)
     setFreeWorkoutRoute(route)
   }
+  const openFreeWorkout=()=>openFreeWorkoutRoute({view:'home'})
+  const openDailyWorkout=()=>openFreeWorkoutRoute({view:'detail',workoutId:dailyWorkout().id,origin:'entry'})
   const navigateFreeWorkout=(view,details={})=>{
     const current=freeRouteRef.current
     if(!current||freeHubBackPendingRef.current||freeHubClosingRef.current)return
@@ -1410,8 +1433,8 @@ function App() {
       freeHubBackPendingRef.current=true
       window.history.back()
     }else{
-      const view=current.view==='detail'&&current.origin==='browse'?'browse':'home'
-      setFreeWorkoutRoute({token:current.token,depth:view==='browse'?2:1,view})
+      const view=current.view==='detail'&&['browse','replay'].includes(current.origin)?current.origin:'home'
+      setFreeWorkoutRoute({token:current.token,depth:view==='home'?1:2,view})
     }
   }
   const smartStarting=useRef(false)
@@ -2548,7 +2571,7 @@ function App() {
     try{
       const {data,error}=await createPlannedWorkout({scheduled_date:localDateKey(),title:day.title,source_program_name:day.libraryWorkout?.collection||'Generated free workout',source_week:null,source_day:null,workout:day.libraryWorkout?standaloneLibraryWorkout(day):standaloneSmartWorkout(day),status:'started'})
       if(error||!data){setWorkoutStartError(error?.message||'Could not start workout.');return false}
-      setFreeWorkoutRoute(null);activatePlannedWorkout(data);return true
+      setFreeWorkoutRoute(null);activatePlannedWorkout(data);setActiveTab('today');return true
     }finally{smartStarting.current=false}
   }
   const confirmPendingWorkout = async () => {
@@ -4280,6 +4303,9 @@ function App() {
                   <button type="button" className="today-choice-bike" onClick={()=>startStandaloneWorkout('bike')}>
                     <span className="quick-start-icon activity-icon">🚴</span><strong>Bike</strong><small>Outdoor or stationary</small>
                   </button>
+                  <button type="button" className="today-choice-wod" aria-label="Workout of the Day" onClick={openDailyWorkout}>
+                    <span className="quick-start-icon">★</span><strong>Workout of the Day</strong><small>Today's shared workout</small>
+                  </button>
                   <button type="button" className="today-choice-free" onClick={openFreeWorkout}>
                     <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
                   </button>
@@ -4411,6 +4437,9 @@ function App() {
                   </button>
                   <button type="button" className="today-choice-bike" onClick={()=>startStandaloneWorkout('bike')}>
                     <span className="quick-start-icon activity-icon">🚴</span><strong>Bike</strong><small>Outdoor or stationary</small>
+                  </button>
+                  <button type="button" className="today-choice-wod" aria-label="Workout of the Day" onClick={openDailyWorkout}>
+                    <span className="quick-start-icon">★</span><strong>Workout of the Day</strong><small>Today's shared workout</small>
                   </button>
                   <button type="button" className="today-choice-free" onClick={openFreeWorkout}>
                     <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
@@ -4656,12 +4685,20 @@ function App() {
               <ProgramGroups session={session} key={session.user.id} profile={profile} friends={friends} programOptions={togetherProgramOptions} tracks={trackedProgramsInfo} planned={plannedToday}/>
             ) : togetherView==='feed' ? (
               <>
+              <button type="button" className="community-wod-entry" aria-label="Workout of the Day" onClick={openDailyWorkout}><strong>★ Workout of the Day</strong><small>Today's shared workout ›</small></button>
               <LiveSessionRecaps session={session}/>
               <PlatformProgress
                 view="community"
                 session={session}
                 profile={profile}
                 setProfile={setProfile}
+                communitySharing={communitySharing}
+                onCommunitySharingChange={changeCommunitySharing}
+                friends={friends}
+                incomingFriendRequests={incomingFriendRequests}
+                outgoingFriendRequests={outgoingFriendRequests}
+                onAddCommunityFriend={()=>{setFriendEmail('');setFriendInviteAddress('');setFriendMessage('Enter the email address they use for WorkSet.');setFriendAddOpen(true);setTogetherView('live')}}
+                onRemoveCommunityFriend={removeWorksetFriend}
                 progress={progress}
                 lifts={lifts}
                 formatWeight={formatWeight}
@@ -5054,6 +5091,7 @@ function App() {
             onOpenPrograms={()=>navigateTo('program')}
             autoOpenSection={trackFocus}
             profile={profile} setProfile={setProfile}
+            communitySharing={communitySharing} onCommunitySharingChange={changeCommunitySharing}
             progress={progress} lifts={lifts} formatWeight={formatWeight}
             programs={programs} dbNameToProgram={dbNameToProgram}
             oneRepMaxes={oneRepMaxes} onSaveOneRm={(name,value)=>setOneRm(name,value,{notify:true})}

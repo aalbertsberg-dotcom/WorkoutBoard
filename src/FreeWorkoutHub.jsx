@@ -11,10 +11,10 @@ function Tags({workout:w}){
 export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,onGenerate,onBuild,onStart}){
  const view=route.view
  const selected=WHITEBOARD_WORKOUTS.find(w=>w.id===route.workoutId)
- const [filters,setFilters]=useState(emptyFilters),[day,setDay]=useState(()=>utcDay()),[remaining,setRemaining]=useState(null)
+ const [filters,setFilters]=useState(emptyFilters),[day,setDay]=useState(()=>utcDay()),[remaining,setRemaining]=useState(null),[randomIds,setRandomIds]=useState([])
  const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[scale,setScale]=useState('Rx')
  const lock=useRef(false),heading=useRef(null)
- const refresh=()=>{try{setRemaining(randomWorkoutState(localStorage,userId).remaining)}catch{setRemaining(0)}}
+ const refresh=()=>{try{const state=randomWorkoutState(localStorage,userId);setRemaining(state.remaining);setRandomIds(state.ids)}catch{setRemaining(0);setRandomIds([])}}
  useEffect(()=>{refresh();const tick=()=>{setDay(utcDay());refresh()};const timer=setInterval(tick,30000);window.addEventListener('storage',tick);return()=>{clearInterval(timer);window.removeEventListener('storage',tick)}},[userId])
  useEffect(()=>{heading.current?.focus({preventScroll:true});const modal=heading.current?.closest('.smart-builder-overlay');if(modal)modal.scrollTop=0},[view,selected?.id])
  const wod=dailyWorkout(new Date(day+'T00:00:00Z'))
@@ -37,7 +37,7 @@ export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,o
  const filterSelect=(label,key,options)=><label>{label}<select aria-label={label} value={filters[key]} onChange={e=>setFilter(key,e.target.value)}><option value="">Any</option>{options.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
  return <section className="simple-card free-workout-hub" aria-label="Free workout">
   <div className="free-hub-header">
-   <div><span className="card-label">TRAIN YOUR WAY</span><h3 ref={heading} tabIndex={-1}>{view==='home'?'Free Workout':view==='browse'?'Browse Workouts':selected?.title}</h3></div>
+   <div><span className="card-label">TRAIN YOUR WAY</span><h3 ref={heading} tabIndex={-1}>{view==='home'?'Free Workout':view==='browse'?'Browse Workouts':view==='replay'?"Today's random workouts":selected?.title}</h3></div>
    <button type="button" className="secondary-action" disabled={busy} onClick={event=>{event.preventDefault();event.stopPropagation();back()}}>{view==='home'?'Close':'← Back'}</button>
   </div>
   {view==='home'&&<>
@@ -67,6 +67,12 @@ export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,o
     </div>
    </div>
    {remaining===0&&<p className="helper-text">Random selections are limited daily. Browse and build as much as you like.</p>}
+   {remaining===0&&randomIds.length>0&&<button type="button" className="secondary-action free-hub-replay" onClick={()=>onNavigate('replay')}>Replay today's picks ({randomIds.length})</button>}
+  </>}
+  {view==='replay'&&<>
+   <p className="helper-text">Review your already drawn workouts without using another random selection.</p>
+   <div className="free-hub-results">{randomIds.map(id=>WHITEBOARD_WORKOUTS.find(w=>w.id===id)).filter(Boolean).map((w,i)=><button type="button" key={w.id} className="free-hub-action" onClick={()=>open(w,'replay')}><small>Pick {i+1}</small><strong>{w.title}</strong><Tags workout={w}/></button>)}</div>
+   {!randomIds.length&&<p role="status">No random workouts drawn today.</p>}
   </>}
   {view==='browse'&&<>
    <label>Search workouts<input type="search" aria-label="Search workouts" placeholder="Search workouts" value={filters.query} onChange={e=>setFilter('query',e.target.value)}/></label>

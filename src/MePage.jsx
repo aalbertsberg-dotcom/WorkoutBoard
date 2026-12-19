@@ -1,5 +1,6 @@
 import {isGuestAccount} from './guestOnboarding.js'
 import PrivacyPolicyLink from './PrivacyPolicyLink.jsx'
+import CommunitySharingControl from './CommunitySharingControl.jsx'
 import WorkoutConflictRecovery from './WorkoutConflictRecovery.jsx'
 import AccountDeletionPanel from './AccountDeletionPanel.jsx'
 import {deletionPreviewEnabled} from './useAccountAccess.js'
@@ -24,6 +25,7 @@ export default function MePage({
   session,displayName,onSaveDisplayName,onOpenHistory,onReviewLatest,onOpenNutrition,onOpenProgress,
   onOpenWeight,onOpenPrograms,onReplayWelcomeTour,onWorkoutConflictResolved,accountAccess,
   profile,setProfile,progress,lifts,formatWeight,programs,dbNameToProgram,
+  communitySharing,onCommunitySharingChange,
   oneRepMaxes,onSaveOneRm,oneRmWeight,setOneRmWeight,oneRmReps,setOneRmReps,
   oneRmEstimate,oneRmRounded,oneRmTrainingMax,oneRmLift,setOneRmLift,oneRmNotice,
   calculatedOneRms,baselineTestChoice,setBaselineTestChoice,onStartBaseline,
@@ -349,7 +351,7 @@ export default function MePage({
       <MeSection id="security" title="Account & Security"
         description="Email confirmation and password access" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
         {!isGuestAccount(session.user)&&<AccountSecurityPanel session={session} appUrl={appUrl}/>}
-        <div className="me-inner-card"><h4>Privacy &amp; your data</h4><p>Review how WorkSet handles your information and your account choices.</p><PrivacyPolicyLink/></div>
+        <div className="me-inner-card"><h4>Privacy &amp; your data</h4><p>Review how WorkSet handles your information and your account choices.</p><PrivacyPolicyLink/>{!isGuestAccount(session.user)&&<CommunitySharingControl profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>}</div>
         {!isGuestAccount(session.user)&&deletionPreviewEnabled&&accountAccess&&<AccountDeletionPanel key={session.user.id} request={accountAccess.request} onStatusChange={accountAccess.onStatusChange}/>}
         {!isGuestAccount(session.user)&&<BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/>}
       </MeSection>
