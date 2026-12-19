@@ -1160,15 +1160,37 @@ function RecoveryScreen({onDone}) {
   )
 }
 
-function TodayCompletedWorkouts({rows=[],onOpen,onReview}){
-  if(!rows.length)return null
-  return <section className="today-completed-workouts" aria-label="Today's completed workouts">
-    <button type="button" className="today-completed-head" onClick={()=>onOpen()}>
-      <span><strong>Today's workouts</strong><small>{rows.length} completed · Open history & calendar</small></span>
-      <b aria-hidden="true">›</b>
+function TodayCompletedWorkouts({rows:allRows=[],userId,onOpen,onReview}){
+  const [day,setDay]=useState(()=>localDateKey())
+  const storageKey='workset:today-workouts-expanded:'+userId
+  const readChoice=()=>{try{return JSON.parse(localStorage.getItem(storageKey)||'null')}catch{return null}}
+  const [choice,setChoice]=useState(readChoice)
+  useEffect(()=>{setChoice(readChoice())},[userId])
+  useEffect(()=>{
+    const refresh=()=>setDay(localDateKey())
+    const timer=setInterval(refresh,30000)
+    window.addEventListener('focus',refresh)
+    document.addEventListener('visibilitychange',refresh)
+    return()=>{clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)}
+  },[])
+  const rows=allRows.filter(row=>(row.session_date||localDateKey(row.completed_at))===day)
+  const expanded=!rows.length||(choice?.day===day&&choice.expanded===true)
+  const toggle=()=>{
+    if(!rows.length)return
+    const next={day,expanded:!expanded}
+    setChoice(next)
+    try{localStorage.setItem(storageKey,JSON.stringify(next))}catch{}
+  }
+  return <section className={'today-completed-workouts'+(expanded?' expanded':' collapsed')} aria-label="Today's completed workouts">
+    <button type="button" className="today-completed-head" aria-expanded={expanded} aria-controls="today-completed-content" onClick={toggle} disabled={!rows.length}>
+      <span><strong>Today's workouts</strong><small>{rows.length} completed · Open history &amp; calendar</small></span>
+      <b aria-hidden="true">{expanded?'⌃':'⌄'}</b>
     </button>
+    {expanded&&<div id="today-completed-content" className="today-completed-content">
+    <button type="button" className="today-review-shortcut" onClick={()=>onOpen()}>Open history &amp; calendar ›</button>
     {onReview&&rows[0]?.id&&<button type="button" className="today-review-shortcut" onClick={()=>onReview(rows[0].id)}>View latest workout summary ›</button>}
-    <div className="today-completed-list">
+    {!rows.length&&<p className="today-completed-empty">No workouts completed today yet.</p>}
+    {!!rows.length&&<div className="today-completed-list">
       {rows.map(row=><button type="button" className="today-completed-entry" key={row.id}
         onClick={()=>onOpen(row.training_session_id||row.id)}
         aria-label={'View completed '+(row.title||'workout')}>
@@ -1178,7 +1200,8 @@ function TodayCompletedWorkouts({rows=[],onOpen,onReview}){
         </span>
         <span className="today-completed-stats"><b>{completedWorkoutSummary(row)}</b><small>View ›</small></span>
       </button>)}
-    </div>
+    </div>}
+    </div>}
   </section>
 }
 
@@ -4269,7 +4292,7 @@ function App() {
             />
           ) : trackedProgramsInfo.length && !showRegularToday ? (
             <section className="page-section tracked-today-state">
-              <TodayCompletedWorkouts rows={todayCompletedWorkouts} onOpen={openHistory} onReview={id=>openHistory(id)}/>
+              <TodayCompletedWorkouts userId={session.user.id} rows={todayCompletedWorkouts} onOpen={openHistory} onReview={id=>openHistory(id)}/>
 
 
               {!nextDayPreviewOpen&&<section className="today-choice-screen">
@@ -4280,22 +4303,29 @@ function App() {
                   <button type="button" className="today-history-access" onClick={()=>openHistory()}>History & calendar <span aria-hidden="true">›</span></button>
                 </div>
 
-                <div className="today-choice-grid">
+                <div className="today-choice-grid batch-c-today-grid">
                   {resumeStandalonePlan&&<button type="button" className="today-choice-resume" onClick={()=>activatePlannedWorkout(resumeStandalonePlan)}>
                     <span className="quick-start-icon">↻</span>
                     <strong>Resume {resumeStandalonePlan.title||'workout'}</strong>
                     <small>You have an unfinished workout from today</small>
                   </button>}
-                  <button type="button" className="today-choice-program" onClick={openProgramContinuation}>
+                  <button type="button" className="today-choice-wod" aria-label="Workout of the Day" onClick={openDailyWorkout}>
+                    <span className="quick-start-icon">★</span><strong>Workout of the Day</strong><small>Today's shared workout</small>
+                  </button>
+                  <button type="button" className="today-choice-free" onClick={openFreeWorkout}>
+                    <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
+                  </button>
+                  <button type="button" className="today-choice-program today-next-program-preview" onClick={openProgramContinuation}>
                     <span className="quick-start-icon">▦</span>
                     <strong>{trackedProgramsInfo.length>1?'Continue a program':'Continue with program'}</strong>
                     <small>{nextWorkoutSubtitle(trackedProgramsInfo)}</small>
-                  </button>
-                  <button type="button" className="today-choice-mobility" onClick={()=>openMobility('warmup')}>
-                    <span className="quick-start-icon">◌</span><strong>Warm-up / Cool-down</strong><small>Agile 8 mobility · recovery</small>
-                  </button>
-                  <button type="button" className="today-choice-walk" onClick={()=>startStandaloneWorkout('walk')}>
-                    <span className="quick-start-icon activity-icon">🚶</span><strong>Walk</strong><small>Time, distance or both</small>
+                    {(()=>{const track=trackedProgramsInfo.find(info=>!info.complete&&info.upcoming?.length);const next=track?.upcoming?.[0];return next&&<span className="today-next-program-detail">
+                      <span className="today-next-program-kicker">NEXT DAY PROGRAM · {track.name}</span>
+                      <b>{next.title}</b>
+                      <small>Week {next.week} · Day {Number(next.dayIndex||0)+1}</small>
+                      {(next.exercises||[]).slice(0,3).map((ex,i)=><span className="today-next-program-exercise" key={i}><span>{ex.name}</span><small>{ex.prescription}</small></span>)}
+                      <span className="today-next-program-link">{(next.exercises||[]).length>3?'View all '+next.exercises.length+' exercises':'View workout details'} · Choose day ›</span>
+                    </span>})()}
                   </button>
                   <button type="button" className="today-choice-run" onClick={()=>startStandaloneWorkout('run')}>
                     <span className="quick-start-icon activity-icon">🏃</span><strong>Run</strong><small>Easy run or any distance</small>
@@ -4303,14 +4333,14 @@ function App() {
                   <button type="button" className="today-choice-bike" onClick={()=>startStandaloneWorkout('bike')}>
                     <span className="quick-start-icon activity-icon">🚴</span><strong>Bike</strong><small>Outdoor or stationary</small>
                   </button>
-                  <button type="button" className="today-choice-wod" aria-label="Workout of the Day" onClick={openDailyWorkout}>
-                    <span className="quick-start-icon">★</span><strong>Workout of the Day</strong><small>Today's shared workout</small>
-                  </button>
-                  <button type="button" className="today-choice-free" onClick={openFreeWorkout}>
-                    <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
+                  <button type="button" className="today-choice-walk" onClick={()=>startStandaloneWorkout('walk')}>
+                    <span className="quick-start-icon activity-icon">🚶</span><strong>Walk</strong><small>Time, distance or both</small>
                   </button>
                   <button type="button" className="today-choice-conditioning" onClick={()=>startStandaloneWorkout('conditioning')}>
                     <span className="quick-start-icon">◇</span><strong>Other cardio</strong><small>Row, elliptical, sled, intervals</small>
+                  </button>
+                  <button type="button" className="today-choice-mobility" onClick={()=>openMobility('warmup')}>
+                    <span className="quick-start-icon">◌</span><strong>Warm-up / Cool-down</strong><small>Agile 8 mobility · recovery</small>
                   </button>
                   <button type="button" className="today-choice-nutrition" onClick={()=>openNutrition('log')}>
                     <span className="quick-start-icon" aria-hidden="true">◈</span>
@@ -4323,6 +4353,7 @@ function App() {
                 <div className="today-choice-utility">
                   <button type="button" onClick={openStrengthBaselineOptions}>Strength baseline</button>
                   <button type="button" onClick={()=>navigateTo('program')}>Plan / programs</button>
+                  <button type="button" onClick={()=>setShowRegularToday(true)}>Classic Workset workout</button>
                 </div>
               </section>}
 
@@ -4409,7 +4440,7 @@ function App() {
             </section>
           ) : !trackedProgramsInfo.length && !showRegularToday && !sharedWorkoutActive ? (
             <section className="page-section no-program-today">
-              <TodayCompletedWorkouts rows={todayCompletedWorkouts} onOpen={openHistory} onReview={id=>openHistory(id)}/>
+              <TodayCompletedWorkouts userId={session.user.id} rows={todayCompletedWorkouts} onOpen={openHistory} onReview={id=>openHistory(id)}/>
               <section className="today-choice-screen">
                 <div className="today-choice-heading">
                   <div><span className="card-label">TODAY</span>
@@ -4417,20 +4448,20 @@ function App() {
                     <p>Pick something simple, start a workout, or choose a program.</p></div>
                   <button type="button" className="today-history-access" onClick={()=>openHistory()}>History & calendar <span aria-hidden="true">›</span></button>
                 </div>
-                <div className="today-choice-grid">
+                <div className="today-choice-grid batch-c-today-grid">
                   {resumeStandalonePlan&&<button type="button" className="today-choice-resume" onClick={()=>activatePlannedWorkout(resumeStandalonePlan)}>
                     <span className="quick-start-icon">↻</span>
                     <strong>Resume {resumeStandalonePlan.title||'workout'}</strong>
                     <small>You have an unfinished workout from today</small>
                   </button>}
+                  <button type="button" className="today-choice-wod" aria-label="Workout of the Day" onClick={openDailyWorkout}>
+                    <span className="quick-start-icon">★</span><strong>Workout of the Day</strong><small>Today's shared workout</small>
+                  </button>
+                  <button type="button" className="today-choice-free" onClick={openFreeWorkout}>
+                    <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
+                  </button>
                   <button type="button" className="today-choice-program today-choice-program-discovery" onClick={()=>navigateTo('program')}>
                     <span className="quick-start-icon">▦</span><strong>Choose a program</strong><small>Start or track a training plan</small>
-                  </button>
-                  <button type="button" className="today-choice-mobility" onClick={()=>openMobility('warmup')}>
-                    <span className="quick-start-icon">◌</span><strong>Warm-up / Cool-down</strong><small>Agile 8 mobility · recovery</small>
-                  </button>
-                  <button type="button" className="today-choice-walk" onClick={()=>startStandaloneWorkout('walk')}>
-                    <span className="quick-start-icon activity-icon">🚶</span><strong>Walk</strong><small>Time, distance or both</small>
                   </button>
                   <button type="button" className="today-choice-run" onClick={()=>startStandaloneWorkout('run')}>
                     <span className="quick-start-icon activity-icon">🏃</span><strong>Run</strong><small>Easy run or any distance</small>
@@ -4438,14 +4469,14 @@ function App() {
                   <button type="button" className="today-choice-bike" onClick={()=>startStandaloneWorkout('bike')}>
                     <span className="quick-start-icon activity-icon">🚴</span><strong>Bike</strong><small>Outdoor or stationary</small>
                   </button>
-                  <button type="button" className="today-choice-wod" aria-label="Workout of the Day" onClick={openDailyWorkout}>
-                    <span className="quick-start-icon">★</span><strong>Workout of the Day</strong><small>Today's shared workout</small>
-                  </button>
-                  <button type="button" className="today-choice-free" onClick={openFreeWorkout}>
-                    <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
+                  <button type="button" className="today-choice-walk" onClick={()=>startStandaloneWorkout('walk')}>
+                    <span className="quick-start-icon activity-icon">🚶</span><strong>Walk</strong><small>Time, distance or both</small>
                   </button>
                   <button type="button" className="today-choice-conditioning" onClick={()=>startStandaloneWorkout('conditioning')}>
                     <span className="quick-start-icon">◇</span><strong>Other cardio</strong><small>Row, elliptical, sled, intervals</small>
+                  </button>
+                  <button type="button" className="today-choice-mobility" onClick={()=>openMobility('warmup')}>
+                    <span className="quick-start-icon">◌</span><strong>Warm-up / Cool-down</strong><small>Agile 8 mobility · recovery</small>
                   </button>
                   <button type="button" className="today-choice-nutrition" onClick={()=>openNutrition('log')}>
                     <span className="quick-start-icon" aria-hidden="true">◈</span>

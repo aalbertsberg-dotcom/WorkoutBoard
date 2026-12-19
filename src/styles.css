@@ -10101,3 +10101,46 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .superset-picker{display:grid;gap:10px}
 .superset-picker button{min-height:44px;text-align:left}
 @media(max-width:390px){.superset-toggle{white-space:normal;max-width:72px}.superset-toggle-label{display:block}}
+
+/* Batch C: consistent reading order and full-card state colors. */
+:root{
+ --workset-card-blue:linear-gradient(135deg,#304e70,#283c57);
+ --workset-card-rose:linear-gradient(135deg,#563d56,#403246);
+ --workset-card-indigo:linear-gradient(135deg,#414b71,#343a58);
+ --workset-active-card:linear-gradient(135deg,#395530,#293e27);
+ --workset-completed-card:linear-gradient(135deg,#294b45,#233a38);
+ --workset-paused-card:linear-gradient(135deg,#55425f,#3d324a);
+}
+.app .batch-c-today-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.app .batch-c-today-grid>button{min-width:0;max-width:100%;box-sizing:border-box}
+.app .batch-c-today-grid>:is(.today-choice-program,.today-choice-resume,.today-choice-mobility,.today-choice-nutrition){grid-column:1/-1}
+.app .batch-c-today-grid>.today-choice-mobility{min-height:54px;grid-template-columns:32px minmax(0,1fr);padding:8px 10px}
+.app .batch-c-today-grid>.today-next-program-preview{align-content:start;min-height:110px}
+.today-next-program-detail{grid-column:1/-1;display:grid;gap:6px;min-width:0;padding:10px;border:1px solid #78906a;border-radius:10px;background:#21352280}
+.today-next-program-detail>.today-next-program-kicker{font-size:10px;letter-spacing:.035em;color:#d2e9b7;font-weight:800;overflow-wrap:anywhere}
+.today-next-program-detail>b{font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.today-next-program-exercise{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 8px;font-size:12px;line-height:1.35;min-width:0;padding-top:5px;border-top:1px solid #77906a55}
+.today-next-program-exercise>span,.today-next-program-exercise>small{overflow-wrap:anywhere;min-width:0}
+.today-next-program-link{font-size:12px;font-weight:700;color:#d6e9c1}
+.today-completed-workouts{background:var(--workset-card-blue)}
+.today-completed-workouts.collapsed{background:var(--workset-completed-card)}
+.today-completed-workouts.collapsed .today-completed-head{min-height:44px;padding:8px 12px}
+.today-completed-workouts.collapsed .today-completed-head>span{display:flex;flex-wrap:wrap;gap:3px 9px;align-items:baseline}
+.today-completed-workouts.collapsed .today-completed-head strong{font-size:13px}
+.today-completed-workouts.collapsed .today-completed-head small{font-size:12px;color:#d3e5df}
+.today-completed-head:disabled{cursor:default;opacity:1}
+.today-completed-content{display:grid;min-width:0}
+.today-completed-empty{margin:0 12px 12px;color:#c4d2e3;font-size:12px}
+.app .today-completed-entry{background:var(--workset-completed-card);border-color:#527b72}
+.app .today-completed-entry:hover,.app .today-completed-entry:focus-visible{background:linear-gradient(135deg,#345a50,#29463f)}
+.app .archive-card.tracked-program-card{background:var(--workset-active-card);border-color:#75955b}
+.app .archive-card.paused-program-card{background:var(--workset-paused-card);border-color:#887098}
+.app .archive-card.completed-program-card{background:var(--workset-completed-card);border-color:#527b72}
+.app .tracked-week-preview-days button:not(.selected):not(.completed){background:var(--workset-card-blue)}
+.app .tracked-week-preview-days button.selected:not(.completed){background:var(--workset-active-card)}
+.app .tracked-week-preview-days button.completed{background:var(--workset-completed-card);border-color:#527b72}
+.app .flex-exercise:not(.current-exercise):not(.done){background:var(--workset-card-blue)}
+.app .flex-exercise:not(.current-exercise):not(.done):nth-child(even){background:var(--workset-card-rose)}
+.app .flex-exercise.done{background:var(--workset-completed-card)}
+.app .flex-exercise.current-exercise:not(.done){background:var(--workset-active-card)}
+@media(max-width:360px){.app .batch-c-today-grid>button:not(.today-choice-program):not(.today-choice-resume):not(.today-choice-mobility):not(.today-choice-nutrition){grid-template-columns:24px minmax(0,1fr);column-gap:6px;padding:8px 6px}.app .batch-c-today-grid>button:not(.today-choice-program) .quick-start-icon{max-width:24px}.app .batch-c-today-grid>button strong{font-size:13px}}
