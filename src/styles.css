@@ -9992,14 +9992,47 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
  html:not(.workset-native-android):not(.workset-chat-keyboard) .app{padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))!important}
 }
 
-/* Subtle full-card tint for active programs and the current workout movement.
-   Keep status badges, borders, controls and existing text contrast intact. */
-.archive-card.tracked-program-card,
-.active-program-card,
-.simple-card.tracked-program-today-card.continue-program-card {
-  background-color:#192b29;
-  border-color:#426248;
+/* WorkSet's dark palette: visible full-card tints for workout/program surfaces.
+   State colors remain distinct, with existing badges, borders and focus cues.
+   Do not recolor generic account, nutrition or community cards. */
+:root {
+  --workset-workout-card:#22383f;
+  --workset-program-card:#243a35;
+  --workset-active-card:#30492d;
+  --workset-completed-card:#263d2d;
+  --workset-paused-card:#343b46;
 }
-.flex-exercise.current-exercise {
-  background-color:#192b29;
+.app :is(.today-card,.exercise-card,.flex-exercise,.edit-workout-card,.review-exercise,.completion-exercise,.history-workout-summary,.today-completed-entry,.smart-exercise,.sample-workout,.tracked-next-workout),
+.app .today-completed-list>article,
+.app .today-choice-grid>button:not(.today-choice-nutrition),
+.app .completion-review-page .workout-complete-summary {
+  background:var(--workset-workout-card);
 }
+.app :is(.program-card,.archive-card,.program-summary,.active-program-card,.tracked-program-today-card,.upcoming-workouts-card),
+.program-preview-modal .program-preview-card {
+  background:var(--workset-program-card);
+}
+.app :is(.archive-card.tracked-program-card,.program-card.selected,.active-program-card,.flex-exercise.current-exercise,.tracked-next-workout),
+.app .today-choice-grid :is(.today-choice-program,.today-choice-resume),
+.app .simple-card.tracked-program-today-card.continue-program-card {
+  background:var(--workset-active-card);
+}
+.app .flex-exercise.done,
+.app .today-completed-list>article,
+.app .today-completed-entry {
+  background:var(--workset-completed-card);
+}
+.app .archive-card.paused-program-card {
+  background:var(--workset-paused-card);
+}
+.app .history-workout-summary>summary {background:#2b444c}
+.app .today-choice-grid>button:not(.today-choice-nutrition):active {background:var(--workset-active-card)}
+
+/* Guest verification: keep labels, full-width fields and actions stacked. */
+.app .guest-email-banner {min-width:0;overflow-wrap:anywhere}
+.app .guest-email-banner .section-heading {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
+.app .guest-email-banner .section-heading>button {width:auto;min-width:72px;margin:0;padding:8px 14px;min-height:44px}
+.app .guest-email-banner .guest-email-form {display:grid;gap:10px;min-width:0;margin-top:12px}
+.app .guest-email-banner .guest-email-form label {display:grid;gap:6px;min-width:0;width:100%;text-align:left}
+.app .guest-email-banner .guest-email-form input {display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid #405572;border-radius:9px;background:#101c30;color:#f2f7ff;font-size:16px}
+.app .guest-email-banner .guest-email-form button {margin:0;width:100%;min-height:44px}

@@ -14,3 +14,11 @@ export function signupNextStep(data,error){
  // Never claim that an email was sent just because the response succeeded.
  return 'check-email'
 }
+
+// Only explicit Auth error codes establish an email conflict; do not infer it
+// from transport failures, throttling or a generic unsuccessful response.
+export function guestConfirmationError(error){
+ if(['email_exists','user_already_exists'].includes(error?.code))return 'This email is already registered. Use a different email to keep your guest workouts. Do not sign out of this guest account.'
+ if(['over_email_send_rate_limit','over_request_rate_limit'].includes(error?.code)||error?.status===429)return 'Too many requests. Wait a minute before trying again, and check your junk folder.'
+ return 'Could not send confirmation. Try again in a moment. Your guest workouts are still saved.'
+}

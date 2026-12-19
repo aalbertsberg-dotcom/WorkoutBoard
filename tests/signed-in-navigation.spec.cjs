@@ -2076,6 +2076,13 @@ test('Free Workout hub opens from real signed-in Today and returns without creat
  await expect(hub.getByRole('button',{name:'Start Workout',exact:true})).toBeVisible();
  expect(await page.evaluate(()=>window.dispatchEvent(new Event('workset-native-back',{cancelable:true})))).toBe(false);
  await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
+ // Real browser history, not just the APK's synthetic native Back event.
+ await hub.getByRole('button',{name:/Random Workout/}).click();
+ await expect(hub.getByRole('button',{name:'Start Workout',exact:true})).toBeVisible();
+ await page.goBack();
+ await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
+ expect(page.url()).toBe(originalUrl);
+ expect(await page.evaluate(()=>history.state?.worksetFreeWorkout)).toBe(true);
  await hub.getByRole('button',{name:'Browse Workouts',exact:true}).click();
  await hub.locator('.free-hub-results button').first().click();
  await expect(hub.getByRole('button',{name:'Start Workout',exact:true})).toBeVisible();
@@ -2088,6 +2095,12 @@ test('Free Workout hub opens from real signed-in Today and returns without creat
  await page.getByRole('button',{name:'← Free Workout',exact:true}).click();
  await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
  await hub.getByRole('button',{name:'Close',exact:true}).click();
+ await expect(hub).toHaveCount(0);
+ await expect.poll(()=>page.evaluate(()=>Boolean(history.state?.worksetFreeWorkout))).toBe(false);
+ await expect(page.locator('.app-header h1')).toHaveText('Today');
+ await page.getByRole('button',{name:/Free workout Build or add exercises yourself/i}).click();
+ await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
+ await page.goBack();
  await expect(hub).toHaveCount(0);
  await expect(page.locator('.app-header h1')).toHaveText('Today');
  expect(writes).toEqual([]);

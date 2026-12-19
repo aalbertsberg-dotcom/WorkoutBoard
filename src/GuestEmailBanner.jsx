@@ -1,6 +1,6 @@
 import {useState,useRef} from 'react'
 import {supabase} from './supabase.js'
-import {canLinkGuestEmail,canSetGuestPassword,isGuestAccount} from './guestOnboarding.js'
+import {canLinkGuestEmail,canSetGuestPassword,isGuestAccount,guestConfirmationError} from './guestOnboarding.js'
 import {screenCompromisedPassword} from './passwordExposure.js'
 
 const marker=id=>'workset:guest-upgrade:'+id
@@ -35,8 +35,8 @@ export default function GuestEmailBanner({session,appUrl}){
   const result=pending===address.toLowerCase()
    ?await supabase.auth.resend({type:'email_change',email:address,options:{emailRedirectTo:appUrl()}})
    :await supabase.auth.updateUser({email:address},{emailRedirectTo:appUrl()})
-  if(result.error){setMessage('Could not send confirmation. If you already have an account, do not sign out before saving your guest workouts.');return}
-  setMessage('Confirmation requested. Open the newest email on this device, or request another.')
+  if(result.error){setMessage(guestConfirmationError(result.error));return}
+  setMessage('Confirmation requested. Open the newest email on this device. Check your junk folder if needed.')
  })
  const refresh=()=>run(async()=>{
   const {data,error}=await supabase.auth.refreshSession()
@@ -57,15 +57,15 @@ export default function GuestEmailBanner({session,appUrl}){
   try{localStorage.removeItem(marker(owner))}catch{}
   setPassword('');setFinished(true)
  })
- return <section className="simple-card" aria-label="Finish account setup">
+ return <section className="simple-card guest-email-banner" aria-label="Finish account setup">
   <div className="section-heading"><div><span className="card-label">ACCOUNT SETUP</span><h3>{guest?'Verify your email':'Set your password'}</h3></div>{guest&&<button type="button" className="secondary-action" onClick={()=>setExpanded(v=>!v)}>{expanded?'Later':'Verify'}</button>}</div>
   <p className="helper-text">{guest?'Keep training. Verify your email to unlock community features and protect access to your saved workouts.':'Your workouts stay with this account. Set a password so you can sign in again.'}</p>
-  {guest&&expanded&&<form onSubmit={e=>{e.preventDefault();void link()}}>
+  {guest&&expanded&&<form className="guest-email-form" onSubmit={e=>{e.preventDefault();void link()}}>
    <label>Email<input type="email" autoComplete="email" required value={email} disabled={busy} onChange={e=>setEmail(e.target.value)}/></label>
    <button type="submit" className="primary-action" disabled={busy}>Send or resend confirmation</button>
    <button type="button" className="secondary-action" disabled={busy} onClick={refresh}>I've verified my email</button>
   </form>}
-  {!guest&&<form onSubmit={e=>{e.preventDefault();void setLoginPassword()}}>
+  {!guest&&<form className="guest-email-form" onSubmit={e=>{e.preventDefault();void setLoginPassword()}}>
    <label>New password<input type="password" autoComplete="new-password" required minLength={10} value={password} disabled={busy} onChange={e=>setPassword(e.target.value)}/></label>
    <button type="submit" className="primary-action" disabled={busy}>Save password</button>
   </form>}

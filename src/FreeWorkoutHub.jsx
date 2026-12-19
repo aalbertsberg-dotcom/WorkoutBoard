@@ -19,11 +19,12 @@ export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStar
  const wod=dailyWorkout(new Date(day+'T00:00:00Z'))
  const open=(w,from)=>{setOrigin(from);setSelected(w);setScale('Rx');setMessage('');setView('detail')}
  const back=()=>{
-  if(busy)return
+  if(busy)return true
   setMessage('')
-  if(view==='detail'){setView(origin);setSelected(null)}
-  else if(view==='browse')setView('home')
-  else onClose()
+  if(view==='detail'){setView(origin);setSelected(null);return true}
+  if(view==='browse'){setView('home');return true}
+  onClose()
+  return false
  }
  // The modal owns its navigation. Never route a detail Back to window.history.back().
  useEffect(()=>{
