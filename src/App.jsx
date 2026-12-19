@@ -10,6 +10,9 @@ import ExerciseFeedback from './ExerciseFeedback.jsx'
 import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
 import SmartProgramBuilder from './SmartProgramBuilder.jsx'
 import FreeWorkoutHub from './FreeWorkoutHub.jsx'
+import GuestEmailBanner,{rememberGuest} from './GuestEmailBanner.jsx'
+import {guestOnboardingEnabled,isGuestAccount,signupNextStep} from './guestOnboarding.js'
+const guestEntryEnabled=guestOnboardingEnabled(import.meta.env.VITE_WORKSET_GUEST_ONBOARDING)
 import {standaloneLibraryWorkout} from './whiteboardWorkouts.js'
 import {standaloneSmartWorkout,likelyEmailTypo} from './smartProgramBuilder.js'
 import { DialogPortal,OverlayPortal,confirmWorkset,noticeWorkset } from './worksetDialogs'
@@ -1046,15 +1049,23 @@ function AuthScreen() {
         const passwordScreen=await screenCompromisedPassword(password)
         if(passwordScreen.status==='compromised'){setMessage('This password has appeared in a known data breach. Choose a different password.');return}
         const {data,error}=await supabase.auth.signUp({email:cleanEmail,password,options:{emailRedirectTo:appUrl(),data:{active_program:'andy-hybrid-12',...signupTourMetadata()}}})
-        if(error){setMessage(error.message);return}
+        const next=signupNextStep(data,error)
+        if(next==='existing'){setMessage('Try signing in with this email, or request a password reset.');return}
+        if(next==='error'){setMessage(error.message);return}
         setPassword('');setShowPassword(false)
-        if(!data.session)setConfirmationEmail(cleanEmail)
+        if(next==='check-email')setConfirmationEmail(cleanEmail)
       }else{
         const {error}=await supabase.auth.signInWithPassword({email:cleanEmail,password})
         if(error)setMessage(error.message)
       }
     })
   }
+  const startGuest=()=>request(async()=>{
+    if(!guestEntryEnabled)return
+    const {data,error}=await supabase.auth.signInAnonymously({options:{data:signupTourMetadata()}})
+    if(error||!data?.session||!isGuestAccount(data.session.user)){setMessage('Could not start guest training. Please try again.');return}
+    rememberGuest(data.session.user.id)
+  })
   const forgotPassword=()=>{
     if(!email.trim()){setMessage('Enter the account email first.');return}
     return request(async()=>{
@@ -1075,7 +1086,7 @@ function AuthScreen() {
     {confirmationEmail?<section className="auth-confirmation" aria-labelledby="auth-confirmation-title">
       <span className="card-label">ONE LAST STEP</span>
       <h1 id="auth-confirmation-title">Check your email</h1>
-      <p>Open the confirmation link sent to <strong>{confirmationEmail}</strong>. Then sign in to WorkSet and get started.</p>
+      <p>If confirmation is required, open the newest email for <strong>{confirmationEmail}</strong>. If you already registered, try signing in instead.</p>
       <p className="helper-text">Can't find it? Check your spam folder, or request another email.</p>
       <button type="button" className="primary" disabled={busy} onClick={()=>changeMode('signin')}>Back to sign in</button>
       <button type="button" className="forgot-button visible-forgot" disabled={busy} onClick={resendConfirmation}>Resend confirmation email</button>
@@ -1094,8 +1105,9 @@ function AuthScreen() {
         {mode==='signup'&&<small id="auth-password-hint">Use at least 10 characters. You'll confirm your email before getting started.</small>}
         <button type="submit" className="primary" disabled={busy}>{busy?'Working…':mode==='signin'?'Sign in':'Create account'}</button>
       </form>
+      {guestEntryEnabled&&<button type="button" className="wide-button" disabled={busy} onClick={startGuest}>Start training without verifying yet</button>}
       {mode==='signin'&&<button className="forgot-button visible-forgot" type="button" onClick={forgotPassword} disabled={busy}>Forgot password?</button>}
-      {mode==='signup'&&message&&<button className="forgot-button visible-forgot" type="button" onClick={resendConfirmation} disabled={busy}>Resend confirmation email</button>}
+      <button className="forgot-button visible-forgot" type="button" onClick={resendConfirmation} disabled={busy}>Resend confirmation email</button>
     </>}
     {message&&<div className="auth-message" role="status">{message}</div>}
     {!Capacitor.isNativePlatform()&&<p className="auth-android-download"><a href={import.meta.env.BASE_URL+'android/'}>Download WorkSet for Android (.apk)</a><small>No WorkSet account required to download.</small></p>}
@@ -1337,6 +1349,7 @@ function App() {
   const [offlineStatus,setOfflineStatus] = useState(()=>({online:navigator.onLine!==false,pending:0,syncing:false,error:null,ready:false}))
 
   const navigateTo = (tab,{progressSection=null,replace=false}={}) => {
+    if(isGuestAccount(session?.user)&&['together','admin'].includes(tab))return
     const section=progressSection || (tab==='progress'?progressStartSection:'Overview')
     const depth=Number(window.history.state?.worksetDepth??appNavDepth??0)
     const transition=navigationTransition({
@@ -3925,7 +3938,7 @@ function App() {
             <h1>{activeTab === 'today' ? 'Today' : activeTab === 'together' ? 'Together' : activeTab === 'program' ? 'Plan' : activeTab === 'whiteboard' ? 'Whiteboard' : activeTab === 'progress' ? 'Progress' : activeTab === 'history' ? 'History' : activeTab === 'nutrition' ? 'Nutrition' : activeTab === 'mobility' ? 'Warm-up & Cool-down' : activeTab === 'admin' ? 'Admin' : 'Me'}</h1>
             {appNavDepth>0&&activeTab!=='history'&&activeTab!=='me'&&activeTab!=='nutrition'&&activeTab!=='mobility'&&<button type="button" className="app-history-back workset-back-control" onClick={navigateBack}>← Back</button>}
           </div>
-          <div className="ws-header-actions">
+          {!isGuestAccount(session.user)&&<div className="ws-header-actions">
             <InboxBell session={session} onOpenInbox={openMeInbox}/>
             <button type="button" className="ws-messages-header-button" title="Messages"
               aria-label="Open messages" onClick={()=>openMeInbox({view:'messages'})}>
@@ -3936,17 +3949,18 @@ function App() {
                 <path d="M7.5 11.5h8M7.5 14.5H13"/>
               </svg>
             </button>
-          </div>
+          </div>}
         </header>
 
         <nav className="primary-nav">
           <button className={activeTab === 'today' ? 'active' : ''} aria-label="Today" aria-current={activeTab==='today'?'page':undefined} onClick={openToday}><b>●</b><span>Today</span></button>
-          <button className={activeTab === 'together' ? 'active' : ''} aria-label="Together" aria-current={activeTab==='together'?'page':undefined} onClick={() => navigateTo('together')}><b>⇄</b><span>Together</span>{(incomingTogetherInvites.length+incomingFriendRequests.length)>0&&<i className="nav-invite-badge">{incomingTogetherInvites.length+incomingFriendRequests.length}</i>}</button>
+          <button className={activeTab === 'together' ? 'active' : ''} aria-label="Together" aria-current={activeTab==='together'?'page':undefined} disabled={isGuestAccount(session.user)} onClick={() => navigateTo('together')}><b>⇄</b><span>Together</span>{(incomingTogetherInvites.length+incomingFriendRequests.length)>0&&<i className="nav-invite-badge">{incomingTogetherInvites.length+incomingFriendRequests.length}</i>}</button>
           <button className={activeTab === 'program' ? 'active' : ''} aria-label="Plan" aria-current={activeTab==='program'?'page':undefined} onClick={() => navigateTo('program')}><b>▦</b><span>Plan</span></button>
           <button className={activeTab === 'whiteboard' ? 'active' : ''} aria-label="Board" aria-current={activeTab==='whiteboard'?'page':undefined} onClick={() => navigateTo('whiteboard')}><b>□</b><span>Board</span></button>
           <button type="button" className={meNavActive?'active':''} aria-current={meNavActive?'page':undefined} onClick={openMe}><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg><span>Me</span></button>
         </nav>
 
+        {guestEntryEnabled&&<GuestEmailBanner key={session.user.id} session={session} appUrl={appUrl}/>}
         {/* Remain mounted across tabs so active AMRAP, EMOM and Metcon timers keep running. */}
         <TrainingTimer showPanel={activeTab==='today'} onReveal={()=>navigateTo('today')} />
 
@@ -4974,7 +4988,7 @@ function App() {
 
       <nav className="mobile-bottom-nav app-level-mobile-nav" aria-label="Workset mobile navigation">
         <button className={activeTab==='today'?'active':''} aria-label="Today" aria-current={activeTab==='today'?'page':undefined} onClick={openToday}><b>●</b><span>Today</span></button>
-        <button className={activeTab==='together'?'active':''} aria-label="Together" aria-current={activeTab==='together'?'page':undefined} onClick={()=>navigateTo('together')}><b>⇄</b><span>Together</span>{(incomingTogetherInvites.length+incomingFriendRequests.length)>0&&<i className="nav-invite-badge">{incomingTogetherInvites.length+incomingFriendRequests.length}</i>}</button>
+        <button className={activeTab==='together'?'active':''} aria-label="Together" aria-current={activeTab==='together'?'page':undefined} disabled={isGuestAccount(session.user)} onClick={()=>navigateTo('together')}><b>⇄</b><span>Together</span>{(incomingTogetherInvites.length+incomingFriendRequests.length)>0&&<i className="nav-invite-badge">{incomingTogetherInvites.length+incomingFriendRequests.length}</i>}</button>
         <button className={activeTab==='program'?'active':''} aria-label="Plan" aria-current={activeTab==='program'?'page':undefined} onClick={()=>navigateTo('program')}><b>▦</b><span>Plan</span></button>
         <button className={activeTab==='whiteboard'?'active':''} aria-label="Board" aria-current={activeTab==='whiteboard'?'page':undefined} onClick={()=>navigateTo('whiteboard')}><b>□</b><span>Board</span></button>
         <button type="button" className={meNavActive?'active':''} aria-current={meNavActive?'page':undefined} onClick={openMe}><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg><span>Me</span></button>
