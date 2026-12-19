@@ -60,3 +60,13 @@ test('Backup merge restores legacy logs before dependent training sessions',()=>
   assert.ok(names.indexOf('program_library')<names.indexOf('planned_workouts'))
   assert.ok(names.indexOf('program_versions')<names.indexOf('user_program_tracking'))
 })
+
+test('Reviewed workout templates restore only as private copies without duplicate content or publication metadata',async()=>{
+ const existing={title:'Existing',format:'Other',minutes:null,steps:['Walk']}
+ const rows=[existing,{id:'old-id',user_id:'old-owner',title:'Approved workout',format:'AMRAP',minutes:10,steps:['10 squats'],status:'approved',reviewed_at:'2026-12-01'}]
+ const inserted=[]
+ const client={from:name=>{assert.equal(name,'workset_wod_templates');return {select:()=>({eq:(column,id)=>{assert.equal(column,'user_id');assert.equal(id,'current');return {range:async()=>({data:[existing]})}}}),insert:async payload=>{inserted.push(...payload);return {error:null}}}}}
+ const result=await mergeAccountBackup(client,{format:'WorkoutBoard Backup',version:3,tables:{workset_wod_templates:[...rows,rows[1]]}},{userId:'current'})
+ assert.equal(result.imported,1)
+ assert.deepEqual(inserted,[{title:'Approved workout',format:'AMRAP',minutes:10,steps:['10 squats'],user_id:'current',status:'private'}])
+})

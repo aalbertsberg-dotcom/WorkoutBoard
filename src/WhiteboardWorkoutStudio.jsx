@@ -46,7 +46,11 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
  useEffect(()=>{setMessage('');if(section==='create'){revision.current++;setRows([]);setReports([]);setLoading(false)}else void load(section)},[section,user.id,admin])
  useEffect(()=>{const changed=e=>{if(e.detail?.userId===user.id&&section==='public')void load('public')};window.addEventListener('workset:block-changed',changed);return()=>window.removeEventListener('workset:block-changed',changed)},[section,user.id])
  const change=(key,value)=>{setDraft(v=>({...v,[key]:value}));setReviewed(false);setMessage('')}
- const selectPhoto=file=>{scanRef.current?.abort();setPhoto(file||null);setReviewed(false);setMessage('');setProgress(null)}
+ const selectPhoto=file=>{
+  scanRef.current?.abort();setReviewed(false);setProgress(null)
+  if(file&&(!/^image\/(?:jpeg|png|webp)$/i.test(file.type)||file.size>12*1024*1024)){setPhoto(null);setMessage('Choose a JPG, PNG or WebP photo up to 12 MB. If your camera saves HEIC, export it as JPG.');return}
+  setPhoto(file||null);setMessage('')
+ }
  const scan=async()=>{
   if(!photo||lock.current)return
   if(draft.steps.trim()&&!await confirmWorkset('Replace the current preview with a new photo transcription? Your saved workouts will not change.',{title:'Scan another photo',confirmLabel:'Scan',danger:false}))return
@@ -60,10 +64,9 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
   }catch(error){if(mounted.current)setMessage(controller.signal.aborted?'Scan cancelled. Your preview is unchanged.':(error?.message||'Photo could not be read.')+' Try another photo or type the workout.')}
   finally{scanRef.current=null;lock.current=false;if(mounted.current){setBusy('');setProgress(null)}}
  }
- const run=async(action,row=null)=>{
-  if(lock.current)return
-  const result=validateWod(row||draft)
-  if(!reviewed&&!row)return
+ const run=async action=>{
+  if(lock.current||!reviewed)return
+  const result=validateWod(draft)
   if(result.error){setMessage(result.error);return}
   if(action==='pending'&&!canShare){setMessage('Verify your email before submitting public workouts.');return}
   if(action==='pending'&&!await confirmWorkset('Submit this reviewed workout for public sharing? Only the title, format, duration and instructions are submitted. Remove personal details and athlete-specific scores. It stays private until an administrator approves it.',{title:'Submit for approval',confirmLabel:'Submit for review',danger:false}))return

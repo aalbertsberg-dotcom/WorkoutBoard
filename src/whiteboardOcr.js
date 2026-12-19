@@ -2,9 +2,10 @@
 export async function recognizeWhiteboard(file,{signal,onProgress=()=>{}}={}){
  if(!file||!/^image\/(?:jpeg|png|webp)$/i.test(file.type)||file.size>12*1024*1024)throw Error('Choose a JPG, PNG or WebP photo up to 12 MB.')
  if(signal?.aborted)throw Error('Scan cancelled.')
- let worker,aborted=false,timeout,abort,objectUrl
+ let worker,aborted=false,timeout,abort,objectUrl,rejectFailure
  const stop=()=>{aborted=true;if(worker)void worker.terminate().catch(()=>{})}
  const failure=new Promise((_,reject)=>{
+  rejectFailure=reject
   abort=()=>{stop();reject(Error('Scan cancelled.'))}
   signal?.addEventListener('abort',abort,{once:true})
   timeout=setTimeout(()=>{stop();reject(Error('Scan timed out. Try a brighter, closer photo or type the workout.'))},90000)
@@ -23,7 +24,7 @@ export async function recognizeWhiteboard(file,{signal,onProgress=()=>{}}={}){
    const {createWorker}=await import('tesseract.js')
    if(aborted)throw Error('Scan cancelled.')
    const root=new URL(import.meta.env.BASE_URL+'ocr-v6/',document.baseURI).href
-   worker=await createWorker('eng',1,{workerPath:root+'worker.min.js',corePath:root,langPath:root,workerBlobURL:false,logger:m=>{if(!aborted&&m.status==='recognizing text')onProgress(Math.round(m.progress*100))}})
+   worker=await createWorker('eng',1,{workerPath:root+'worker.min.js',corePath:root,langPath:root,workerBlobURL:false,errorHandler:()=>{stop();rejectFailure(Error('The OCR engine could not read this photo.'))},logger:m=>{if(!aborted&&m.status==='recognizing text')onProgress(Math.round(m.progress*100))}})
    if(aborted){await worker.terminate();throw Error('Scan cancelled.')}
    const {data}=await worker.recognize(canvas)
    return {text:String(data?.text||''),confidence:Number(data?.confidence||0)}

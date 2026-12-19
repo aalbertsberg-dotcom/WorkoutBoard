@@ -4,13 +4,14 @@ export const emptyWod=()=>({title:'',format:'Other',minutes:'',steps:''})
 const clean=value=>String(value??'').trim()
 export function draftFromBoardText(text,title=''){
  const lines=String(text??'').replace(/\r/g,'').split('\n').map(s=>s.trim()).filter(Boolean)
- const first=lines[0]||'',header=first.toLowerCase()
+ const first=lines[0]||''
  const format=/\bamrap\b/i.test(first)?'AMRAP':/\bemom\b/i.test(first)?'EMOM':/\bfor time\b/i.test(first)?'For time':/\bintervals?\b/i.test(first)?'Intervals':/\bstrength\b/i.test(first)?'Strength':'Other'
  const duration=first.match(/\b(\d{1,3})\s*(?:min(?:ute)?s?|[- ]minute)\b/i)
  const minutes=duration&&Number(duration[1])<=240&&Number(duration[1])>=1?duration[1]:''
  return {title:clean(title)||'Whiteboard workout',format,minutes,steps:lines.join('\n')}
 }
 export function validateWod(draft){
+ if(typeof draft?.title!=='string'||(!Array.isArray(draft.steps)&&typeof draft.steps!=='string')||(Array.isArray(draft.steps)&&draft.steps.some(step=>typeof step!=='string')))return {error:'Enter readable workout instructions and a name.'}
  const title=clean(draft?.title),format=draft?.format,minutes=clean(draft?.minutes),steps=Array.isArray(draft?.steps)?draft.steps.map(clean).filter(Boolean):String(draft?.steps??'').split(/\r?\n/).map(clean).filter(Boolean)
  if(!title||title.length>100)return {error:'Enter a workout name (1–100 characters).'}
  if(!WOD_FORMATS.includes(format))return {error:'Choose a workout format.'}

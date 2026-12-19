@@ -1,4 +1,5 @@
 import {assertCloudNutrition} from './deviceNutrition.js'
+import {validateWod} from './reviewedWod.js'
 /** WorkSet's recoverable personal training data.
  * Social connections, authentication, and photo file bytes are excluded.
  * Explicit owner keys avoid accidentally exporting other users' records.
@@ -29,6 +30,7 @@ export const ACCOUNT_BACKUP_TABLES=[
   {name:'body_measurements',owner:'user_id'},
   {name:'whiteboard_notes',owner:'user_id'},
   {name:'whiteboard_drawings',owner:'user_id'},
+  {name:'workset_wod_templates',owner:'user_id'},
 ]
 const isObject=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)
 export const ACCOUNT_BACKUP_VERSION=3
@@ -74,8 +76,35 @@ export async function mergeAccountBackup(client,doc,{userId,pageSize=LIMIT}={}){
   if(!userId)throw new Error('Sign in before restoring a backup.')
   // Reject restricted records before any server writes, including nested meals.
   for(const name of ['nutrition_entries','nutrition_foods'])for(const row of doc.tables[name]||[])assertCloudNutrition(name,row);
+  // Restore reviewed templates as new private copies only. Never restore
+  // submission approval, another account's ID, timestamps or publication status.
+  const restoredWods=(doc.tables.workset_wod_templates||[]).map(row=>{
+    const checked=validateWod(row)
+    if(!checked.value)throw Error('Invalid saved whiteboard workout. Nothing was restored.')
+    return {...checked.value,user_id:userId,status:'private'}
+  })
   let imported=0
   for(const {name,owner} of ACCOUNT_BACKUP_TABLES){
+    if(name==='workset_wod_templates'){
+      if(!restoredWods.length)continue
+      const key=row=>JSON.stringify([row.title,row.format,row.minutes??null,row.steps])
+      const existing=new Set()
+      for(let offset=0;offset<100000;offset+=pageSize){
+        const reply=await client.from(name).select('title,format,minutes,steps').eq(owner,userId).range(offset,offset+pageSize-1)
+        if(reply?.error||!Array.isArray(reply?.data))throw Error('Restore stopped at '+name+': unable to check saved workouts. Earlier tables may already have been merged.')
+        for(const row of reply.data)existing.add(key(row))
+        if(reply.data.length<pageSize)break
+        if(offset+pageSize>=100000)throw Error('Restore stopped at '+name+': too many saved workouts.')
+      }
+      const missing=restoredWods.filter(row=>{const id=key(row);if(existing.has(id))return false;existing.add(id);return true})
+      for(let start=0;start<missing.length;start+=pageSize){
+        const part=missing.slice(start,start+pageSize)
+        const reply=await client.from(name).insert(part)
+        if(reply?.error)throw Error('Restore stopped at '+name+': '+reply.error.message+'. Earlier tables may already have been merged.')
+        imported+=part.length
+      }
+      continue
+    }
     const rows=doc.tables[name]||[]
     // Validate all rows in each table before attempting a write.
     const mapped=rows.map(row=>({...row,[owner]:userId}))
