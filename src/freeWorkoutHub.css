@@ -38,3 +38,10 @@
 .free-hub-library h4{margin:0;color:#c8d7eb;font-size:14px;font-weight:600}
 .free-hub-choices>button:hover{border-color:#91b5dc}
 @media(max-width:380px){.free-hub-choices>button{padding:12px}.free-hub-featured>strong{font-size:22px}}
+
+/* Keep the daily workout visually distinct, while tinting every library card. */
+.free-workout-hub .free-hub-featured{background:linear-gradient(135deg,#2a4865,#243b50)}
+.free-workout-hub .free-hub-action{background:#263d4f}
+.free-hub-choices>.free-hub-generate{background:#29445b}
+.free-hub-choices>.free-hub-build{background:#2c3e50}
+.free-workout-hub .free-hub-detail{background:#22383f}
