@@ -1302,6 +1302,31 @@ function App() {
   const [trackedTodayInfo,setTrackedTodayInfo] = useState(null)
   const [trackedProgramsInfo,setTrackedProgramsInfo] = useState([])
   const [togetherView,setTogetherView] = useState('live')
+  const togetherTouch=useRef(null)
+  const startTogetherSwipe=e=>{
+    togetherTouch.current=null
+    if(e.touches.length!==1||!e.currentTarget.contains(e.target))return
+    const target=e.target
+    if(target.closest?.('input,textarea,select,[contenteditable="true"],[role="slider"],[data-no-tab-swipe]'))return
+    // Leave horizontally scrollable child controls in charge of their own gestures.
+    for(let node=target;node&&node!==e.currentTarget;node=node.parentElement){
+      if(node.scrollWidth>node.clientWidth+4&&/auto|scroll/.test(getComputedStyle(node).overflowX))return
+    }
+    const {clientX:x,clientY:y}=e.touches[0]
+    if(x<24||x>window.innerWidth-24)return
+    togetherTouch.current={x,y,view:togetherView}
+  }
+  const finishTogetherSwipe=e=>{
+    const start=togetherTouch.current
+    togetherTouch.current=null
+    if(!start||start.view!==togetherView||e.changedTouches.length!==1)return
+    const {clientX:x,clientY:y}=e.changedTouches[0]
+    const dx=x-start.x,dy=y-start.y
+    if(Math.abs(dx)<65||Math.abs(dx)<1.6*Math.abs(dy))return
+    const tabs=['live','community','feed']
+    const index=tabs.indexOf(start.view)+(dx<0?1:-1)
+    if(index>=0&&index<tabs.length)setTogetherView(tabs[index])
+  }
   useEffect(()=>{
     sharedRefreshGuard.current.invalidate();lobbyRefreshGuard.current.invalidate();friendsRefreshGuard.current.invalidate()
     setActiveSession(null);setParticipants([]);setSessionResults([]);setSessionOneRms({});setFriends([]);setIncomingFriendRequests([]);setOutgoingFriendRequests([]);setSelectedFriendIds([]);setIncomingTogetherInvites([]);setRecentTogetherSessions([]);setTogetherReady(false);setSharedWorkoutActive(false)
@@ -1323,38 +1348,57 @@ function App() {
   const visibleWorkoutRef=useRef(false)
   visibleWorkoutRef.current=Boolean(activeTab==='today'&&!dataLoading&&!showRegularToday&&!completionSummary&&plannedToday)
   const [pendingWorkoutStart,setPendingWorkoutStart] = useState(null)
-  const [freeBuilderOpen,setFreeBuilderOpen]=useState(false)
-  const freeHubBackRef=useRef(null)
-  const freeBuilderModeRef=useRef(false)
-  freeBuilderModeRef.current=freeBuilderOpen
-  const freeHubClosingRef=useRef(false)
+  // Every Free Workout screen gets a real, user-initiated history entry.
+  // Never recreate an entry from popstate: Android Chromium may skip entries
+  // created without a user gesture when handling its system Back button.
+  const [freeRoute,setFreeRoute]=useState(null)
+  const freeRouteRef=useRef(null)
+  const freeHubClosingRef=useRef(null)
+  const freeHubBackPendingRef=useRef(false)
+  const freeHubBusyRef=useRef(false)
+  const setFreeWorkoutRoute=route=>{freeRouteRef.current=route;setFreeRoute(route)}
   const openFreeWorkout=()=>{
-    if(freeHubClosingRef.current||freeBuilderModeRef.current)return
-    const state=window.history.state||{}
-    if(!state.worksetFreeWorkout)window.history.pushState({...state,worksetFreeWorkout:true},'',window.location.href)
-    freeBuilderModeRef.current=true
-    setFreeBuilderOpen(true)
+    if(freeHubClosingRef.current||freeRouteRef.current||freeHubBackPendingRef.current)return
+    const {worksetFreeWorkout,worksetFreeRoute,...state}=window.history.state||{}
+    if(worksetFreeWorkout)window.history.replaceState(state,'',window.location.href)
+    const route={token:Date.now()+':'+Math.random(),depth:1,view:'home'}
+    window.history.pushState({...state,worksetFreeWorkout:true,worksetFreeRoute:route},'',window.location.href)
+    setFreeWorkoutRoute(route)
   }
-  const closeFreeWorkout=()=>{
-    freeBuilderModeRef.current=false
-    setFreeBuilderOpen(false)
-    if(window.history.state?.worksetFreeWorkout&&!freeHubClosingRef.current){
-      freeHubClosingRef.current=true
-      window.history.back()
-    }
+  const navigateFreeWorkout=(view,details={})=>{
+    const current=freeRouteRef.current
+    if(!current||freeHubBackPendingRef.current||freeHubClosingRef.current)return
+    const state=window.history.state||{}
+    if(state.worksetFreeRoute?.token!==current.token)return
+    const route={...details,token:current.token,depth:current.depth+1,view}
+    window.history.pushState({...state,worksetFreeWorkout:true,worksetFreeRoute:route},'',window.location.href)
+    setFreeWorkoutRoute(route)
+  }
+  const closeFreeWorkout=(afterClose)=>{
+    const current=freeRouteRef.current
+    if(!current||freeHubClosingRef.current||freeHubBackPendingRef.current)return
+    setFreeWorkoutRoute(null)
+    if(window.history.state?.worksetFreeRoute?.token===current.token){
+      freeHubClosingRef.current={afterClose:typeof afterClose==='function'?afterClose:null}
+      window.history.go(-current.depth)
+    }else if(typeof afterClose==='function')afterClose()
   }
   const backFreeWorkout=()=>{
-    if(freeBuilderModeRef.current==='generate'){
-      freeBuilderModeRef.current=true
-      setFreeBuilderOpen(true)
-      return true
+    const current=freeRouteRef.current
+    if(!current||freeHubBusyRef.current||freeHubBackPendingRef.current)return
+    if(current.depth===1){closeFreeWorkout();return}
+    // Only traverse entries that we own. A missing marker must not send
+    // an installed app to the launcher.
+    if(window.history.state?.worksetFreeRoute?.token===current.token&&window.history.state.worksetFreeRoute.depth===current.depth){
+      freeHubBackPendingRef.current=true
+      window.history.back()
+    }else{
+      const view=current.view==='detail'&&current.origin==='browse'?'browse':'home'
+      setFreeWorkoutRoute({token:current.token,depth:view==='browse'?2:1,view})
     }
-    if(freeHubBackRef.current)return freeHubBackRef.current()
-    closeFreeWorkout()
-    return false
   }
   const smartStarting=useRef(false)
-  useEffect(()=>setFreeBuilderOpen(false),[session?.user?.id,activeTab])
+  useEffect(()=>{setFreeWorkoutRoute(null);freeHubBackPendingRef.current=false},[session?.user?.id,activeTab])
   const [todayCompletedWorkouts,setTodayCompletedWorkouts] = useState([])
   const [completedDeletePrompt,setCompletedDeletePrompt] = useState(null)
   const [historyWorkoutId,setHistoryWorkoutId] = useState(null)
@@ -1513,7 +1557,7 @@ function App() {
 
   useEffect(()=>{
     const state={...(window.history.state||{})}
-    if(state.worksetFreeWorkout){delete state.worksetFreeWorkout;window.history.replaceState(state,'',window.location.href)}
+    if(state.worksetFreeWorkout){delete state.worksetFreeWorkout;delete state.worksetFreeRoute;window.history.replaceState(state,'',window.location.href)}
     if(state.worksetApp&&state.tab){
       const openingWorkout=Boolean(state.worksetWorkout)
       const openingToday=state.tab==='today'
@@ -1538,22 +1582,26 @@ function App() {
       setAppNavDepth(0)
     }
     const onPopState=e=>{
-      const next=e.state
-      // Installed web apps use browser history for Android system Back.
-      // Consume the modal's owned entry before app/workout navigation.
+      let next=e.state
+      freeHubBackPendingRef.current=false
       if(freeHubClosingRef.current){
-        freeHubClosingRef.current=false
+        const {afterClose}=freeHubClosingRef.current
+        freeHubClosingRef.current=null
+        afterClose?.()
         return
       }
-      if(freeBuilderModeRef.current&&!next?.worksetFreeWorkout){
-        const remainsOpen=backFreeWorkout()
-        if(remainsOpen)window.history.pushState({...next,worksetFreeWorkout:true},'',window.location.href)
-        return
+      const freeCurrent=freeRouteRef.current
+      if(freeCurrent){
+        const route=next?.worksetFreeRoute
+        setFreeWorkoutRoute(route?.token===freeCurrent.token?route:null)
+        if(route?.token===freeCurrent.token||!next?.worksetFreeWorkout)return
       }
-      if(next?.worksetFreeWorkout&&!freeBuilderModeRef.current){
-        const {worksetFreeWorkout,...clean}=next
+      // Old forward entries or entries left under an activated workout
+      // cannot reopen a closed hub or bypass the active-workout guard.
+      if(next?.worksetFreeWorkout){
+        const {worksetFreeWorkout,worksetFreeRoute,...clean}=next
         window.history.replaceState(clean,'',window.location.href)
-        return
+        next=clean
       }
       // A stale forward entry must never trigger a workout-exit prompt.
       if(next?.worksetExerciseHelp)return
@@ -2251,7 +2299,7 @@ function App() {
     if(!state.worksetWorkout || state.workoutId!==data?.id){
       const url=new URL(window.location.href)
       url.hash='workout-'+(data?.id||'active')
-      const {worksetFreeWorkout,...base}=state
+      const {worksetFreeWorkout,worksetFreeRoute,...base}=state
       const next={...base,worksetApp:true,tab:'today',worksetWorkout:true,workoutId:data?.id||null}
       if(worksetFreeWorkout)window.history.replaceState(next,'',url.toString())
       else window.history.pushState(next,'',url.toString())
@@ -2483,7 +2531,7 @@ function App() {
     try{
       const {data,error}=await createPlannedWorkout({scheduled_date:localDateKey(),title:day.title,source_program_name:day.libraryWorkout?.collection||'Generated free workout',source_week:null,source_day:null,workout:day.libraryWorkout?standaloneLibraryWorkout(day):standaloneSmartWorkout(day),status:'started'})
       if(error||!data){setWorkoutStartError(error?.message||'Could not start workout.');return false}
-      setFreeBuilderOpen(false);activatePlannedWorkout(data);return true
+      setFreeWorkoutRoute(null);activatePlannedWorkout(data);return true
     }finally{smartStarting.current=false}
   }
   const confirmPendingWorkout = async () => {
@@ -4205,19 +4253,19 @@ function App() {
                   <button type="button" className="today-choice-mobility" onClick={()=>openMobility('warmup')}>
                     <span className="quick-start-icon">◌</span><strong>Warm-up / Cool-down</strong><small>Agile 8 mobility · recovery</small>
                   </button>
-                  <button type="button" onClick={()=>startStandaloneWorkout('walk')}>
+                  <button type="button" className="today-choice-walk" onClick={()=>startStandaloneWorkout('walk')}>
                     <span className="quick-start-icon activity-icon">🚶</span><strong>Walk</strong><small>Time, distance or both</small>
                   </button>
-                  <button type="button" onClick={()=>startStandaloneWorkout('run')}>
+                  <button type="button" className="today-choice-run" onClick={()=>startStandaloneWorkout('run')}>
                     <span className="quick-start-icon activity-icon">🏃</span><strong>Run</strong><small>Easy run or any distance</small>
                   </button>
-                  <button type="button" onClick={()=>startStandaloneWorkout('bike')}>
+                  <button type="button" className="today-choice-bike" onClick={()=>startStandaloneWorkout('bike')}>
                     <span className="quick-start-icon activity-icon">🚴</span><strong>Bike</strong><small>Outdoor or stationary</small>
                   </button>
-                  <button type="button" onClick={openFreeWorkout}>
+                  <button type="button" className="today-choice-free" onClick={openFreeWorkout}>
                     <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
                   </button>
-                  <button type="button" onClick={()=>startStandaloneWorkout('conditioning')}>
+                  <button type="button" className="today-choice-conditioning" onClick={()=>startStandaloneWorkout('conditioning')}>
                     <span className="quick-start-icon">◇</span><strong>Other cardio</strong><small>Row, elliptical, sled, intervals</small>
                   </button>
                   <button type="button" className="today-choice-nutrition" onClick={()=>openNutrition('log')}>
@@ -4331,25 +4379,25 @@ function App() {
                     <strong>Resume {resumeStandalonePlan.title||'workout'}</strong>
                     <small>You have an unfinished workout from today</small>
                   </button>}
-                  <button type="button" className="today-choice-program" onClick={()=>navigateTo('program')}>
+                  <button type="button" className="today-choice-program today-choice-program-discovery" onClick={()=>navigateTo('program')}>
                     <span className="quick-start-icon">▦</span><strong>Choose a program</strong><small>Start or track a training plan</small>
                   </button>
                   <button type="button" className="today-choice-mobility" onClick={()=>openMobility('warmup')}>
                     <span className="quick-start-icon">◌</span><strong>Warm-up / Cool-down</strong><small>Agile 8 mobility · recovery</small>
                   </button>
-                  <button type="button" onClick={()=>startStandaloneWorkout('walk')}>
+                  <button type="button" className="today-choice-walk" onClick={()=>startStandaloneWorkout('walk')}>
                     <span className="quick-start-icon activity-icon">🚶</span><strong>Walk</strong><small>Time, distance or both</small>
                   </button>
-                  <button type="button" onClick={()=>startStandaloneWorkout('run')}>
+                  <button type="button" className="today-choice-run" onClick={()=>startStandaloneWorkout('run')}>
                     <span className="quick-start-icon activity-icon">🏃</span><strong>Run</strong><small>Easy run or any distance</small>
                   </button>
-                  <button type="button" onClick={()=>startStandaloneWorkout('bike')}>
+                  <button type="button" className="today-choice-bike" onClick={()=>startStandaloneWorkout('bike')}>
                     <span className="quick-start-icon activity-icon">🚴</span><strong>Bike</strong><small>Outdoor or stationary</small>
                   </button>
-                  <button type="button" onClick={openFreeWorkout}>
+                  <button type="button" className="today-choice-free" onClick={openFreeWorkout}>
                     <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
                   </button>
-                  <button type="button" onClick={()=>startStandaloneWorkout('conditioning')}>
+                  <button type="button" className="today-choice-conditioning" onClick={()=>startStandaloneWorkout('conditioning')}>
                     <span className="quick-start-icon">◇</span><strong>Other cardio</strong><small>Row, elliptical, sled, intervals</small>
                   </button>
                   <button type="button" className="today-choice-nutrition" onClick={()=>openNutrition('log')}>
@@ -4580,11 +4628,11 @@ function App() {
         ) : isGuestAccount(session.user)&&['together','admin'].includes(activeTab) ? (
           <section className="simple-card"><h2>Verify your email</h2><p>Community and account administration are available after verification. Your personal workouts are available now.</p><button type="button" className="primary-action" onClick={openToday}>Return to Today</button></section>
         ) : activeTab === 'together' ? (
-          <section className="page-section">
+          <section className="page-section together-swipe-area" onTouchStart={startTogetherSwipe} onTouchEnd={finishTogetherSwipe} onTouchCancel={()=>{togetherTouch.current=null}}>
             <div className="segmented together-view-tabs">
-              <button className={togetherView==='live'?'active':''} onClick={()=>setTogetherView('live')}>Friends &amp; Live</button>
-              <button className={togetherView==='community'?'active':''} onClick={()=>setTogetherView('community')}>My Team</button>
-              <button className={togetherView==='feed'?'active':''} onClick={()=>setTogetherView('feed')}>Community</button>
+              <button className={togetherView==='live'?'active':''} aria-pressed={togetherView==='live'} onClick={()=>setTogetherView('live')}>Friends &amp; Live</button>
+              <button className={togetherView==='community'?'active':''} aria-pressed={togetherView==='community'} onClick={()=>setTogetherView('community')}>My Team</button>
+              <button className={togetherView==='feed'?'active':''} aria-pressed={togetherView==='feed'} onClick={()=>setTogetherView('feed')}>Community</button>
             </div>
             {togetherView==='community' ? (
               <ProgramGroups session={session} key={session.user.id} profile={profile} friends={friends} programOptions={togetherProgramOptions} tracks={trackedProgramsInfo} planned={plannedToday}/>
@@ -5092,7 +5140,7 @@ function App() {
         </section>
       </div></OverlayPortal>}
 
-      {freeBuilderOpen&&<OverlayPortal onDismiss={closeFreeWorkout} onBack={backFreeWorkout}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={closeFreeWorkout}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}>{freeBuilderOpen==='generate'?<><button type="button" className="secondary-action" onClick={()=>setFreeBuilderOpen(true)}>← Free Workout</button><SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={closeFreeWorkout} onManual={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}}/></>:<FreeWorkoutHub key={session.user.id} userId={session.user.id} backHandlerRef={freeHubBackRef} onClose={closeFreeWorkout} onGenerate={()=>setFreeBuilderOpen('generate')} onBuild={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}} onStart={startSmartWorkout}/> }</section></div></OverlayPortal>}
+      {freeRoute&&<OverlayPortal onDismiss={closeFreeWorkout} onBack={backFreeWorkout}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={closeFreeWorkout}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}>{freeRoute.view==='generate'?<><button type="button" className="secondary-action" onClick={backFreeWorkout}>← Free Workout</button><SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={closeFreeWorkout} onManual={()=>closeFreeWorkout(()=>void startStandaloneWorkout('free'))}/></>:<FreeWorkoutHub key={session.user.id} userId={session.user.id} route={freeRoute} busyRef={freeHubBusyRef} onBack={backFreeWorkout} onNavigate={navigateFreeWorkout} onGenerate={()=>navigateFreeWorkout('generate')} onBuild={()=>closeFreeWorkout(()=>void startStandaloneWorkout('free'))} onStart={startSmartWorkout}/> }</section></div></OverlayPortal>}
       {pendingWorkoutStart&&<OverlayPortal onDismiss={()=>setPendingWorkoutStart(null)}><div className="same-day-sheet-backdrop" onClick={()=>setPendingWorkoutStart(null)}>
         <section className="same-day-sheet" onClick={e=>e.stopPropagation()}>
           <span className="card-label">ANOTHER WORKOUT TODAY</span>

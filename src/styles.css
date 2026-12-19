@@ -10036,3 +10036,27 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .app .guest-email-banner .guest-email-form label {display:grid;gap:6px;min-width:0;width:100%;text-align:left}
 .app .guest-email-banner .guest-email-form input {display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid #405572;border-radius:9px;background:#101c30;color:#f2f7ff;font-size:16px}
 .app .guest-email-banner .guest-email-form button {margin:0;width:100%;min-height:44px}
+
+/* Workouts have visible blue/rose families, rather than one flat slate surface.
+   The active green is reserved for current/resumable workouts and programs. */
+:root{
+ --workset-workout-card:#263d58;
+ --workset-program-card:#35415e;
+ --workset-paused-card:#44364b;
+ --workset-card-blue:linear-gradient(135deg,#2b4564,#25364e);
+ --workset-card-rose:linear-gradient(135deg,#49384f,#382f43);
+ --workset-card-indigo:linear-gradient(135deg,#3a4165,#30364f);
+}
+.app .today-choice-grid>button:is(.today-choice-walk,.today-choice-bike,.today-choice-program-discovery){background:var(--workset-card-blue)}
+.app .today-choice-grid>button:is(.today-choice-free,.today-choice-run){background:var(--workset-card-rose)}
+.app .today-choice-grid>button:is(.today-choice-mobility,.today-choice-conditioning){background:var(--workset-card-indigo)}
+.app .today-choice-grid>button.today-choice-nutrition{background:linear-gradient(135deg,#2e414f,#243440)}
+.app :is(.program-card:not(.selected),.archive-card:not(.tracked-program-card):not(.paused-program-card):not(.completed-program-card),.program-summary,.upcoming-workouts-card),
+.program-preview-modal .program-preview-card{background:var(--workset-card-indigo)}
+.app .archive-grid .archive-card:not(.tracked-program-card):not(.paused-program-card):not(.completed-program-card):nth-child(even){background:var(--workset-card-rose)}
+.app .archive-card.completed-program-card{background:var(--workset-completed-card)}
+.app .archive-card.paused-program-card{background:var(--workset-paused-card)}
+.app .flex-exercise:not(.current-exercise):not(.done):nth-child(even){background:var(--workset-card-indigo)}
+.app .today-choice-grid>button:is(.today-choice-program:not(.today-choice-program-discovery),.today-choice-resume){background:var(--workset-active-card)}
+.app .today-choice-grid>button:active{filter:brightness(1.09)}
+.together-swipe-area{touch-action:pan-y pinch-zoom}

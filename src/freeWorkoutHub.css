@@ -45,3 +45,10 @@
 .free-hub-choices>.free-hub-generate{background:#29445b}
 .free-hub-choices>.free-hub-build{background:#2c3e50}
 .free-workout-hub .free-hub-detail{background:#22383f}
+
+.free-workout-hub .free-hub-choices>.free-hub-generate{background:linear-gradient(135deg,#3a4165,#30364f)}
+.free-workout-hub .free-hub-choices>.free-hub-build{background:linear-gradient(135deg,#49384f,#382f43)}
+.free-workout-hub .free-hub-results>.free-hub-action:nth-child(even){background:#41344b}
+.free-workout-hub .free-hub-detail{background:#263d58}
+.free-workout-hub .free-hub-bottom>button:first-child{background:#2b4564}
+.free-workout-hub .free-hub-bottom>button:last-child{background:#49384f}
