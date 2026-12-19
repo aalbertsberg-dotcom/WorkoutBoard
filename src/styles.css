@@ -9544,7 +9544,6 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .completion-exercise[open] summary>span:first-child strong::after{content:'  ⌄'}
 .completion-review-sets{display:grid;gap:5px;margin-top:8px;border-top:1px solid #394b63;padding-top:8px}
 .completion-review-sets>div{display:flex;justify-content:space-between;gap:8px;font-size:12px}
-.completion-review-warning{font-size:13px;color:#f8d7a0!important}
 .completion-review-note{white-space:pre-wrap;overflow-wrap:anywhere}
 .completion-review-actions{display:grid;gap:9px;border-top:1px solid #394b63;padding-top:14px}
 

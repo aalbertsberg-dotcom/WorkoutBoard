@@ -866,6 +866,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       }
     }
     finishRequestedRef.current=true
+    window.dispatchEvent(new Event('workoutboard:stop-rest-timer'))
     setFinishing(true)
     try {
     const finishedOutdoor=nativeSteps?await readNativeSteps(nativeStepKey,workout.outdoor||emptyOutdoorTrack(quickOutdoorKind)):workout.outdoor

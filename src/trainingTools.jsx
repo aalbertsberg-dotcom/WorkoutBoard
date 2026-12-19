@@ -54,6 +54,7 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
   const startAt=useRef(null)
   const baseElapsed=useRef(0)
   const wakeRef=useRef(null)
+  const wakeGeneration=useRef(0)
   const endBeeped=useRef(false)
   const transitionRef=useRef('')
 
@@ -61,21 +62,29 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
     if(!keepAwake||!('wakeLock' in navigator)||document.visibilityState!=='visible')return
     try {
       if(wakeRef.current&&!wakeRef.current.released)return
-      wakeRef.current=await navigator.wakeLock.request('screen')
+      const generation=wakeGeneration.current
+      const lock=await navigator.wakeLock.request('screen')
+      // A finish/reset may have happened while permission was pending.
+      if(generation!==wakeGeneration.current){await lock.release();return}
+      if(wakeRef.current&&!wakeRef.current.released){await lock.release();return}
+      wakeRef.current=lock
       setWakeActive(true)
-      wakeRef.current.addEventListener('release',()=>setWakeActive(false))
+      lock.addEventListener('release',()=>{if(wakeRef.current===lock)setWakeActive(false)})
     } catch { setWakeActive(false) }
   }
   const releaseWake=async()=>{
-    try { await wakeRef.current?.release() } catch {}
+    wakeGeneration.current++
+    const lock=wakeRef.current
     wakeRef.current=null
     setWakeActive(false)
+    try { await lock?.release() } catch {}
   }
 
   useEffect(()=>{
     if(!running)return
     requestWake()
     const tick=()=>{
+      if(startAt.current===null)return
       const next=baseElapsed.current+(Date.now()-startAt.current)/1000
       setElapsed(next)
     }
@@ -169,6 +178,18 @@ export function TrainingTimer({showPanel=true,onReveal=null}) {
     window.addEventListener('workoutboard:rest-timer',listener)
     return()=>window.removeEventListener('workoutboard:rest-timer',listener)
   },[restSeconds])
+
+  // Finish Workout ends only the rest countdown. Other independently
+  // selected timer modes intentionally continue across tab changes.
+  useEffect(()=>{
+    const stopRest=()=>{
+      if(restGuardRef.current?.mode!=='Rest')return
+      reset()
+      setExpanded(false)
+    }
+    window.addEventListener('workoutboard:stop-rest-timer',stopRest)
+    return()=>window.removeEventListener('workoutboard:stop-rest-timer',stopRest)
+  },[])
 
   const timerActive=timerIsActive({running,beatsRunning,mode})
   const switchMode=next=>{

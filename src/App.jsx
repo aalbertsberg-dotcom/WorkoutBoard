@@ -3559,6 +3559,7 @@ function App() {
   }
 
   const finishWorkout = async () => {
+    window.dispatchEvent(new Event('workoutboard:stop-rest-timer'))
     const saved = await saveWorkout(true)
     if (!saved) return
     const completedWorkout=saved.workout||log
