@@ -1324,6 +1324,7 @@ function App() {
   visibleWorkoutRef.current=Boolean(activeTab==='today'&&!dataLoading&&!showRegularToday&&!completionSummary&&plannedToday)
   const [pendingWorkoutStart,setPendingWorkoutStart] = useState(null)
   const [freeBuilderOpen,setFreeBuilderOpen]=useState(false)
+  const freeHubBackRef=useRef(null)
   const smartStarting=useRef(false)
   useEffect(()=>setFreeBuilderOpen(false),[session?.user?.id,activeTab])
   const [todayCompletedWorkouts,setTodayCompletedWorkouts] = useState([])
@@ -5043,7 +5044,7 @@ function App() {
         </section>
       </div></OverlayPortal>}
 
-      {freeBuilderOpen&&<OverlayPortal onDismiss={()=>setFreeBuilderOpen(false)}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={()=>setFreeBuilderOpen(false)}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}>{freeBuilderOpen==='generate'?<><button type="button" className="secondary-action" onClick={()=>setFreeBuilderOpen(true)}>← Free Workout</button><SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={()=>setFreeBuilderOpen(false)} onManual={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}}/></>:<FreeWorkoutHub key={session.user.id} userId={session.user.id} onClose={()=>setFreeBuilderOpen(false)} onGenerate={()=>setFreeBuilderOpen('generate')} onBuild={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}} onStart={startSmartWorkout}/> }</section></div></OverlayPortal>}
+      {freeBuilderOpen&&<OverlayPortal onDismiss={()=>setFreeBuilderOpen(false)} onBack={()=>{if(freeBuilderOpen==='generate')setFreeBuilderOpen(true);else if(freeHubBackRef.current)freeHubBackRef.current();else setFreeBuilderOpen(false)}}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={()=>setFreeBuilderOpen(false)}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}>{freeBuilderOpen==='generate'?<><button type="button" className="secondary-action" onClick={()=>setFreeBuilderOpen(true)}>← Free Workout</button><SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={()=>setFreeBuilderOpen(false)} onManual={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}}/></>:<FreeWorkoutHub key={session.user.id} userId={session.user.id} backHandlerRef={freeHubBackRef} onClose={()=>setFreeBuilderOpen(false)} onGenerate={()=>setFreeBuilderOpen('generate')} onBuild={()=>{setFreeBuilderOpen(false);void startStandaloneWorkout('free')}} onStart={startSmartWorkout}/> }</section></div></OverlayPortal>}
       {pendingWorkoutStart&&<OverlayPortal onDismiss={()=>setPendingWorkoutStart(null)}><div className="same-day-sheet-backdrop" onClick={()=>setPendingWorkoutStart(null)}>
         <section className="same-day-sheet" onClick={e=>e.stopPropagation()}>
           <span className="card-label">ANOTHER WORKOUT TODAY</span>
