@@ -10066,3 +10066,29 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .app-together .together-swipe-area{touch-action:pan-y pinch-zoom}
 .app-together .bottom-space{touch-action:pan-y pinch-zoom}
 .remove-exercise-confirm>div{flex-wrap:wrap}
+
+/* Batch A: shared privacy controls, compact member profile and dedicated WOD. */
+.community-sharing-control{display:grid;gap:7px;padding:10px 12px;border:1px solid #344963;border-radius:12px;background:#162338;min-width:0}
+.community-sharing-control.compact{padding:8px 10px}
+.community-sharing-row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.community-sharing-row>div{display:grid;gap:3px;min-width:0}
+.community-sharing-row strong{font-size:14px}
+.community-sharing-row small{font-size:11px;color:#aec1d7;line-height:1.35}
+.community-sharing-control p{margin:0}
+.community-sharing-switch{flex:0 0 auto;min-width:58px;min-height:44px;border:1px solid #526581;border-radius:22px;background:#26364c;color:#edf4ff;font-weight:700;padding:6px 12px}
+.community-sharing-switch.on{background:#284e35;border-color:#7aaf85;color:#d9f8e0}
+.community-sharing-switch:disabled{opacity:.65}
+.community-card-head{align-items:center}
+.community-profile-link{min-height:44px;max-width:75%;padding:3px 0;text-align:left;border:0;background:none;color:#d5e9ff;font-size:14px;font-weight:750;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.workset-dialog-panel:has(.community-member-profile){width:min(100%,380px);max-width:380px}
+.community-member-profile{display:grid;gap:12px;min-width:0}
+.community-profile-heading,.community-profile-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.community-profile-heading>div{min-width:0;overflow-wrap:anywhere}
+.community-profile-actions>.primary-action{flex:1}
+.community-profile-menu{flex:0 0 44px;min-width:44px;font-size:23px;line-height:1}
+.community-profile-menu-items{display:grid;gap:6px}
+.community-profile-menu-items button{text-align:left}
+.app .today-choice-grid>button.today-choice-wod,.community-wod-entry{background:linear-gradient(135deg,#315475,#27364f);border:1px solid #6686aa;color:#edf6ff}
+.community-wod-entry{display:grid;gap:4px;min-height:64px;width:100%;text-align:left;border-radius:12px;padding:12px}
+.community-wod-entry small{color:#c8d9ed}
+.free-hub-replay{width:100%;min-height:44px}

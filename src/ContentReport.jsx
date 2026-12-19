@@ -2,8 +2,8 @@ import {useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {confirmWorkset} from './worksetDialogs'
 
-export function ContentReport({userId,kind,contentId}){
- const [open,setOpen]=useState(false),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[sent,setSent]=useState(false),[message,setMessage]=useState('')
+export function ContentReport({userId,kind,contentId,initialOpen=false}){
+ const [open,setOpen]=useState(initialOpen),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[sent,setSent]=useState(false),[message,setMessage]=useState('')
  const pending=useRef(false)
  const submit=async()=>{
   if(pending.current||sent||!reason||!userId||!contentId)return

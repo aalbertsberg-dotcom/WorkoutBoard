@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -42,6 +42,8 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let chatRead=false
   const chatId='00000000-0000-4000-8000-000000000301'
   const peerId='00000000-0000-4000-8000-000000000302'
+  let communityOptIn=false,communityBlocked=false
+  const communityWrites=[]
   const chatMessages=[{id:'message-1',chat_id:chatId,sender_user_id:peerId,body:'Hello from your teammate',created_at:new Date().toISOString()}]
   // The WebKit test server uses a same-origin mock API, avoiding external DNS and CORS preflight differences. Chromium retains its existing mock endpoint.
   await page.route(/^https:\/\/example\.supabase\.co\/|^http:\/\/127\.0\.0\.1:417[45]\/(?:auth|rest|storage|functions)\/v1\//,async route=>{
@@ -312,8 +314,24 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         }])})
       return
     }
+    if(withCommunity&&url.includes('/rest/v1/community_activity')){
+      if(method==='DELETE'){communityWrites.push('delete');await route.fulfill({status:204,headers});return}
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:'Community Teammate',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
+    }
+    if(withCommunity&&url.includes('/rpc/workset_report_content')){
+      const body=req.postDataJSON();expect(body.p_target).toBe('community-test-post');expect(body.p_expected_user).toBe(userId)
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify('report-receipt')});return
+    }
+    if(withCommunity&&url.includes('/rpc/workset_set_user_block')){
+      const body=req.postDataJSON();expect(body.p_peer).toBe(peerId);expect(body.p_expected_user).toBe(userId)
+      communityBlocked=true;await route.fulfill({status:200,contentType:'application/json',headers,body:'true'});return
+    }
     if(url.includes('/rest/v1/profiles')){
-      const row={id:userId,display_name:'Test Athlete',active_program:'andy-hybrid-12',current_week:1,community_opt_in:false}
+      if(withCommunity&&method==='PATCH'&&typeof req.postDataJSON()?.community_opt_in==='boolean'){
+        expect(new URL(url).searchParams.get('id')).toBe('eq.'+userId)
+        communityOptIn=req.postDataJSON().community_opt_in;communityWrites.push(communityOptIn)
+      }
+      const row={id:userId,display_name:'Test Athlete',active_program:'andy-hybrid-12',current_week:1,community_opt_in:communityOptIn}
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(singular?row:[row])})
       return
@@ -329,7 +347,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     // Fail immediately if a worker ever takes control of this fixture.
     expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
   }
-  return {workoutWrites,maxWrites,trackingWrites,versionWrites}
+  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites}
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -2418,3 +2436,55 @@ test('Unstarted exercise exposes Skip and Remove only from its top X and can reo
  await exercise.locator('.set-progress-button.skipped').first().click();
  await expect(exercise.locator('.set-progress-button.skipped')).toHaveCount(3);
 });
+
+test('Batch A shares one WOD identity across Today and Together and preserves Back',async({page})=>{
+ await signedIn(page)
+ await page.getByRole('button',{name:'Workout of the Day',exact:true}).click()
+ const hub=page.getByRole('region',{name:'Free workout'})
+ await expect(hub.getByRole('button',{name:'Start Workout'})).toBeVisible()
+ const title=await hub.locator('.free-hub-header h3').innerText()
+ await hub.getByRole('button',{name:'Back'}).click()
+ await expect(hub).toHaveCount(0)
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ await page.getByRole('button',{name:'Workout of the Day',exact:true}).click()
+ await expect(hub.locator('.free-hub-header h3')).toHaveText(title)
+ await hub.getByRole('button',{name:'Back'}).click()
+ await expect(hub).toHaveCount(0)
+ await expect(page.getByRole('button',{name:'Community',exact:true})).toHaveAttribute('aria-pressed','true')
+})
+
+test('Batch A Community privacy syncs across settings and feed and moderation is behind the profile',async({page})=>{
+ const {communityWrites}=await signedIn(page,{withCommunity:true})
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ await page.locator('[data-me-section="security"] .me-section-toggle').click()
+ const sharing=page.getByRole('switch',{name:'Community sharing'})
+ await expect(sharing).toHaveAttribute('aria-checked','false')
+ await sharing.click()
+ await expect(sharing).toHaveAttribute('aria-checked','true')
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ await expect(sharing).toHaveAttribute('aria-checked','true')
+ await sharing.click()
+ await expect(sharing).toHaveAttribute('aria-checked','false')
+ await expect.poll(()=>communityWrites).toEqual([true,false,'delete'])
+ const feed=page.locator('.community-feed')
+ await expect(feed.getByRole('button',{name:'Report post'})).toHaveCount(0)
+ await expect(feed.getByRole('button',{name:'Block member'})).toHaveCount(0)
+ await feed.getByRole('button',{name:'Community Teammate'}).click()
+ const profile=page.getByRole('dialog',{name:'Community Teammate'})
+ await expect(profile.getByRole('button',{name:'Add Friend'})).toBeVisible()
+ await profile.getByRole('button',{name:'More member actions'}).click()
+ await expect(profile.getByRole('button',{name:'Remove Friend'})).toBeDisabled()
+ await profile.getByRole('button',{name:'Report',exact:true}).click()
+ await profile.getByLabel('Reason').selectOption('spam')
+ await profile.getByRole('button',{name:'Submit report'}).click()
+ await expect(profile.getByRole('status')).toContainText('Report received')
+ await profile.getByRole('button',{name:'← Member actions'}).click()
+ await profile.getByRole('button',{name:'More member actions'}).click()
+ await profile.getByRole('button',{name:'Block',exact:true}).click()
+ await profile.getByRole('button',{name:'Confirm block'}).click()
+ await expect(profile).toHaveCount(0)
+ await expect(feed.getByRole('button',{name:'Community Teammate'})).toHaveCount(0)
+})

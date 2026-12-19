@@ -1,7 +1,7 @@
 import {useRef,useState} from 'react'
 import {supabase} from './supabase'
-export function BlockMember({userId,peerId,peerName,onChanged}){
- const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
+export function BlockMember({userId,peerId,peerName,onChanged,initialOpen=false}){
+ const [open,setOpen]=useState(initialOpen),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const pending=useRef(false)
  if(!userId||!peerId||userId===peerId)return null
  const block=async()=>{
