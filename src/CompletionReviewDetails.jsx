@@ -16,7 +16,6 @@ export default function CompletionReviewDetails({summary,showNotes=true}){
  </section>:null}
  {!mobility&&!cardio&&!summary.outdoor&&counts.rows.length>0&&<section className="completion-review-section"><h3>Exercise breakdown</h3>
    {counts.rows.some(row=>row.recovered)&&<p className="history-note">Recovered workout summary · individual set details are unavailable.</p>}
-   {(counts.skipped>0||counts.unfinished>0)&&<p className="completion-review-warning">{counts.skipped} skipped · {counts.unfinished} not completed. These do not count toward completed sets.</p>}
    <div className="completion-review-list">{counts.rows.map((row,i)=><details key={i} className="completion-exercise"><summary>
      <span><strong>{row.name}</strong><small>{row.completed||row.skipped||row.unfinished?row.completed+' completed set'+(row.completed===1?'':'s')+(row.skipped?' · '+row.skipped+' skipped':'')+(row.unfinished?' · '+row.unfinished+' unfinished':''):row.logged?'Logged':'Not recorded'}</small></span>
      <span><b>{row.volume>0?Math.round(row.volume).toLocaleString()+' lb':row.result||'—'}</b>{row.best&&<small>Heaviest: {row.best.weight} × {row.best.reps}</small>}</span>
