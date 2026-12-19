@@ -1,0 +1,153 @@
+import {useEffect,useRef,useState} from 'react'
+import {supabase} from './supabase'
+import {isGuestAccount} from './guestOnboarding.js'
+import {confirmWorkset} from './worksetDialogs'
+import {BlockMember} from './BlockMember.jsx'
+import {emptyWod,draftFromBoardText,validateWod,WOD_FORMATS} from './reviewedWod.js'
+import {recognizeWhiteboard} from './whiteboardOcr.js'
+
+const table='workset_wod_templates'
+const fields='id,user_id,title,format,minutes,steps,status,created_at,reviewed_at'
+const toDraft=row=>({title:row.title,format:row.format,minutes:row.minutes??'',steps:(row.steps||[]).join('\n')})
+const verified=user=>!isGuestAccount(user)&&Boolean(user?.email&&user?.email_confirmed_at)
+function WorkoutSummary({row}){
+ return <><strong>{row.title}</strong><small>{row.format}{row.minutes?' · '+row.minutes+' min':''}</small><ol>{(row.steps||[]).map((step,i)=><li key={i}>{step}</li>)}</ol></>
+}
+export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create'}){
+ const user=session.user,canShare=verified(user),admin=canShare&&isAdmin
+ const [section,setSection]=useState(initialSection==='public'&&canShare?'public':'create')
+ const [draft,setDraft]=useState(()=>initialDraft||emptyWod()),[reviewed,setReviewed]=useState(false)
+ const [photo,setPhoto]=useState(null),[photoUrl,setPhotoUrl]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState(null)
+ const [message,setMessage]=useState(''),[rows,setRows]=useState([]),[reports,setReports]=useState([]),[reporting,setReporting]=useState(null),[reason,setReason]=useState(''),[loading,setLoading]=useState(false)
+ const scanRef=useRef(null),revision=useRef(0),lock=useRef(false),mounted=useRef(true)
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;scanRef.current?.abort();revision.current++}},[])
+ useEffect(()=>{if(!photo){setPhotoUrl('');return}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url)},[photo])
+ const load=async view=>{
+  const request=++revision.current
+  setLoading(true);setRows([]);setReports([]);setReporting(null)
+  try{
+   let query=supabase.from(table).select(fields).order('created_at',{ascending:false}).limit(100)
+   if(view==='mine')query=query.eq('user_id',user.id)
+   else if(view==='public')query=query.eq('status','approved')
+   else if(view==='review'&&admin)query=query.in('status',['pending','approved'])
+   else return
+   const {data,error}=await query
+   if(error)throw error
+   if(request!==revision.current||!mounted.current)return
+   setRows((data||[]).filter(row=>view==='public'?row.status==='approved':view==='mine'?row.user_id===user.id:['pending','approved'].includes(row.status)))
+   if(view==='review'&&admin){
+    const r=await supabase.from('workset_wod_reports').select('id,template_id,reason,created_at').order('created_at',{ascending:false}).limit(300)
+    if(r.error)throw r.error
+    if(request===revision.current&&mounted.current)setReports(r.data||[])
+   }
+  }catch{if(request===revision.current&&mounted.current)setMessage('Could not load workouts. Reconnect and retry.')}
+  finally{if(request===revision.current&&mounted.current)setLoading(false)}
+ }
+ useEffect(()=>{setMessage('');if(section==='create'){revision.current++;setRows([]);setReports([]);setLoading(false)}else void load(section)},[section,user.id,admin])
+ useEffect(()=>{const changed=e=>{if(e.detail?.userId===user.id&&section==='public')void load('public')};window.addEventListener('workset:block-changed',changed);return()=>window.removeEventListener('workset:block-changed',changed)},[section,user.id])
+ const change=(key,value)=>{setDraft(v=>({...v,[key]:value}));setReviewed(false);setMessage('')}
+ const selectPhoto=file=>{scanRef.current?.abort();setPhoto(file||null);setReviewed(false);setMessage('');setProgress(null)}
+ const scan=async()=>{
+  if(!photo||lock.current)return
+  if(draft.steps.trim()&&!await confirmWorkset('Replace the current preview with a new photo transcription? Your saved workouts will not change.',{title:'Scan another photo',confirmLabel:'Scan',danger:false}))return
+  const controller=new AbortController();scanRef.current=controller;lock.current=true;setBusy('scan');setReviewed(false);setProgress(null);setMessage('Reading photo on this device…')
+  try{
+   const result=await recognizeWhiteboard(photo,{signal:controller.signal,onProgress:n=>{if(mounted.current)setProgress(n)}})
+   if(!mounted.current||controller.signal.aborted)return
+   if(!result.text.trim()){setMessage('No readable text found. Crop the board, use better lighting, or type the workout below.');return}
+   setDraft(draftFromBoardText(result.text))
+   setMessage(result.confidence<70?'Some text may be incomplete or incorrect. Correct every instruction, weight and repetition before continuing.':'Photo transcribed. Compare it against the image and correct every instruction before continuing.')
+  }catch(error){if(mounted.current)setMessage(controller.signal.aborted?'Scan cancelled. Your preview is unchanged.':(error?.message||'Photo could not be read.')+' Try another photo or type the workout.')}
+  finally{scanRef.current=null;lock.current=false;if(mounted.current){setBusy('');setProgress(null)}}
+ }
+ const run=async(action,row=null)=>{
+  if(lock.current)return
+  const result=validateWod(row||draft)
+  if(!reviewed&&!row)return
+  if(result.error){setMessage(result.error);return}
+  if(action==='pending'&&!canShare){setMessage('Verify your email before submitting public workouts.');return}
+  if(action==='pending'&&!await confirmWorkset('Submit this reviewed workout for public sharing? Only the title, format, duration and instructions are submitted. Remove personal details and athlete-specific scores. It stays private until an administrator approves it.',{title:'Submit for approval',confirmLabel:'Submit for review',danger:false}))return
+  lock.current=true;setBusy(action);setMessage('')
+  try{
+   if(action==='start'){
+    const ok=await onStart(result.value)
+    if(ok===false)setMessage('Could not start. Finish or resume your active workout, or reconnect and try again.')
+    return
+   }
+   const {data,error}=await supabase.from(table).insert({...result.value,user_id:user.id,status:action}).select(fields).single()
+   if(error||data?.user_id!==user.id||data?.status!==action)throw error||Error('Unconfirmed save')
+   setMessage(action==='pending'?'Submitted for review. This workout is not public.':'Saved privately. Only you can access this workout.')
+  }catch{if(mounted.current)setMessage(action==='pending'?'Submission not confirmed. Reconnect and try again; nothing is published without approval.':'Save or start could not be confirmed. Your editable preview is unchanged.')}
+  finally{lock.current=false;if(mounted.current)setBusy('')}
+ }
+ const edit=async row=>{
+  if(lock.current)return
+  if(draft.steps.trim()&&!await confirmWorkset('Replace the current unsaved preview? Saved workouts remain unchanged.',{title:'Open workout',confirmLabel:'Open',danger:false}))return
+  setDraft(toDraft(row));setReviewed(false);setPhoto(null);setSection('create');setMessage('Review this copy before starting or saving.')
+ }
+ const moderate=async(row,status)=>{
+  if(!admin||lock.current)return
+  if(!await confirmWorkset(status==='approved'?'Approve this exact workout for public visibility? Confirm it contains appropriate, reusable instructions and no personal information.':'Remove this workout from the public library or reject its submission?',{title:status==='approved'?'Approve workout':'Reject or remove workout',confirmLabel:status==='approved'?'Approve and publish':'Reject / remove',danger:status!=='approved'}))return
+  lock.current=true;setBusy('moderate')
+  try{
+   const {data,error}=await supabase.from(table).update({status}).eq('id',row.id).eq('status',row.status).select(fields).maybeSingle()
+   if(error||data?.status!==status)throw error||Error('Review not confirmed')
+   await load(section);setMessage(status==='approved'?'Approved and published.':'Workout is not public.')
+  }catch{setMessage('Review not confirmed. Reload and try again.')}
+  finally{lock.current=false;setBusy('')}
+ }
+ const remove=async row=>{
+  if(row.user_id!==user.id||lock.current)return
+  if(!await confirmWorkset('Delete this saved workout or withdraw this submission? Already logged workout history is not affected.',{title:'Remove workout',confirmLabel:'Remove'}))return
+  lock.current=true;setBusy('remove')
+  try{const {data,error}=await supabase.from(table).delete().eq('id',row.id).eq('user_id',user.id).select('id').maybeSingle();if(error||data?.id!==row.id)throw Error('Removal unconfirmed');await load(section);setMessage('Workout removed.')}
+  catch{setMessage('Removal not confirmed. Reconnect and try again.')}
+  finally{lock.current=false;setBusy('')}
+ }
+ const report=async row=>{
+  if(!canShare||row.status!=='approved'||!reason||lock.current)return
+  lock.current=true;setBusy('report')
+  try{const {error}=await supabase.from('workset_wod_reports').insert({template_id:row.id,reporter_user_id:user.id,reason});if(error&&error.code!=='23505')throw error;setReporting(null);setReason('');setMessage('Report received for administrator review.')}
+  catch{setMessage('Report could not be confirmed. Try again or contact support.')}
+  finally{lock.current=false;setBusy('')}
+ }
+ const validation=validateWod(draft)
+ return <section className="simple-card wod-studio" aria-label="Whiteboard workouts">
+  <h2>Whiteboard workouts</h2>
+  <div className="wod-studio-tabs" role="group" aria-label="Workout views">{[['create','Scan / Create'],['mine','My workouts'],...(canShare?[['public','Public workouts']]:[]),...(admin?[['review','Review queue']]:[])].map(([key,label])=><button type="button" key={key} className={'secondary-action'+(section===key?' active':'')} aria-pressed={section===key} disabled={Boolean(busy)} onClick={()=>setSection(key)}>{label}</button>)}</div>
+  {section==='create'?<>
+   <p className="helper-text">Take or choose a photo of the whiteboard, or create a workout manually. Photo text recognition runs on your device. Only reviewed text is saved.</p>
+   <div className="wod-photo-inputs">
+    <label>Choose photo<input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose whiteboard photo" disabled={Boolean(busy)} onChange={e=>selectPhoto(e.target.files?.[0])}/></label>
+    <label>Take photo<input type="file" accept="image/*" capture="environment" aria-label="Take whiteboard photo" disabled={Boolean(busy)} onChange={e=>selectPhoto(e.target.files?.[0])}/></label>
+   </div>
+   {photoUrl&&<img className="wod-photo-preview" src={photoUrl} alt="Selected whiteboard photo"/>}
+   {photo&&<div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={scan}>{busy==='scan'?'Scanning…':'Scan photo'}</button>{busy==='scan'?<button type="button" className="secondary-action" onClick={()=>scanRef.current?.abort()}>Cancel scan</button>:<button type="button" className="secondary-action" onClick={()=>selectPhoto(null)}>Remove photo</button>}</div>}
+   {progress!=null&&<progress aria-label="Photo text recognition" value={progress} max="100"/>}
+   <h3>Editable workout preview</h3>
+   <label>Workout name<input aria-label="Workout name" maxLength={100} disabled={Boolean(busy)} value={draft.title} onChange={e=>change('title',e.target.value)} placeholder="Name your workout"/></label>
+   <div className="builder-two"><label>Workout format<select aria-label="Workout format" value={draft.format} disabled={Boolean(busy)} onChange={e=>change('format',e.target.value)}>{WOD_FORMATS.map(format=><option key={format}>{format}</option>)}</select></label><label>Duration (minutes, optional)<input type="number" min="1" max="240" aria-label="Workout duration" disabled={Boolean(busy)} value={draft.minutes} onChange={e=>change('minutes',e.target.value)}/></label></div>
+   <label>Workout instructions (one per line)<textarea aria-label="Workout instructions" rows={8} maxLength={8000} disabled={Boolean(busy)} value={draft.steps} onChange={e=>change('steps',e.target.value)} placeholder={'12 min AMRAP\n10 air squats\n8 push-ups'}/></label>
+   <p className="helper-text">Check movements, loads, time caps, distances and repetitions. The scanner may misread handwriting. Results are logged through the existing workout timer and Conditioning result fields.</p>
+   {validation.value&&<div className="wod-confirm-preview" aria-label="Workout preview"><WorkoutSummary row={validation.value}/></div>}
+   <label className="wod-review-check"><input type="checkbox" checked={reviewed} disabled={Boolean(busy)||!validation.value} onChange={e=>setReviewed(e.target.checked)}/> I checked the workout and corrected the instructions.</label>
+   <div className="wod-studio-actions"><button type="button" className="primary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('start')}>Start reviewed workout</button><button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('private')}>Save privately</button>{canShare&&<button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('pending')}>Submit for public review</button>}</div>
+   {!canShare&&<p className="helper-text">Verify your email to submit or browse community workouts. Private workouts remain available.</p>}
+   {reviewed&&validation.error&&<p role="alert">{validation.error}</p>}
+  </>:<>
+   <div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)||loading} onClick={()=>load(section)}>Refresh</button></div>
+   {section==='public'&&<p className="helper-text">Only administrator-approved workouts appear here. Open a copy to review before starting.</p>}
+   {section==='review'&&<p className="helper-text">Review the exact text, remove inappropriate or personal content, and explicitly approve before publication. Reject or remove any workout that should not be shared.</p>}
+   {loading?<p role="status">Loading workouts…</p>:!rows.length?<p>No workouts here yet.</p>:rows.map(row=><article className="wod-template-card" key={row.id}>
+    <WorkoutSummary row={row}/>{section!=='public'&&<span className="wod-status">{row.status}</span>}
+    {section==='review'?<>
+     {reports.filter(r=>r.template_id===row.id).map(r=><p key={r.id} className="helper-text">Reported: {r.reason}</p>)}
+     <div className="wod-studio-actions">{row.status==='pending'&&<button type="button" className="primary-action" disabled={Boolean(busy)} onClick={()=>moderate(row,'approved')}>Approve</button>}<button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>moderate(row,'rejected')}>{row.status==='approved'?'Remove from public':'Reject'}</button></div>
+    </>:<><div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>edit(row)}>Open workout</button>{section==='mine'&&<button type="button" className="danger-lite" disabled={Boolean(busy)} onClick={()=>remove(row)}>{row.status==='private'?'Delete':'Withdraw'}</button>}{section==='public'&&row.user_id!==user.id&&<button type="button" className="danger-lite" disabled={Boolean(busy)} onClick={()=>{setReporting(row.id);setReason('')}}>Report workout</button>}</div>
+     {section==='public'&&row.user_id!==user.id&&<BlockMember userId={user.id} peerId={row.user_id} onChanged={()=>load('public')}/>}
+     {reporting===row.id&&<div><label>Report reason<select value={reason} onChange={e=>setReason(e.target.value)}><option value="">Choose reason</option><option value="inappropriate">Inappropriate content</option><option value="spam">Spam</option><option value="unsafe">Unsafe workout</option><option value="other">Other</option></select></label><button type="button" className="secondary-action" onClick={()=>setReporting(null)}>Cancel</button><button type="button" className="primary-action" disabled={!reason||Boolean(busy)} onClick={()=>report(row)}>Send report</button></div>}</>}
+   </article>)}
+  </>}
+  {(message||startError)&&<p role="status" className="status-message">{message||startError}</p>}
+ </section>
+}

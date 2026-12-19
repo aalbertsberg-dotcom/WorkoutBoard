@@ -8,7 +8,7 @@ const durationLabel=w=>w.id==='wb-369'?'15–16 min':w.minutes==null?'Open durat
 function Tags({workout:w}){
  return <div className="free-hub-tags"><span>{w.type[0]}</span><span>{w.equipment.length===1?w.equipment[0]:'Mixed equipment'}</span><span>{durationLabel(w)}</span></div>
 }
-export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,onGenerate,onBuild,onStart}){
+export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,onGenerate,onBuild,onPublic,onStart}){
  const view=route.view
  const selected=WHITEBOARD_WORKOUTS.find(w=>w.id===route.workoutId)
  const [filters,setFilters]=useState(emptyFilters),[day,setDay]=useState(()=>utcDay()),[remaining,setRemaining]=useState(null),[randomIds,setRandomIds]=useState([])
@@ -84,6 +84,7 @@ export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,o
     {filterSelect('Workout type','type',WORKOUT_TYPES.map(x=>[x,x]))}
    </div>
    <button type="button" className="secondary-action" onClick={()=>setFilters(emptyFilters)}>Clear filters</button>
+   {onPublic&&<button type="button" className="secondary-action" onClick={onPublic}>Community / whiteboard workouts ›</button>}
    <div className="free-hub-results">{filterWorkouts(WHITEBOARD_WORKOUTS,filters).map(w=><button type="button" key={w.id} className="free-hub-action" onClick={()=>open(w,'browse')}><strong>{w.title}</strong><Tags workout={w}/><small>{w.collection} · {w.mode} · {w.difficulty}</small></button>)}</div>
    {!filterWorkouts(WHITEBOARD_WORKOUTS,filters).length&&<p role="status">No matching workouts. Try fewer filters.</p>}
   </>}

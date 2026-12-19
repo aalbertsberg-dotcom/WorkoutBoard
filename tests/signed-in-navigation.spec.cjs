@@ -2712,3 +2712,66 @@ test('Batch E brand closes the program-day subview and retains the program hero'
  await expect(hero).toBeVisible()
  await expect(page.locator('.today-program-continue-panel')).toHaveCount(0)
 })
+
+test('Batch F manual review is required before private save and public submission',async({page})=>{
+ await signedIn(page)
+ let writes=[]
+ await page.route(/\/rest\/v1\/workset_wod_templates(?:\?|$)/,async route=>{
+  const req=route.request()
+  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(req.method()==='POST'){
+   const row=req.postDataJSON();writes.push(row)
+   return route.fulfill({status:201,headers,contentType:'application/json',body:JSON.stringify({...row,id:'00000000-0000-4000-8000-000000000998',created_at:new Date().toISOString()})})
+  }
+  return route.fulfill({status:200,headers,contentType:'application/json',body:'[]'})
+ })
+ await page.getByRole('button',{name:'Board',exact:true}).click()
+ await page.getByRole('button',{name:'Workouts',exact:true}).click()
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+ await studio.getByRole('textbox',{name:'Workout name'}).fill('Reviewed AMRAP')
+ await studio.getByLabel('Workout format',{exact:true}).selectOption('AMRAP')
+ await studio.getByLabel('Workout duration').fill('12')
+ await studio.getByRole('textbox',{name:'Workout instructions'}).fill('10 air squats\n8 push-ups')
+ await expect(studio.getByRole('button',{name:'Start reviewed workout'})).toBeDisabled()
+ expect(writes).toHaveLength(0)
+ await studio.getByRole('checkbox',{name:/I checked the workout/}).check()
+ await studio.getByRole('textbox',{name:'Workout instructions'}).fill('10 air squats\n6 push-ups')
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+ await studio.getByRole('checkbox',{name:/I checked the workout/}).check()
+ await studio.getByRole('button',{name:'Save privately'}).click()
+ await expect(studio.getByRole('status')).toContainText('Saved privately')
+ expect(writes[0].status).toBe('private')
+ expect(writes[0].steps).toEqual(['10 air squats','6 push-ups'])
+ await studio.getByRole('button',{name:'Submit for public review'}).click()
+ await page.getByRole('alertdialog',{name:'Submit for approval'}).getByRole('button',{name:'Submit for review'}).click()
+ await expect(studio.getByRole('status')).toContainText('not public')
+ expect(writes.map(w=>w.status)).toEqual(['private','pending'])
+ await studio.getByRole('button',{name:'Public workouts',exact:true}).click()
+ await expect(studio.getByText('No workouts here yet.')).toBeVisible()
+ await expect(studio.getByRole('button',{name:'Review queue'})).toHaveCount(0)
+})
+
+test('Batch F real printed photo OCR stays editable and does not write raw output',async({page,browserName})=>{
+ test.skip(browserName!=='chromium'||page.viewportSize().width<700,'Run real OCR once on desktop Chromium; review controls tested across browsers.')
+ test.setTimeout(110000)
+ await signedIn(page)
+ const writes=[]
+ page.on('request',req=>{if(/\/rest\/v1\/(?:workset_wod_templates|planned_workouts)(?:\?|$)/.test(req.url())&&['POST','PATCH'].includes(req.method()))writes.push(req.url())})
+ await page.getByRole('button',{name:'Board',exact:true}).click()
+ await page.getByRole('button',{name:'Workouts',exact:true}).click()
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ const image=await page.evaluate(()=>{
+  const c=document.createElement('canvas');c.width=1200;c.height=480
+  const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='black';ctx.font='bold 64px Arial'
+  ;['12 MIN AMRAP','10 AIR SQUATS','8 PUSH UPS'].forEach((s,i)=>ctx.fillText(s,40,100+130*i))
+  return c.toDataURL('image/png').split(',')[1]
+ })
+ await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'board.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})
+ await studio.getByRole('button',{name:'Scan photo'}).click()
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue(/AIR SQUATS/i,{timeout:95000})
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toBeEditable()
+ expect(writes).toHaveLength(0)
+})
