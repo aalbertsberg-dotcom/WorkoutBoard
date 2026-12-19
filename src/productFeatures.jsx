@@ -750,10 +750,10 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     setActiveSetByExercise(value=>({...value,[exerciseKey]:null}))
   }
 
-  const finishExerciseNow=index=>{
+  const finishExerciseNow=(index,{confirmed=false}={})=>{
     const item=workout.exercises?.[index]
     if(!item||!unfinishedWorkoutSets(item).length)return
-    if(!(item.setProgress||[]).some(set=>set.done)&&
+    if(!confirmed&&!(item.setProgress||[]).some(set=>set.done)&&
       !window.confirm('Skip this exercise? No completed sets will be recorded.'))return
     setSaveState('Unsaved')
     setWorkout(v=>({...v,exercises:(v.exercises||[]).map((exercise,i)=>
@@ -1332,7 +1332,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
             {sub&&<small className="sub-suggestion">Saved substitute: {sub.substitute}{sub.reason?' · '+sub.reason:''}</small>}
           </div>
           <div className="exercise-title-actions">
-            <button type="button" className="remove-exercise-x" aria-label={'Remove '+item.name+' from this workout'} onClick={()=>setRemoveExercisePrompt({index:i,name:item.name})}>×</button>
+            <button type="button" className="remove-exercise-x" title={unfinishedWorkoutSets(item).length&&!item.setProgress?.some(set=>set.done)?'Skip or remove exercise':'Remove exercise'} aria-label={(unfinishedWorkoutSets(item).length&&!item.setProgress?.some(set=>set.done)?'Skip or remove ':'Remove ')+item.name+' from this workout'} onClick={()=>setRemoveExercisePrompt({index:i,name:item.name,canSkip:unfinishedWorkoutSets(item).length>0&&!item.setProgress?.some(set=>set.done),hasCompleted:Boolean(item.done||item.setProgress?.some(set=>set.done))})}>×</button>
             {!item.setProgress?.length&&<button type="button" className={'check '+(item.done?'checked':'')} onClick={()=>{ const next=!item.done; changeExercise(i,{done:next}); if(next) window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:rest}})) }}>✓</button>}
           </div>
         </div>
@@ -1472,11 +1472,9 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
               <button type="button" className="secondary-action next-exercise-button" onClick={()=>goToNextExercise(i)}>Next</button>
               </div>
             </section>}
-            {unfinishedWorkoutSets(item).length>0&&<div className="exercise-finish-row">
+            {unfinishedWorkoutSets(item).length>0&&item.setProgress.some(set=>set.done)&&<div className="exercise-finish-row">
               <button type="button" className="finish-exercise-early" onClick={()=>finishExerciseNow(i)}>
-                {(item.setProgress||[]).some(set=>set.done)
-                  ?'✓ Finish exercise ('+item.setProgress.filter(set=>set.done).length+' of '+item.setProgress.length+' sets)'
-                  :'Skip exercise'}
+                {'✓ Finish exercise ('+item.setProgress.filter(set=>set.done).length+' of '+item.setProgress.length+' sets)'}
               </button>
               <small>Unfinished sets are skipped. Tap a skipped set to reopen it.</small>
             </div>}
@@ -1533,10 +1531,10 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
 
     {removeExercisePrompt&&<OverlayPortal onDismiss={()=>setRemoveExercisePrompt(null)}><div className="same-day-sheet-backdrop" onClick={()=>setRemoveExercisePrompt(null)}>
       <section className="same-day-sheet remove-exercise-confirm" onClick={e=>e.stopPropagation()}>
-        <span className="card-label">REMOVE EXERCISE</span>
-        <h3>Remove {removeExercisePrompt.name}?</h3>
-        <p>This removes it from today's workout only. It won't change the program.</p>
-        <div><button type="button" className="secondary-action" onClick={()=>setRemoveExercisePrompt(null)}>Keep it</button><button type="button" className="danger-action" onClick={()=>removeExercise(removeExercisePrompt.index)}>Remove</button></div>
+        <span className="card-label">{removeExercisePrompt.canSkip?'SKIP OR REMOVE EXERCISE':'REMOVE EXERCISE'}</span>
+        <h3>{removeExercisePrompt.canSkip?'Skip or remove ':'Remove '}{removeExercisePrompt.name}?</h3>
+        <p>{removeExercisePrompt.canSkip?'Skip leaves the exercise and its skipped sets in today’s workout so you can reopen them. Remove deletes the exercise from this workout.':removeExercisePrompt.hasCompleted?'Removing this exercise also removes its recorded sets from today’s workout.':'This removes it from today’s workout only.'} It won't change the program.</p>
+        <div><button type="button" className="secondary-action" onClick={()=>setRemoveExercisePrompt(null)}>Keep it</button>{removeExercisePrompt.canSkip&&<button type="button" className="secondary-action" onClick={()=>{const index=removeExercisePrompt.index;setRemoveExercisePrompt(null);finishExerciseNow(index,{confirmed:true})}}>Skip</button>}<button type="button" className="danger-action" onClick={()=>removeExercise(removeExercisePrompt.index)}>Remove</button></div>
       </section>
     </div></OverlayPortal>}
 

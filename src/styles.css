@@ -10060,3 +10060,10 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .app .today-choice-grid>button:is(.today-choice-program:not(.today-choice-program-discovery),.today-choice-resume){background:var(--workset-active-card)}
 .app .today-choice-grid>button:active{filter:brightness(1.09)}
 .together-swipe-area{touch-action:pan-y pinch-zoom}
+
+/* Give Together's entire page a gesture surface, including short empty tabs
+   and the padded space above the fixed bottom navigation. */
+.app.app-together{min-height:100vh;min-height:100dvh;touch-action:pan-y pinch-zoom;box-sizing:border-box}
+.app-together .together-swipe-area{touch-action:pan-y pinch-zoom}
+.app-together .bottom-space{touch-action:pan-y pinch-zoom}
+.remove-exercise-confirm>div{flex-wrap:wrap}

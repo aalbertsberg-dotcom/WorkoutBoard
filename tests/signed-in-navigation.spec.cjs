@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test')
 
 const userId='00000000-0000-4000-8000-000000000001'
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -138,8 +138,8 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         workout:{version:2,type:'flexible',standalone:true,started_explicitly:true,
           exercises:[{id:'test-press',name:'Strict press',prescription:'4x4',
             done:false,setProgress:[
-              {set:1,reps:4,done:true,weight:'90'},
-              {set:2,reps:4,done:true,weight:'105'},
+              {set:1,reps:4,done:!withUnstartedStrength,weight:withUnstartedStrength?'':'90'},
+              {set:2,reps:4,done:!withUnstartedStrength,weight:withUnstartedStrength?'':'105'},
               {set:3,reps:4,done:false,weight:''},
               {set:4,reps:4,done:false,weight:''}
             ]}],
@@ -2342,8 +2342,9 @@ test('Together horizontal swipes move between adjacent tabs and preserve vertica
  await signedIn(page);
  await page.getByRole('button',{name:'Together',exact:true}).click();
  const area=page.locator('.together-swipe-area');
+ const surface=page.locator('main.app-together');
  const tab=name=>area.getByRole('button',{name,exact:true});
- const swipe=async(dx,dy)=>area.evaluate((node,{dx,dy})=>{
+ const swipe=async(dx,dy,target=area)=>target.evaluate((node,{dx,dy})=>{
   const touch=(x,y)=>new Touch({identifier:1,target:node,clientX:x,clientY:y});
   const start=touch(Math.round(window.innerWidth/2),120);
   const end=touch(start.clientX+dx,start.clientY+dy);
@@ -2353,16 +2354,22 @@ test('Together horizontal swipes move between adjacent tabs and preserve vertica
  await expect(tab('Friends & Live')).toHaveAttribute('aria-pressed','true');
  await swipe(-105,10);
  await expect(tab('My Team')).toHaveAttribute('aria-pressed','true');
- await swipe(-105,10);
+ // Start on the main surface itself and on bottom padding, not the tab/card subtree.
+ await swipe(-105,10,surface);
  await expect(tab('Community')).toHaveAttribute('aria-pressed','true');
  await swipe(-105,10);
  await expect(tab('Community')).toHaveAttribute('aria-pressed','true');
  await swipe(10,105);
  await expect(tab('Community')).toHaveAttribute('aria-pressed','true');
- await swipe(105,10);
+ await swipe(105,10,surface.locator('.bottom-space'));
  await expect(tab('My Team')).toHaveAttribute('aria-pressed','true');
- await swipe(105,10);
+ await surface.evaluate(node=>{
+  node.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'mouse',pointerId:7,isPrimary:true,button:0,clientX:120,clientY:400}));
+  node.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'mouse',pointerId:7,isPrimary:true,button:0,clientX:230,clientY:410}));
+ });
  await expect(tab('Friends & Live')).toHaveAttribute('aria-pressed','true');
+ expect(await surface.evaluate(node=>getComputedStyle(node).touchAction)).toContain('pan-y');
+ expect(await surface.evaluate(node=>node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(await page.evaluate(()=>window.innerHeight)-2);
  await tab('Community').click();
  await expect(tab('Community')).toHaveAttribute('aria-pressed','true');
 });
@@ -2375,4 +2382,23 @@ test('Today displays distinct non-active workout hues',async({page})=>{
  expect(rose).not.toBe('none');
  expect(indigo).not.toBe('none');
  expect(new Set([blue,rose,indigo]).size).toBe(3);
+});
+
+test('Unstarted exercise exposes Skip and Remove only from its top X and can reopen skipped sets',async({page})=>{
+ await signedIn(page,{withStartedStrength:true,withUnstartedStrength:true});
+ const exercise=page.locator('.flex-exercise').filter({hasText:'Strict press'});
+ await expect(exercise).toBeVisible({timeout:15000});
+ await expect(exercise.getByRole('button',{name:'Skip exercise',exact:true})).toHaveCount(0);
+ const x=exercise.getByRole('button',{name:'Skip or remove Strict press from this workout'});
+ await x.click();
+ const prompt=page.locator('.remove-exercise-confirm');
+ await expect(prompt.getByRole('button',{name:'Skip',exact:true})).toBeVisible();
+ await expect(prompt.getByRole('button',{name:'Remove',exact:true})).toBeVisible();
+ await prompt.getByRole('button',{name:'Keep it'}).click();
+ await expect(exercise.locator('.set-progress-button.skipped')).toHaveCount(0);
+ await x.click();
+ await prompt.getByRole('button',{name:'Skip',exact:true}).click();
+ await expect(exercise.locator('.set-progress-button.skipped')).toHaveCount(4);
+ await exercise.locator('.set-progress-button.skipped').first().click();
+ await expect(exercise.locator('.set-progress-button.skipped')).toHaveCount(3);
 });
