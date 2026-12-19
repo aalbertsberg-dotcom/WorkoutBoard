@@ -37,6 +37,7 @@ jobs:
       - name: Build
         env:
           VITE_SUPABASE_URL: https://lplybuzlgowxeszkvtqe.supabase.co
+          VITE_WORKSET_GUEST_ONBOARDING: ${{ vars.WORKSET_GUEST_ONBOARDING || 'false' }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || (echo "Missing VITE_SUPABASE_PUBLISHABLE_KEY repository secret" && exit 1)
