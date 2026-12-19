@@ -26,7 +26,6 @@ import LiveSessionRecaps from './LiveSessionRecaps.jsx'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {syncPresentation} from './syncPresentation.js'
 import {TodayNutritionSummary,WeeklyWorkoutSummary} from './TodayDashboard.jsx'
-import {nextWorkoutSubtitle} from './todayDashboard.js'
 import {writeMessageDrafts} from './messagePresentation.js'
 import {recordDiagnostic} from './diagnostics.js'
 import { supabase } from './supabase'
@@ -51,7 +50,7 @@ import { outdoorDistancePresentation } from './trackingRules'
 import { completedWorkoutSummary } from './workoutHistoryUtils'
 import {createQueuedPatchSaver} from './reliableSaves.js'
 import {diaryBaseRevision,sameReviewedDiaryRow} from './offlineDiaryRevision.js'
-import {classicBase,classicDraft,classicDraftEnvelope} from './classicDraftRevision.js'
+import {classicBase,classicDraft,classicDraftEnvelope,legacyWorkoutRecoveryOptions} from './classicDraftRevision.js'
 import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
 import { androidBackAction } from './androidNavigation'
@@ -1205,6 +1204,28 @@ function TodayCompletedWorkouts({rows:allRows=[],userId,onOpen,onReview}){
   </section>
 }
 
+function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms}){
+  const track=tracks.find(info=>!info.complete&&info.upcoming?.length)
+  const next=track?.upcoming?.[0]
+  const [starting,setStarting]=useState(false)
+  if(!next)return <button type="button" className="today-choice-program today-choice-program-discovery today-program-hero" onClick={onPrograms}>
+    <span className="quick-start-icon">▦</span><strong>Choose a program</strong><small>Start or track a training plan</small>
+  </button>
+  const preview=(next.exercises||[]).map(item=>item.name).filter(Boolean)
+  const summary=preview.slice(0,3).join(' · ')+(preview.length>3?' +'+(preview.length-3)+' more':'')
+  return <section className="today-choice-program today-program-hero today-next-program-preview" aria-label="Next Day Program">
+    <div className="today-hero-heading"><span className="card-label">NEXT DAY PROGRAM</span><small>Week {next.week} · Day {Number(next.dayIndex||0)+1}</small></div>
+    <h3>{track.name}</h3>
+    <strong>{next.title}</strong>
+    <p className="today-hero-preview" title={summary||next.title}>{summary||'View workout details'}</p>
+    <div className="today-hero-actions">
+      <button type="button" className="primary-action" disabled={starting} onClick={async()=>{setStarting(true);try{await onStart(track,{selectedWorkout:next})}finally{setStarting(false)}}}>{starting?'Starting…':'Start'}</button>
+      <button type="button" className="today-hero-link" onClick={onChangeDay}>Change day</button>
+      <button type="button" className="today-hero-link" onClick={onPrograms}>Programs</button>
+    </div>
+  </section>
+}
+
 function App() {
   const [rawSession,setSession] = useState(null)
   const rawSessionRef=useRef(rawSession)
@@ -1338,7 +1359,8 @@ function App() {
     setImportedProgramRows(mine)
   }
   const [resumeStandalonePlan,setResumeStandalonePlan] = useState(null)
-  const [showRegularToday,setShowRegularToday] = useState(false)
+  const [legacyRecoverySelection,setLegacyRecoverySelection]=useState(null)
+  const legacyRecovery=legacyRecoverySelection?.owner===session?.user?.id?legacyRecoverySelection:null
   const [togetherTracking,setTogetherTracking] = useState([])
   const [togetherProgramKey,setTogetherProgramKey] = useState('')
   const [togetherWeek,setTogetherWeek] = useState(1)
@@ -1407,7 +1429,7 @@ function App() {
   const plannedTodayRef=useRef(null)
   plannedTodayRef.current=plannedToday
   const visibleWorkoutRef=useRef(false)
-  visibleWorkoutRef.current=Boolean(activeTab==='today'&&!dataLoading&&!showRegularToday&&!completionSummary&&plannedToday)
+  visibleWorkoutRef.current=Boolean(activeTab==='today'&&!dataLoading&&!completionSummary&&plannedToday)
   const [pendingWorkoutStart,setPendingWorkoutStart] = useState(null)
   // Every Free Workout screen gets a real, user-initiated history entry.
   // Never recreate an entry from popstate: Android Chromium may skip entries
@@ -1526,6 +1548,7 @@ function App() {
   androidBackHandlerRef.current=()=>{
     const nestedBack=new Event('workset-native-back',{cancelable:true})
     if(!window.dispatchEvent(nestedBack))return
+    if(activeTab==='today'&&legacyRecovery&&!completionSummary&&!plannedToday){closeLegacyRecovery();return}
     const action=androidBackAction({
       activeWorkout:visibleWorkoutRef.current,
       deleteDialog:Boolean(completedDeletePrompt),
@@ -1740,7 +1763,7 @@ function App() {
 
   const personalProgram = programs[activeProgram]
   const sharedProgramId = activeSession ? (dbNameToProgram[activeSession.program] || activeProgram) : activeProgram
-  const workoutProgramId = sharedWorkoutActive && activeSession ? sharedProgramId : activeProgram
+  const workoutProgramId = sharedWorkoutActive && activeSession ? sharedProgramId : legacyRecovery?.programId||activeProgram
   const workoutProgram = programs[workoutProgramId]
   const plan = getProgramWeek(workoutProgramId,week,lift)
   const tm = Number(oneRepMaxes[lift] || 0)
@@ -2079,7 +2102,6 @@ function App() {
         setOneRepMaxes(latestOneRmsRef.current)
         // Cached training data is usable offline, cached admin privileges are not.
         setIsAdmin(false)
-        setShowRegularToday(false)
         setLoadedDataOwner(userId)
         setDataLoading(false)
         return true
@@ -2213,7 +2235,6 @@ function App() {
       setTrackedTodayInfo(trackInfos[0]||null)
       setTodayCompletedWorkouts(effectiveCompleted.filter(row=>(row.session_date||localDateKey(row.completed_at))===today))
       setCompletedTrainingSessions(effectiveCompleted)
-      setShowRegularToday(false)
       setTogetherTracking(trackingData || [])
 
       latestOneRmsRef.current=loadedOneRms
@@ -2282,7 +2303,7 @@ function App() {
   const updateBlocked=Boolean(
     !offlineStatus.ready||!offlineStatus.online||offlineStatus.syncing||offlineStatus.pending>0||
     (plannedToday&&(plannedToday.status==='started'||plannedWorkoutHasProgress(plannedToday)))||
-    (showRegularToday&&!log.complete)
+    ((legacyRecovery||sharedWorkoutActive)&&!log.complete)
   )
   const refreshWorkset=()=>{
     if(updateBlocked)return
@@ -2357,7 +2378,7 @@ function App() {
     setActiveWorkoutId(session?.user?.id,data?.id)
     setPlannedToday(data)
     if(resumeStandalonePlan?.id===data?.id)setResumeStandalonePlan(null)
-    setShowRegularToday(false)
+    setLegacyRecoverySelection(null)
     const state=window.history.state||{}
     if(!state.worksetWorkout || state.workoutId!==data?.id){
       const url=new URL(window.location.href)
@@ -2678,7 +2699,6 @@ function App() {
     }
     setPlannedToday(activePlan)
     if(!completedError)setTodayCompletedWorkouts(effectiveCompleted)
-    setShowRegularToday(false)
   }
 
   const deleteCompletedWorkout = async row => {
@@ -2887,6 +2907,20 @@ function App() {
   )
 
   const classicKey=session?.user?.id?`wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`:null
+  const recoveryOptions=useMemo(()=>{
+    if(dataLoading||!session?.user?.id)return []
+    let storage=null
+    try{storage=window.localStorage}catch{}
+    return legacyWorkoutRecoveryOptions({owner:session.user.id,programs,lifts,history,storage})
+  },[session?.user?.id,dataLoading,history,saveState,legacyRecoverySelection])
+  const openLegacyRecovery=option=>{
+    if(!session?.user?.id||plannedToday||sharedWorkoutActive)return
+    setLegacyRecoverySelection({...option,owner:session.user.id})
+    setWeek(option.week)
+    setLift(option.lift)
+    setSaveState('Saved')
+    window.scrollTo({top:0,behavior:'auto'})
+  }
   useEffect(() => {
     if (!classicKey || dataLoading) return
     const found=workoutRows.find(row=>row.week===week&&row.lift===lift)
@@ -3577,6 +3611,15 @@ function App() {
     setLift(lifts.find(x => !completed.has(x)) || 'Press')
   }
 
+  const closeLegacyRecovery=()=>{
+    if(classicSaveLock.current)return
+    // Existing persistence and conflict review remain authoritative.
+    setLegacyRecoverySelection(null)
+    restorePersonalWorkout()
+    setSaveState('Saved')
+    window.scrollTo({top:0,behavior:'auto'})
+  }
+
   const cancelClassicWorkout = async () => {
     if(!session?.user || classicCancelling)return
     setClassicCancelling(true)
@@ -3597,6 +3640,7 @@ function App() {
     setClassicCancelConfirm(false)
     setClassicCancelling(false)
 
+    if(legacyRecovery){closeLegacyRecovery();return}
     if(sharedWorkoutActive&&activeSession){
       restorePersonalWorkout()
       await refreshTogether(activeSession.id)
@@ -3625,10 +3669,10 @@ function App() {
     }
 
     const refreshedTracks=await refreshTrackedProgramsInfo()
+    if(legacyRecovery){closeLegacyRecovery();return}
     const finishedTrack=refreshedTracks.find(info=>info.kind==='classic'&&info.programId===workoutProgramId)
     if(finishedTrack?.complete)setProgramCompletionPrompt({name:finishedTrack.name||workoutProgram.name})
     if(finishedTrack){
-      setShowRegularToday(false)
       setPlannedToday(null)
       return
     }
@@ -3880,7 +3924,6 @@ function App() {
 
       setSharedWorkoutActive(true)
       setPlannedToday(planned)
-      setShowRegularToday(false)
       setActiveTab('today')
       await refreshTogether(activeSession.id)
       return
@@ -4202,7 +4245,7 @@ function App() {
                   {completionSummary.trainingSessionId&&<button type="button" className="secondary-action" onClick={()=>openHistory(completionSummary.trainingSessionId,false,true)}>View saved workout</button>}
                 </div>
               </section></section>
-          ) : plannedToday && !showRegularToday ? (
+          ) : plannedToday ? (
             <PlannedWorkoutRunner
               planned={plannedToday}
               oneRepMaxes={oneRepMaxes}
@@ -4220,7 +4263,6 @@ function App() {
                 const cleanUrl=new URL(window.location.href)
                 cleanUrl.hash=''
                 window.history.replaceState({...state,worksetWorkout:false,workoutId:null,todayView:'chooser'},'',cleanUrl.toString())
-                setShowRegularToday(false)
                 setNextDayPreviewOpen(false)
                 setExtraWorkoutOpen(false)
                 setCompletionSummary(null)
@@ -4245,7 +4287,6 @@ function App() {
                 const finishedTrack=finishedTrackingKey?trackedProgramsInfo.find(info=>info.key===finishedTrackingKey):null
                 const programWillComplete=Boolean(finishedTrack&&finishedTrack.completed+1>=finishedTrack.total)
                 setPlannedToday(null)
-                setShowRegularToday(false)
                 if(sharedWorkoutActive&&activeSession){
                   setCompletionSummary(summary?{...summary,returnToTogether:true}:null)
                   await refreshTogether(activeSession.id)
@@ -4288,9 +4329,8 @@ function App() {
                   setTrackedTodayInfo(advanceTrackedInfo)
                 }
               }}
-              onDismiss={sharedWorkoutActive || trackedProgramsInfo.length ? undefined : () => setShowRegularToday(true)}
             />
-          ) : trackedProgramsInfo.length && !showRegularToday ? (
+          ) : trackedProgramsInfo.length && !legacyRecovery && !sharedWorkoutActive ? (
             <section className="page-section tracked-today-state">
               <TodayCompletedWorkouts userId={session.user.id} rows={todayCompletedWorkouts} onOpen={openHistory} onReview={id=>openHistory(id)}/>
 
@@ -4303,29 +4343,18 @@ function App() {
                   <button type="button" className="today-history-access" onClick={()=>openHistory()}>History & calendar <span aria-hidden="true">›</span></button>
                 </div>
 
-                <div className="today-choice-grid batch-c-today-grid">
+                <div className="today-choice-grid batch-c-today-grid batch-d-today-grid">
                   {resumeStandalonePlan&&<button type="button" className="today-choice-resume" onClick={()=>activatePlannedWorkout(resumeStandalonePlan)}>
                     <span className="quick-start-icon">↻</span>
                     <strong>Resume {resumeStandalonePlan.title||'workout'}</strong>
                     <small>You have an unfinished workout from today</small>
                   </button>}
+                  <TodayProgramHero tracks={trackedProgramsInfo} onStart={startTrackedWorkout} onChangeDay={openProgramContinuation} onPrograms={()=>navigateTo('program')}/>
                   <button type="button" className="today-choice-wod" aria-label="Workout of the Day" onClick={openDailyWorkout}>
                     <span className="quick-start-icon">★</span><strong>Workout of the Day</strong><small>Today's shared workout</small>
                   </button>
                   <button type="button" className="today-choice-free" onClick={openFreeWorkout}>
                     <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
-                  </button>
-                  <button type="button" className="today-choice-program today-next-program-preview" onClick={openProgramContinuation}>
-                    <span className="quick-start-icon">▦</span>
-                    <strong>{trackedProgramsInfo.length>1?'Continue a program':'Continue with program'}</strong>
-                    <small>{nextWorkoutSubtitle(trackedProgramsInfo)}</small>
-                    {(()=>{const track=trackedProgramsInfo.find(info=>!info.complete&&info.upcoming?.length);const next=track?.upcoming?.[0];return next&&<span className="today-next-program-detail">
-                      <span className="today-next-program-kicker">NEXT DAY PROGRAM · {track.name}</span>
-                      <b>{next.title}</b>
-                      <small>Week {next.week} · Day {Number(next.dayIndex||0)+1}</small>
-                      {(next.exercises||[]).slice(0,3).map((ex,i)=><span className="today-next-program-exercise" key={i}><span>{ex.name}</span><small>{ex.prescription}</small></span>)}
-                      <span className="today-next-program-link">{(next.exercises||[]).length>3?'View all '+next.exercises.length+' exercises':'View workout details'} · Choose day ›</span>
-                    </span>})()}
                   </button>
                   <button type="button" className="today-choice-run" onClick={()=>startStandaloneWorkout('run')}>
                     <span className="quick-start-icon activity-icon">🏃</span><strong>Run</strong><small>Easy run or any distance</small>
@@ -4350,10 +4379,10 @@ function App() {
                 </div>
 
                 <WeeklyWorkoutSummary rows={completedTrainingSessions} todayRows={todayCompletedWorkouts} userId={session.user.id} onOpen={()=>openHistory()}/>
+                {recoveryOptions.length>0&&<section className="simple-card legacy-recovery-options" aria-label="Saved workout recovery"><strong>Resume a saved workout</strong><p>Existing earlier workout drafts only.</p>{recoveryOptions.map(option=><button type="button" key={option.key} className="secondary-action" onClick={()=>openLegacyRecovery(option)}>{option.name} · Week {option.week} · {option.lift}</button>)}</section>}
                 <div className="today-choice-utility">
                   <button type="button" onClick={openStrengthBaselineOptions}>Strength baseline</button>
                   <button type="button" onClick={()=>navigateTo('program')}>Plan / programs</button>
-                  <button type="button" onClick={()=>setShowRegularToday(true)}>Classic Workset workout</button>
                 </div>
               </section>}
 
@@ -4438,7 +4467,7 @@ function App() {
 
               {workoutStartError&&<div className="status-message">{workoutStartError}</div>}
             </section>
-          ) : !trackedProgramsInfo.length && !showRegularToday && !sharedWorkoutActive ? (
+          ) : !trackedProgramsInfo.length && !legacyRecovery && !sharedWorkoutActive ? (
             <section className="page-section no-program-today">
               <TodayCompletedWorkouts userId={session.user.id} rows={todayCompletedWorkouts} onOpen={openHistory} onReview={id=>openHistory(id)}/>
               <section className="today-choice-screen">
@@ -4448,20 +4477,18 @@ function App() {
                     <p>Pick something simple, start a workout, or choose a program.</p></div>
                   <button type="button" className="today-history-access" onClick={()=>openHistory()}>History & calendar <span aria-hidden="true">›</span></button>
                 </div>
-                <div className="today-choice-grid batch-c-today-grid">
+                <div className="today-choice-grid batch-c-today-grid batch-d-today-grid">
                   {resumeStandalonePlan&&<button type="button" className="today-choice-resume" onClick={()=>activatePlannedWorkout(resumeStandalonePlan)}>
                     <span className="quick-start-icon">↻</span>
                     <strong>Resume {resumeStandalonePlan.title||'workout'}</strong>
                     <small>You have an unfinished workout from today</small>
                   </button>}
+                  <TodayProgramHero onPrograms={()=>navigateTo('program')}/>
                   <button type="button" className="today-choice-wod" aria-label="Workout of the Day" onClick={openDailyWorkout}>
                     <span className="quick-start-icon">★</span><strong>Workout of the Day</strong><small>Today's shared workout</small>
                   </button>
                   <button type="button" className="today-choice-free" onClick={openFreeWorkout}>
                     <span className="quick-start-icon">＋</span><strong>Free workout</strong><small>Build or add exercises yourself</small>
-                  </button>
-                  <button type="button" className="today-choice-program today-choice-program-discovery" onClick={()=>navigateTo('program')}>
-                    <span className="quick-start-icon">▦</span><strong>Choose a program</strong><small>Start or track a training plan</small>
                   </button>
                   <button type="button" className="today-choice-run" onClick={()=>startStandaloneWorkout('run')}>
                     <span className="quick-start-icon activity-icon">🏃</span><strong>Run</strong><small>Easy run or any distance</small>
@@ -4485,9 +4512,7 @@ function App() {
                   </button>
                 </div>
                 <WeeklyWorkoutSummary rows={completedTrainingSessions} todayRows={todayCompletedWorkouts} userId={session.user.id} onOpen={()=>openHistory()}/>
-                <div className="today-choice-utility">
-                  <button type="button" onClick={()=>setShowRegularToday(true)}>Classic Workset workout</button>
-                </div>
+                {recoveryOptions.length>0&&<section className="simple-card legacy-recovery-options" aria-label="Saved workout recovery"><strong>Resume a saved workout</strong><p>Existing earlier workout drafts only.</p>{recoveryOptions.map(option=><button type="button" key={option.key} className="secondary-action" onClick={()=>openLegacyRecovery(option)}>{option.name} · Week {option.week} · {option.lift}</button>)}</section>}
               </section>
 
               {workoutStartError&&<div className="status-message">{workoutStartError}</div>}
@@ -4511,7 +4536,8 @@ function App() {
               {!sharedWorkoutActive && <div className="progress-badge">{completedByWeek[week]?.size || 0}/4 done</div>}
             </section>
 
-            {!sharedWorkoutActive && (
+            {legacyRecovery&&<section className="simple-card legacy-recovery-banner"><strong>Resume saved workout</strong><p>This earlier workout is available only for recovery. New workouts use the current workout experience.</p><button type="button" className="secondary-action" disabled={classicCancelling||classicSaveLock.current} onClick={closeLegacyRecovery}>Return to Today · keep draft</button></section>}
+            {!sharedWorkoutActive && !legacyRecovery && (
               <details className="change-workout">
                 <summary>Change workout</summary>
                 <div className="selectors">
