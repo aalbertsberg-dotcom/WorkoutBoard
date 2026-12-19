@@ -2689,6 +2689,7 @@ function App() {
   }
 
   const openMeInbox = ({view='notifications',chatId=null,groupId=null}={}) => {
+    if(isGuestAccount(session?.user))return
     setTrackFocus(null)
     setInboxRequest(prev=>({...prev,id:prev.id+1,view,chatId,groupId}))
     navigateTo('me')
@@ -3920,7 +3921,7 @@ function App() {
   const conditioningPrescribed = Boolean(conditioningSuggested && !/^optional\b/i.test(String(plan.conditioning).trim()))
   const conditioningHasData = Boolean(log.metcon?.format || log.metcon?.name || log.metcon?.activity || log.metcon?.duration || log.metcon?.workTime || log.metcon?.restTime || log.metcon?.interval || log.metcon?.time || log.metcon?.rounds || log.metcon?.reps || log.metcon?.distance || log.metcon?.calories)
 
-  useTeamProgressPublisher({userId:session?.user?.id,ready:!dataLoading,tracks:trackedProgramsInfo,planned:plannedToday})
+  useTeamProgressPublisher({userId:session?.user?.id,ready:!dataLoading&&!isGuestAccount(session?.user),tracks:trackedProgramsInfo,planned:plannedToday})
   const meNavActive=['me','history','progress','admin'].includes(activeTab)||(activeTab==='nutrition'&&window.history.state?.nutritionFrom==='me')
   if (authLoading) return <div className="loading-screen">Loading Workset…</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
@@ -4527,6 +4528,8 @@ function App() {
             </div>
           </>
           )
+        ) : isGuestAccount(session.user)&&['together','admin'].includes(activeTab) ? (
+          <section className="simple-card"><h2>Verify your email</h2><p>Community and account administration are available after verification. Your personal workouts are available now.</p><button type="button" className="primary-action" onClick={openToday}>Return to Today</button></section>
         ) : activeTab === 'together' ? (
           <section className="page-section">
             <div className="segmented together-view-tabs">
