@@ -1,3 +1,4 @@
+import {isGuestAccount} from './guestOnboarding.js'
 import PrivacyPolicyLink from './PrivacyPolicyLink.jsx'
 import WorkoutConflictRecovery from './WorkoutConflictRecovery.jsx'
 import AccountDeletionPanel from './AccountDeletionPanel.jsx'
@@ -347,10 +348,10 @@ export default function MePage({
       <h3 className="me-section-group-label">Account &amp; data</h3>
       <MeSection id="security" title="Account & Security"
         description="Email confirmation and password access" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
-        <AccountSecurityPanel session={session} appUrl={appUrl}/>
+        {!isGuestAccount(session.user)&&<AccountSecurityPanel session={session} appUrl={appUrl}/>}
         <div className="me-inner-card"><h4>Privacy &amp; your data</h4><p>Review how WorkSet handles your information and your account choices.</p><PrivacyPolicyLink/></div>
-        {deletionPreviewEnabled&&accountAccess&&<AccountDeletionPanel key={session.user.id} request={accountAccess.request} onStatusChange={accountAccess.onStatusChange}/>}
-        <BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/>
+        {!isGuestAccount(session.user)&&deletionPreviewEnabled&&accountAccess&&<AccountDeletionPanel key={session.user.id} request={accountAccess.request} onStatusChange={accountAccess.onStatusChange}/>}
+        {!isGuestAccount(session.user)&&<BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/>}
       </MeSection>
       <MeSection id="app-data" title="App & Data"
         description="Install, exports, backup and restore" icon="▣" openOnRequest={trackTarget==='app-data'?trackRequest:0}>
@@ -383,11 +384,11 @@ export default function MePage({
         <div className="me-inner-card">
           <div className="me-inner-heading"><span className="card-label">INVITE</span><h4>Invite someone</h4></div>
           <p>Everyone receives their own account, programs, maxes, history and progress.</p>
-          <button type="button" className="wide-button invite-button" onClick={shareInvite}>Share WorkSet</button>
+          <button type="button" className="wide-button invite-button" disabled={isGuestAccount(session.user)} onClick={shareInvite}>Share WorkSet</button>
           {inviteState&&<p role="status" className="me-inline-status">{inviteState}</p>}
         </div>
         <div className="me-inner-card"><h4>Community safety</h4><p>Keep WorkSet respectful. Harassment, threats, hate, sexual exploitation, spam and sharing another person's private information without permission are not allowed.</p><p>Use Report on a message or community post to request review, or Block member to stop direct contact. Reports may lead to content removal or temporary posting restrictions. Manage blocked members under Settings &amp; Account.</p><p>For concerns, appeals or help with content that cannot be reported in the app, contact WorkSet support below.</p></div>
-        <FeedbackPanel session={session} profile={profile}/>
+        {!isGuestAccount(session.user)&&<FeedbackPanel session={session} profile={profile}/>}
         <div className="me-inner-card"><h4>WorkSet support</h4><p>Get help with your account, workouts, syncing and app updates.</p><a href="https://aalbertsberg-dotcom.github.io/WorkoutBoard/support/" target="_blank" rel="noopener noreferrer">Open support website</a></div>
         <div className="me-inner-card"><h4>App diagnostics</h4><p>Export a small local report of app errors and version information. No messages, workouts, account identifiers or authentication data are included.</p><button type="button" className="wide-button" onClick={downloadDiagnostics}>Export diagnostics</button></div>
       </MeSection>
