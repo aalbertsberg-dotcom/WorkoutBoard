@@ -190,7 +190,7 @@ export default function MePage({
       <h2>Inbox &amp; Messages</h2>
       <p>Notifications, invitations and private conversations</p>
     </div>
-      <ScreenErrorBoundary key={session?.user?.id||'signed-out'} label="Messages" onExit={()=>openMeView('home')}>
+      {isGuestAccount(session.user)?<p className="helper-text">Verify your email to use messages and invitations.</p>:<ScreenErrorBoundary key={session?.user?.id||'signed-out'} label="Messages" onExit={()=>openMeView('home')}>
       <WorksetInbox session={session} profile={profile} setProfile={setProfile} friends={friends}
         initialView={(useSavedInbox?inboxStart.view:inboxRequest?.id?inboxRequest.view:null)||'notifications'}
         initialChatId={(useSavedInbox?inboxStart.chatId:inboxRequest?.id?inboxRequest.chatId:null)||null}
@@ -198,7 +198,7 @@ export default function MePage({
         onNavigation={rememberInbox}
         openRequest={inboxRequest?.id||0}
         onOpenTogether={onInboxOpenTogether} onAcceptLive={onInboxAcceptLive}/>
-      </ScreenErrorBoundary>
+      </ScreenErrorBoundary>}
 
     </>:meView==='training'?<>
     <div className="me-subpage-header">
@@ -395,7 +395,7 @@ export default function MePage({
     </div>
 
 
-    <button type="button" className="signout-button me-signout" onClick={onSignOut}>Sign out</button>
+    <button type="button" className="signout-button me-signout" onClick={()=>{if(!isGuestAccount(session.user)||window.confirm('Your guest account cannot be recovered after signing out unless you verify your email. Sign out anyway?'))onSignOut()}}>Sign out</button>
     </>}
   </section>
 }
