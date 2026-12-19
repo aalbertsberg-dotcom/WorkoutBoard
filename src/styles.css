@@ -9991,3 +9991,15 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
  html:not(.workset-native-android) .app-level-mobile-nav{padding-bottom:max(7px,env(safe-area-inset-bottom,0px))!important}
  html:not(.workset-native-android):not(.workset-chat-keyboard) .app{padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))!important}
 }
+
+/* Subtle full-card tint for active programs and the current workout movement.
+   Keep status badges, borders, controls and existing text contrast intact. */
+.archive-card.tracked-program-card,
+.active-program-card,
+.simple-card.tracked-program-today-card.continue-program-card {
+  background-color:#192b29;
+  border-color:#426248;
+}
+.flex-exercise.current-exercise {
+  background-color:#192b29;
+}
