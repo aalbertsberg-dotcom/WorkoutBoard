@@ -25,3 +25,12 @@ test('Edge account status is invoker-only and requires a signed-in caller',()=>{
  assert.match(sql,/revoke all on function public\.workset_edge_account_active\(\) from public,anon,authenticated,service_role;/)
  assert.match(sql,/grant execute on function public\.workset_edge_account_active\(\) to authenticated;/)
 })
+
+
+test('invite delivery requires server-verified email before privileged operations',()=>{
+ const source=read('supabase/functions/workset-invite-email/index.ts')
+ const gate=source.indexOf('.rpc("workset_edge_email_verified")')
+ const privileged=source.indexOf('const admin=createClient(url,service,')
+ assert.ok(gate>=0&&privileged>gate)
+ assert.match(source.slice(gate,privileged),/verificationError\|\|verified!==true/)
+})
