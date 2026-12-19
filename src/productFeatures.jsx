@@ -29,6 +29,8 @@ import {workoutStrengthMetrics} from './workoutMetrics.js'
 import {completionCounts} from './completionReview.js'
 import {resolveRestSeconds} from './timerPolicies.js'
 import {supersetEligible,supersetPair,linkSuperset,unlinkSuperset,supersetNextTarget} from './supersetPairs.js'
+import {canSwapWorkoutExercise,swapWorkoutExercise} from './exerciseSwap.js'
+import {getExerciseHelp} from './exerciseHelpCatalog.js'
 
 function parseVolume(value) {
   if (!value) return 0
@@ -172,7 +174,7 @@ function scrollFocusedWorkoutCard(index,shouldScroll=()=>true){
  }))
 }
 
-export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,sharedSessionId=null,partnerOneRms={},oneRepMaxes={},onSaveOneRm=null,cancelRequestToken=0}) {
+export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessionId=null,partnerOneRms={},oneRepMaxes={},onSaveOneRm=null,cancelRequestToken=0}) {
   const [workout,setWorkout]=useState(()=>{
     let cached=null
     try {
@@ -218,6 +220,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
   const restoredRunnerFocusIdRef=useRef(null)
   const [removeExercisePrompt,setRemoveExercisePrompt]=useState(null)
   const [supersetLinkIndex,setSupersetLinkIndex]=useState(null)
+  const [exerciseAction,setExerciseAction]=useState(null)
   const supersetScrollVersion=useRef(0)
   useEffect(()=>{
     const invalidate=()=>{supersetScrollVersion.current++}
@@ -407,6 +410,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     setNewExercise({name:'',sets:3,target:'10',rest:90})
     setRemoveExercisePrompt(null)
     setSupersetLinkIndex(null)
+    setExerciseAction(null)
   },[planned?.id])
 
   // Recover the newest saved draft before writing any replacement.
@@ -719,6 +723,23 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
     saveWorkoutFocus(planned?.user_id,planned?.id,item,0)
     setActiveSetByExercise(v=>({...v,[item.id]:0}))
     requestAnimationFrame(()=>document.getElementById('workout-exercise-'+newIndex)?.scrollIntoView({behavior:'smooth',block:'start'}))
+  }
+
+  const swapAllowed=item=>canSwapWorkoutExercise(item)&&!workout.strength_baseline&&!isOriginalChallengeMaxTest(planned)
+  const swapChoices=item=>[...new Set([...(Array.isArray(item?.alternatives)?item.alternatives:[]),...plannedAlternatives(item?.name),...(getExerciseHelp(item?.name)?.alternatives||[]),...(substitutions[String(item?.name||'').trim().toLowerCase()]||[]).map(x=>x.substitute)])].filter(name=>typeof name==='string'&&name.trim()&&name.toLowerCase()!==String(item?.name||'').toLowerCase())
+  const confirmExerciseSwap=()=>{
+    if(!exerciseAction||finishing||cancelling)return
+    const index=exerciseAction.index,item=workout.exercises[index]
+    if(!swapAllowed(item))return
+    const result=swapWorkoutExercise(workout.exercises,index,exerciseAction.candidate,'swap-'+offlineUuid())
+    if(!result)return
+    setSaveState('Unsaved')
+    setWorkout(v=>({...v,exercises:result.items}))
+    setActiveExerciseIndex(current=>current===index?result.replacementIndex:result.retained&&current>index?current+1:current)
+    const replacement=result.items[result.replacementIndex]
+    setActiveSetByExercise(v=>({...v,[replacement.id]:0}))
+    if(activeExerciseIndex===index)saveWorkoutFocus(planned?.user_id,planned?.id,replacement,0)
+    setExerciseAction(null)
   }
 
   const toggleSuperset=index=>{
@@ -1277,7 +1298,6 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
 
     {(workout.exercises||[]).map((item,i)=>{
       const pair=supersetPair(workout.exercises||[],i)
-      const canLink=supersetEligible(item)&&(Boolean(item.supersetGroupId)||(workout.exercises||[]).some((other,j)=>j!==i&&supersetEligible(other)&&!other.supersetGroupId))
       const key=String(item.name||'').trim().toLowerCase()
       const hist=historyByExercise[resolveExerciseHistoryKey(item.name,aliasLookup)]
       const aliasRow=exerciseAliases.find(row=>row.alias_key===exerciseHistoryKey(item.name))
@@ -1375,7 +1395,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
             {sub&&<small className="sub-suggestion">Saved substitute: {sub.substitute}{sub.reason?' · '+sub.reason:''}</small>}
           </div>
           <div className="exercise-title-actions">
-            {canLink&&<button type="button" className={'superset-toggle'+(item.supersetGroupId?' linked':'')} aria-label={(item.supersetGroupId?'Unlink superset for ':'Link superset for ')+item.name} aria-pressed={Boolean(item.supersetGroupId)} disabled={finishing||cancelling} onClick={()=>toggleSuperset(i)}>{item.supersetGroupId?'Unlink':'Link'}<span className="superset-toggle-label"> superset</span></button>}
+            <button type="button" className="exercise-more-actions" aria-label={'More actions for '+item.name} aria-haspopup="dialog" disabled={finishing||cancelling} onClick={()=>setExerciseAction({index:i,view:'menu',candidate:''})}>⋮</button>
             <button type="button" className="remove-exercise-x" title={unfinishedWorkoutSets(item).length&&!item.setProgress?.some(set=>set.done)?'Skip or remove exercise':'Remove exercise'} aria-label={(unfinishedWorkoutSets(item).length&&!item.setProgress?.some(set=>set.done)?'Skip or remove ':'Remove ')+item.name+' from this workout'} onClick={()=>setRemoveExercisePrompt({index:i,name:item.name,canSkip:unfinishedWorkoutSets(item).length>0&&!item.setProgress?.some(set=>set.done),hasCompleted:Boolean(item.done||item.setProgress?.some(set=>set.done))})}>×</button>
             {!item.setProgress?.length&&<button type="button" className={'check '+(item.done?'checked':'')} onClick={()=>{ const next=!item.done; changeExercise(i,{done:next}); if(next) window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:rest}})) }}>✓</button>}
           </div>
@@ -1577,6 +1597,33 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       </section>
     </details>
 
+    {exerciseAction&&workout.exercises?.[exerciseAction.index]&&(()=>{
+      const index=exerciseAction.index,item=workout.exercises[index]
+      const canLink=supersetEligible(item)&&(Boolean(item.supersetGroupId)||workout.exercises.some((other,j)=>j!==index&&supersetEligible(other)&&!other.supersetGroupId))
+      const candidate=String(exerciseAction.candidate||'').trim()
+      return <DialogPortal role="dialog" label={'Exercise actions: '+item.name} onDismiss={()=>setExerciseAction(null)}>
+        <div className="exercise-action-dialog">
+          <h3>{item.name}</h3>
+          {exerciseAction.view==='menu'?<>
+            <button type="button" className="secondary-action" disabled={!canLink} onClick={()=>{setExerciseAction(null);toggleSuperset(index)}}>{item.supersetGroupId?'Unlink superset':'Link superset'}</button>
+            <button type="button" className="secondary-action" disabled={!swapAllowed(item)} onClick={()=>setExerciseAction(v=>({...v,view:'alternatives'}))}>Alternatives / Swap exercise</button>
+            {!swapAllowed(item)&&<p className="helper-text">Swapping is unavailable for completed exercises and prescribed strength tests.</p>}
+          </>:exerciseAction.view==='alternatives'?<>
+            <p>Choose a substitute for the remaining work in this workout.</p>
+            {swapChoices(item).map(name=><button type="button" className="secondary-action" key={name} onClick={()=>setExerciseAction(v=>({...v,candidate:name,view:'confirm'}))}>{name}</button>)}
+            <label className="field-label"><span>Other exercise</span><input value={exerciseAction.candidate} onChange={e=>setExerciseAction(v=>({...v,candidate:e.target.value}))} maxLength={100} placeholder="Exercise name"/></label>
+            <button type="button" className="primary-action" disabled={!candidate||candidate.toLowerCase()===String(item.name).trim().toLowerCase()} onClick={()=>setExerciseAction(v=>({...v,view:'confirm'}))}>Review swap</button>
+            <button type="button" className="secondary-action" onClick={()=>setExerciseAction(v=>({...v,view:'menu',candidate:''}))}>Back</button>
+          </>:<>
+            <h4>Swap to {candidate}?</h4>
+            <p>Completed and skipped sets stay with {item.name}. Only unfinished sets move to {candidate}; their entered weights and actual reps will reset. Choose an appropriate weight for the new exercise. Your past workouts and saved program are not changed.</p>
+            <button type="button" className="primary-action" disabled={finishing||cancelling||!swapAllowed(item)} onClick={confirmExerciseSwap}>Confirm swap</button>
+            <button type="button" className="secondary-action" onClick={()=>setExerciseAction(v=>({...v,view:'alternatives'}))}>Back</button>
+          </>}
+          <button type="button" className="secondary-action" onClick={()=>setExerciseAction(null)}>Cancel</button>
+        </div>
+      </DialogPortal>
+    })()}
     {supersetLinkIndex!==null&&workout.exercises?.[supersetLinkIndex]&&<DialogPortal role="dialog" label="Link superset" onDismiss={()=>setSupersetLinkIndex(null)}>
       <div className="superset-picker">
         <h3>Link {workout.exercises[supersetLinkIndex].name}</h3>
@@ -1595,7 +1642,6 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,onDismiss,s
       </section>
     </div></OverlayPortal>}
 
-    {onDismiss&&<button className="secondary-action regular-workout-fallback" onClick={onDismiss}>Use regular Today workout</button>}
     <button type="button" className="secondary-action cancel-workout-button" onClick={()=>setCancelConfirm(true)}>Cancel workout</button>
     {cancelConfirm&&<OverlayPortal onDismiss={()=>{if(!cancelling)setCancelConfirm(false)}}><div className="same-day-sheet-backdrop workout-cancel-backdrop" onClick={()=>!cancelling&&setCancelConfirm(false)}>
       <section id="planned-cancel-confirm" className="same-day-sheet cancel-workout-confirm cancel-workout-modal" onClick={e=>e.stopPropagation()}>

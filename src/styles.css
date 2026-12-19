@@ -2923,10 +2923,6 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   z-index:auto;
   margin-top:8px;
 }
-.regular-workout-fallback {
-  width:100%;
-  margin-top:2px;
-}
 @media (max-width:700px) {
   .flex-exercise-title { align-items:flex-start; }
   .exercise-name-line { gap:7px; }
@@ -10095,12 +10091,8 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 
 /* Superset labels preserve independent workout cards. */
 .superset-badge{display:inline-flex;align-items:center;font-size:10px;font-weight:750;line-height:1.3;padding:3px 7px;border-radius:999px;color:#d7dafa;background:#343b60;border:1px solid #6974a0;white-space:nowrap}
-.superset-toggle{min-height:44px;border:1px solid #53627a;border-radius:9px;background:#243249;color:#d6e3f4;font-size:11px;font-weight:750;padding:5px 8px;white-space:nowrap}
-.superset-toggle.linked{border-color:#6974a0;background:#343b60;color:#e0e4ff}
-.superset-toggle:disabled{opacity:.6}
 .superset-picker{display:grid;gap:10px}
 .superset-picker button{min-height:44px;text-align:left}
-@media(max-width:390px){.superset-toggle{white-space:normal;max-width:72px}.superset-toggle-label{display:block}}
 
 /* Batch C: consistent reading order and full-card state colors. */
 :root{
@@ -10144,3 +10136,31 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .app .flex-exercise.done{background:var(--workset-completed-card)}
 .app .flex-exercise.current-exercise:not(.done){background:var(--workset-active-card)}
 @media(max-width:360px){.app .batch-c-today-grid>button:not(.today-choice-program):not(.today-choice-resume):not(.today-choice-mobility):not(.today-choice-nutrition){grid-template-columns:24px minmax(0,1fr);column-gap:6px;padding:8px 6px}.app .batch-c-today-grid>button:not(.today-choice-program) .quick-start-icon{max-width:24px}.app .batch-c-today-grid>button strong{font-size:13px}}
+
+/* Batch D: hero-led Today, same muted color families. */
+.app .batch-d-today-grid>.today-program-hero{grid-column:1/-1;margin-bottom:10px;min-height:94px;box-sizing:border-box}
+.app .batch-d-today-grid>section.today-program-hero{display:grid;gap:6px;padding:14px;border-radius:14px;border:1px solid #75955b;background:var(--workset-active-card);min-width:0}
+.today-hero-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 10px}
+.today-hero-heading small{color:#d3e5c8;font-size:11px}
+.today-program-hero h3{margin:0;font-size:19px;line-height:1.2;overflow-wrap:anywhere}
+.today-program-hero>strong{font-size:14px;line-height:1.3}
+.today-hero-preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%;margin:0;color:#d0dfc7;font-size:12px}
+.today-hero-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:4px}
+.today-hero-actions>.primary-action{min-height:44px;min-width:100px;flex:1 0 92px;margin:0}
+.today-hero-link{border:0;background:transparent;color:#d0e1c5;font-size:12px;font-weight:700;min-height:44px;padding:6px 4px}
+.app .batch-d-today-grid>button:is(.today-choice-wod,.today-choice-free){min-height:68px;padding-block:8px}
+.app .batch-d-today-grid>button:is(.today-choice-run,.today-choice-bike,.today-choice-walk,.today-choice-conditioning){min-height:64px;padding-block:8px}
+.app .batch-d-today-grid>.today-choice-mobility{min-height:48px;padding-block:7px}
+.app .batch-d-today-grid>.today-choice-nutrition,.app .today-choice-screen>.today-week-summary{min-height:94px}
+.app .today-choice-screen>.today-week-summary{background:linear-gradient(135deg,#2e414f,#243440)}
+.legacy-recovery-options,.legacy-recovery-banner{display:grid;gap:8px}
+.legacy-recovery-options p,.legacy-recovery-banner p{margin:0;font-size:12px;color:#b6c6d9}
+.legacy-recovery-options button,.legacy-recovery-banner button{min-height:44px;text-align:left}
+.flex-exercise .exercise-title-actions{flex-direction:row;align-items:center;gap:4px;flex-shrink:0}
+.exercise-more-actions{display:grid;place-items:center;min-width:44px;min-height:44px;border:1px solid #53627a;border-radius:9px;background:#243249;color:#d6e3f4;font-size:24px;line-height:1;padding:0}
+.flex-exercise .exercise-title-actions .remove-exercise-x{min-width:44px;min-height:44px}
+.exercise-name-line .superset-badge{align-self:center;min-height:18px;font-size:11px;line-height:1.2;cursor:default}
+.exercise-action-dialog{display:grid;gap:9px}
+.exercise-action-dialog button{min-height:44px;text-align:left}
+.exercise-action-dialog input{width:100%;box-sizing:border-box;min-height:44px}
+@media(max-width:360px){.flex-exercise .exercise-title-actions{gap:2px}.today-hero-actions{gap:4px}.today-hero-link{font-size:11px}}
