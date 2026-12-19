@@ -90,6 +90,7 @@ jobs:
         env:
           WORKSET_NATIVE_BUILD: 'true'
           VITE_SUPABASE_URL: https://lplybuzlgowxeszkvtqe.supabase.co
+          VITE_WORKSET_GUEST_ONBOARDING: ${{ vars.WORKSET_GUEST_ONBOARDING || 'false' }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_PUBLIC_APP_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
       - name: Generate and configure iOS wrapper
