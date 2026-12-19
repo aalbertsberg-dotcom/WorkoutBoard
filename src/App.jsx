@@ -2918,7 +2918,8 @@ function App() {
     setLegacyRecoverySelection({...option,owner:session.user.id})
     setWeek(option.week)
     setLift(option.lift)
-    setSaveState('Saved')
+    if(classicDraftRef.current?.key!==option.key)setSaveState('Saved')
+    else if(classicDraftRef.current?.dirty)setSaveState('Saved draft — review or save')
     window.scrollTo({top:0,behavior:'auto'})
   }
   useEffect(() => {

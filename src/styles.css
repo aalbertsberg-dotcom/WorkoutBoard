@@ -2923,9 +2923,6 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   z-index:auto;
   margin-top:8px;
 }
-  width:100%;
-  margin-top:2px;
-}
 @media (max-width:700px) {
   .flex-exercise-title { align-items:flex-start; }
   .exercise-name-line { gap:7px; }
@@ -10094,12 +10091,8 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 
 /* Superset labels preserve independent workout cards. */
 .superset-badge{display:inline-flex;align-items:center;font-size:10px;font-weight:750;line-height:1.3;padding:3px 7px;border-radius:999px;color:#d7dafa;background:#343b60;border:1px solid #6974a0;white-space:nowrap}
-.superset-toggle{min-height:44px;border:1px solid #53627a;border-radius:9px;background:#243249;color:#d6e3f4;font-size:11px;font-weight:750;padding:5px 8px;white-space:nowrap}
-.superset-toggle.linked{border-color:#6974a0;background:#343b60;color:#e0e4ff}
-.superset-toggle:disabled{opacity:.6}
 .superset-picker{display:grid;gap:10px}
 .superset-picker button{min-height:44px;text-align:left}
-@media(max-width:390px){.superset-toggle{white-space:normal;max-width:72px}.superset-toggle-label{display:block}}
 
 /* Batch C: consistent reading order and full-card state colors. */
 :root{
