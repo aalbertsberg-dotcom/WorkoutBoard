@@ -67,7 +67,7 @@ export function TrainingTimer({activeTab='today'}) {
     return()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape,true);window.removeEventListener('workset-native-back',nativeBack,true);window.removeEventListener('popstate',browserBack)}
   },[expanded])
   const restGuardRef=useRef(null)
-  restGuardRef.current={mode,running,elapsed}
+  restGuardRef.current={mode,running,elapsed,beatsRunning}
   const startAt=useRef(null)
   const baseElapsed=useRef(0)
   const wakeRef=useRef(null)
@@ -187,7 +187,7 @@ export function TrainingTimer({activeTab='today'}) {
   const startRest=(seconds=restSeconds,keepOpen=false)=>{
     // An auto-rest event must not replace an ongoing AMRAP/EMOM/Metcon workout.
     const state=restGuardRef.current
-    if((state?.running||state?.elapsed>0)&&state?.mode!=='Rest')return
+    if((state?.running||state?.beatsRunning||state?.elapsed>0)&&state?.mode!=='Rest')return
     setMode('Rest');setRestSeconds(seconds);localStorage.setItem('wb-rest-seconds',String(seconds))
     setElapsed(0);baseElapsed.current=0;startAt.current=Date.now();endBeeped.current=false;setRunning(true);setExpanded(keepOpen)
   }

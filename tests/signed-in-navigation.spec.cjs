@@ -428,6 +428,8 @@ test('Today timer offers an optional BPM mode without affecting the rest timer',
   await timer.getByRole('button',{name:'Start beats'}).click()
   // Start stays open so Stop, tempo adjustment, and Sound remain accessible.
   await expect(timer.getByRole('button',{name:'Stop beats'})).toBeVisible()
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:60}})))
+  await expect(timer.getByRole('button',{name:'Stop beats'})).toBeVisible()
   await expect(page.locator('.header-timer-live')).toContainText('120 BPM')
   // The compact header control retains its live readout when closed.
   await timer.locator('summary').click()

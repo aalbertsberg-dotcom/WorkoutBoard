@@ -10182,6 +10182,8 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .compact-app-header .header-training-timer>summary:has(.header-timer-live) svg{width:17px;height:17px}
 .compact-app-header .header-training-timer>summary .header-timer-live{display:block;color:#d8efb8;font-size:9px;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:-.2px}
 .header-timer-live strong{font-size:inherit;font-weight:800}
+.header-timer-live .sr-only{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;padding:0;margin:-1px}
+.compact-app-header .header-training-timer>summary:focus-visible,.compact-app-header .ws-calendar-header-button:focus-visible{outline:2px solid #b8df9d;outline-offset:2px}
 .header-training-timer .header-timer-dropdown{position:absolute;right:0;top:100%;width:min(380px,100%);box-sizing:border-box;max-height:min(70dvh,620px);overflow-y:auto;overscroll-behavior:contain;z-index:510;padding:12px;background:#101d30;border:1px solid #465c7a;border-radius:13px;box-shadow:0 12px 32px #0008}
 .header-training-timer:not([open]) .header-timer-dropdown{display:none}
 .header-timer-heading,.today-completion-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -10200,7 +10202,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .app .batch-e-today-grid>button:is(.today-choice-wod,.today-choice-free){min-height:86px;padding-block:11px}
 .app .batch-e-today-grid>button:is(.today-choice-run,.today-choice-bike,.today-choice-walk,.today-choice-conditioning){min-height:64px;padding-block:7px}
 .app .batch-e-today-grid>.today-choice-mobility{min-height:50px}
-.app .batch-e-today-grid>.today-choice-nutrition,.app .today-choice-screen>.today-week-summary{min-height:76px;box-sizing:border-box}
+.app .batch-e-today-grid>.today-choice-nutrition,.app .today-choice-screen>.today-week-summary{min-height:84px;box-sizing:border-box}
 .app .batch-e-today-grid>.today-choice-nutrition{background:linear-gradient(135deg,#30434a,#29373f);border-color:#465b64}
 .app .today-choice-screen>.today-week-summary{background:linear-gradient(135deg,#303d50,#263343);border-color:#46566c}
 @media(max-width:700px){
