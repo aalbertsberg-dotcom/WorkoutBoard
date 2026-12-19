@@ -8,8 +8,9 @@ const durationLabel=w=>w.id==='wb-369'?'15–16 min':w.minutes==null?'Open durat
 function Tags({workout:w}){
  return <div className="free-hub-tags"><span>{w.type[0]}</span><span>{w.equipment.length===1?w.equipment[0]:'Mixed equipment'}</span><span>{durationLabel(w)}</span></div>
 }
-export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStart,backHandlerRef}){
- const [view,setView]=useState('home'),[selected,setSelected]=useState(null),[origin,setOrigin]=useState('home')
+export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,onGenerate,onBuild,onStart}){
+ const view=route.view
+ const selected=WHITEBOARD_WORKOUTS.find(w=>w.id===route.workoutId)
  const [filters,setFilters]=useState(emptyFilters),[day,setDay]=useState(()=>utcDay()),[remaining,setRemaining]=useState(null)
  const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[scale,setScale]=useState('Rx')
  const lock=useRef(false),heading=useRef(null)
@@ -17,21 +18,10 @@ export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStar
  useEffect(()=>{refresh();const tick=()=>{setDay(utcDay());refresh()};const timer=setInterval(tick,30000);window.addEventListener('storage',tick);return()=>{clearInterval(timer);window.removeEventListener('storage',tick)}},[userId])
  useEffect(()=>{heading.current?.focus({preventScroll:true});const modal=heading.current?.closest('.smart-builder-overlay');if(modal)modal.scrollTop=0},[view,selected?.id])
  const wod=dailyWorkout(new Date(day+'T00:00:00Z'))
- const open=(w,from)=>{setOrigin(from);setSelected(w);setScale('Rx');setMessage('');setView('detail')}
- const back=()=>{
-  if(busy)return true
-  setMessage('')
-  if(view==='detail'){setView(origin);setSelected(null);return true}
-  if(view==='browse'){setView('home');return true}
-  onClose()
-  return false
- }
- // The modal owns its navigation. Never route a detail Back to window.history.back().
- useEffect(()=>{
-  if(!backHandlerRef)return
-  backHandlerRef.current=back
-  return()=>{if(backHandlerRef.current===back)backHandlerRef.current=null}
- },[backHandlerRef,view,origin,busy,onClose])
+ const open=(w,from)=>{setScale('Rx');setMessage('');onNavigate('detail',{workoutId:w.id,origin:from})}
+ const back=()=>{if(!busy){setMessage('');onBack()}}
+ useEffect(()=>{setMessage('');setScale('Rx')},[view,selected?.id])
+ useEffect(()=>{if(busyRef)busyRef.current=busy;return()=>{if(busyRef)busyRef.current=false}},[busyRef,busy])
  const random=()=>{
   try{const w=pickRandomWorkout(localStorage,userId);refresh();if(w)open(w,'home');else setMessage('Daily random limit reached. Browse workouts anytime.')}
   catch{setRemaining(0);setMessage('Random selection unavailable because this device cannot save its daily limit. Browse workouts instead.')}
@@ -72,7 +62,7 @@ export default function FreeWorkoutHub({userId,onClose,onGenerate,onBuild,onStar
    <div className="free-hub-library">
     <h4>Explore the workout library</h4>
     <div className="free-hub-bottom">
-     <button type="button" className="secondary-action" onClick={()=>{setMessage('');setView('browse')}}>Browse Workouts</button>
+     <button type="button" className="secondary-action" onClick={()=>{setMessage('');onNavigate('browse')}}>Browse Workouts</button>
      <button type="button" className="secondary-action" disabled={remaining==null||remaining===0} onClick={random}>Random Workout<small>{remaining==null?'Checking limit…':remaining+' remaining today'}</small></button>
     </div>
    </div>

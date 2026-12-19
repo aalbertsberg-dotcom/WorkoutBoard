@@ -2065,13 +2065,16 @@ test('Free Workout hub opens from real signed-in Today and returns without creat
  await hub.getByRole('button',{name:'Back'}).click();
  await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
  const originalUrl=page.url();
- const originalHistory=await page.evaluate(()=>({length:history.length,state:history.state}));
+ const originalHistory=await page.evaluate(()=>history.state);
+ expect(originalHistory.worksetFreeRoute.view).toBe('home');
  await hub.getByRole('button',{name:/Random Workout/}).click();
  await expect(hub.getByRole('button',{name:'Start Workout',exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>history.state?.worksetFreeRoute?.view)).toBe('detail');
+ expect(await page.evaluate(()=>history.state?.worksetFreeRoute?.depth)).toBe(2);
  await hub.getByRole('button',{name:'Back'}).click();
  await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
  expect(page.url()).toBe(originalUrl);
- expect(await page.evaluate(()=>({length:history.length,state:history.state}))).toEqual(originalHistory);
+ expect(await page.evaluate(()=>history.state)).toEqual(originalHistory);
  await hub.getByRole('button',{name:/Random Workout/}).click();
  await expect(hub.getByRole('button',{name:'Start Workout',exact:true})).toBeVisible();
  expect(await page.evaluate(()=>window.dispatchEvent(new Event('workset-native-back',{cancelable:true})))).toBe(false);
@@ -2083,6 +2086,13 @@ test('Free Workout hub opens from real signed-in Today and returns without creat
  await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
  expect(page.url()).toBe(originalUrl);
  expect(await page.evaluate(()=>history.state?.worksetFreeWorkout)).toBe(true);
+ expect(await page.evaluate(()=>history.state?.worksetFreeRoute?.view)).toBe('home');
+ // Two successive real history traversals must land on Today, not outside WorkSet.
+ await page.goBack();
+ await expect(hub).toHaveCount(0);
+ await expect(page.locator('.app-header h1')).toHaveText('Today');
+ await page.getByRole('button',{name:/Free workout Build or add exercises yourself/i}).click();
+ await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
  await hub.getByRole('button',{name:'Browse Workouts',exact:true}).click();
  await hub.locator('.free-hub-results button').first().click();
  await expect(hub.getByRole('button',{name:'Start Workout',exact:true})).toBeVisible();
@@ -2327,3 +2337,42 @@ test('Combined offline account access preserves local session and locks remote w
  await expect(route).toHaveText('recovery')
  await send();await expect(result).toHaveText('blocked 1')
 })
+
+test('Together horizontal swipes move between adjacent tabs and preserve vertical scrolling',async({page})=>{
+ await signedIn(page);
+ await page.getByRole('button',{name:'Together',exact:true}).click();
+ const area=page.locator('.together-swipe-area');
+ const tab=name=>area.getByRole('button',{name,exact:true});
+ const swipe=async(dx,dy)=>area.evaluate((node,{dx,dy})=>{
+  const touch=(x,y)=>new Touch({identifier:1,target:node,clientX:x,clientY:y});
+  const start=touch(Math.round(window.innerWidth/2),120);
+  const end=touch(start.clientX+dx,start.clientY+dy);
+  node.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[start],changedTouches:[start]}));
+  node.dispatchEvent(new TouchEvent('touchend',{bubbles:true,touches:[],changedTouches:[end]}));
+ },{dx,dy});
+ await expect(tab('Friends & Live')).toHaveAttribute('aria-pressed','true');
+ await swipe(-105,10);
+ await expect(tab('My Team')).toHaveAttribute('aria-pressed','true');
+ await swipe(-105,10);
+ await expect(tab('Community')).toHaveAttribute('aria-pressed','true');
+ await swipe(-105,10);
+ await expect(tab('Community')).toHaveAttribute('aria-pressed','true');
+ await swipe(10,105);
+ await expect(tab('Community')).toHaveAttribute('aria-pressed','true');
+ await swipe(105,10);
+ await expect(tab('My Team')).toHaveAttribute('aria-pressed','true');
+ await swipe(105,10);
+ await expect(tab('Friends & Live')).toHaveAttribute('aria-pressed','true');
+ await tab('Community').click();
+ await expect(tab('Community')).toHaveAttribute('aria-pressed','true');
+});
+
+test('Today displays distinct non-active workout hues',async({page})=>{
+ await signedIn(page);
+ const color=cls=>page.locator('.today-choice-'+cls).evaluate(el=>getComputedStyle(el).backgroundImage);
+ const blue=await color('walk'),rose=await color('free'),indigo=await color('mobility');
+ expect(blue).not.toBe('none');
+ expect(rose).not.toBe('none');
+ expect(indigo).not.toBe('none');
+ expect(new Set([blue,rose,indigo]).size).toBe(3);
+});
