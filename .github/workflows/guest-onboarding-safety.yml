@@ -1,0 +1,28 @@
+name: WorkSet guest access safety SQL
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/guestOnboarding.js'
+      - 'src/GuestEmailBanner.jsx'
+      - 'docs/release-review/guest-verification-access-candidate.sql'
+      - 'tests/sql/guest-verification-access.sql'
+      - 'tests/sql/start-ci-postgres.sh'
+      - 'supabase/functions/workset-invite-email/index.ts'
+      - '.github/workflows/guest-onboarding-safety.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guest-access:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL 16
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Verify guest access and same-owner upgrade
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/guest-verification-access.sql

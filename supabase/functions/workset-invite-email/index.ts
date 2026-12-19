@@ -33,6 +33,8 @@ Deno.serve(async(req:Request)=>{
     const scoped=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:`Bearer ${jwt}`}}});
     const {data:active,error:gateError}=await scoped.rpc("workset_edge_account_active");
     if(gateError||active!==true)return output({status:"account_unavailable"},403);
+    const {data:verified,error:verificationError}=await scoped.rpc("workset_edge_email_verified");
+    if(verificationError||verified!==true)return output({status:"email_verification_required"},403);
   } catch { return output({status:"account_unavailable"},403); }
 
   let payload:Record<string,unknown>;

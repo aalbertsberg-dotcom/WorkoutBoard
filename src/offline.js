@@ -117,6 +117,7 @@ export function saveOfflineSession(session){
   storageSet(SESSION_KEY,JSON.stringify({
     user:{
       id:user.id,email:user.email||null,
+      is_anonymous:user.is_anonymous===true,email_confirmed_at:user.email_confirmed_at||null,
       user_metadata:user.user_metadata||{},
       app_metadata:user.app_metadata||{},created_at:user.created_at||null
     },offline:true,local_session_id:sessionLineage(session)?.sessionId||null,cached_at:new Date().toISOString()
