@@ -4793,7 +4793,7 @@ function App() {
                   <div className="friend-request-list">
                     {incomingFriendRequests.map(request=><article key={request.friendship_id}>
                       <div><strong>{request.display_name}</strong><span>wants to be your Workset friend</span></div>
-                      <div><button type="button" className="secondary-action" onClick={()=>respondFriendRequest(request,'declined')}>Dismiss</button><button type="button" className="primary-action" onClick={()=>respondFriendRequest(request,'accepted')}>Accept</button></div>
+                      <div><button type="button" className="secondary-action" onClick={()=>respondFriendRequest(request,'declined')}>Decline</button><button type="button" className="primary-action" onClick={()=>respondFriendRequest(request,'accepted')}>Accept</button></div>
                     </article>)}
                   </div>
                 </section>}
