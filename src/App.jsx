@@ -4259,6 +4259,8 @@ function App() {
             <PlannedWorkoutRunner
               key={plannedToday.user_id+':'+plannedToday.id}
               planned={plannedToday}
+              communityUser={session.user}
+              communityProfile={profile}
               oneRepMaxes={oneRepMaxes}
               onSaveOneRm={(name,value)=>setOneRm(name,value)}
               sharedSessionId={sharedWorkoutActive&&activeSession ? activeSession.id : null}
