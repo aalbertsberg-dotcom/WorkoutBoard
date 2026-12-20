@@ -1251,6 +1251,13 @@ function App() {
   })
   const [nutritionStartView,setNutritionStartView]=useState('log')
   const [profile,setProfile] = useState(null)
+  const [communityShareResult,setCommunityShareResult]=useState(null)
+  useEffect(()=>{
+    const owner=session?.user?.id
+    const listener=e=>{if(owner&&e.detail?.userId===owner)setCommunityShareResult(e.detail)}
+    window.addEventListener('workset:community-share-result',listener)
+    return()=>window.removeEventListener('workset:community-share-result',listener)
+  },[session?.user?.id])
   const communitySharingLock=useRef(null)
   const [communitySharingState,setCommunitySharingState]=useState({owner:null,busy:false,message:''})
   const communitySharing=communitySharingState.owner===session?.user?.id?communitySharingState:{busy:false,message:''}
@@ -4213,6 +4220,7 @@ function App() {
                   <div><span>Sets</span><strong>{completionSummary.sets||0}</strong></div>
                   <div><span>Volume</span><strong>{Number(completionSummary.volume||0).toLocaleString()} lb</strong></div>
                 </div>:null}
+                {communityShareResult?.userId===session.user.id&&communityShareResult?.sessionId===completionSummary.trainingSessionId&&communityShareResult.outcome==='unconfirmed'&&<p className="helper-text" role="status">Workout saved privately. The Community post could not be confirmed.</p>}
                 <WorkoutExport key={completionSummary.trainingSessionId||'completed'} row={completionSummary}/>
                 <WorkoutFeeling key={session.user.id+':'+completionSummary.trainingSessionId} userId={session.user.id} sessionId={completionSummary.trainingSessionId}/>
                 <CompletionReviewDetails summary={completionSummary}/>
@@ -4743,6 +4751,7 @@ function App() {
                 profile={profile}
                 setProfile={setProfile}
                 communitySharing={communitySharing}
+                communityShareResult={communityShareResult?.userId===session.user.id?communityShareResult:null}
                 onCommunitySharingChange={changeCommunitySharing}
                 friends={friends}
                 incomingFriendRequests={incomingFriendRequests}
