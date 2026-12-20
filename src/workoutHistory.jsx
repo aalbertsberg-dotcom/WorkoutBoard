@@ -33,7 +33,7 @@ const monthGrid=date=>{
   })
 }
 
-export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onChanged,legacyHistory=[],fromProgress=false,fromCompletion=false,origin=null}){
+export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onChanged,legacyHistory=[],fromProgress=false,fromCompletion=false,origin=null,onOpenAnalytics=null}){
   const returnOrigin=fromCompletion?'Workout summary':fromProgress?'Progress':origin==='today'?'Today':origin==='me'?'Me':null
   const [serverRows,setRows]=useState([])
   const [serverMonthRows,setMonthRows]=useState([])
@@ -241,6 +241,7 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
         {editing?'← Summary':selectedId&&returnOrigin?'← '+returnOrigin:selectedId?'← All workouts':'← Back'}
       </button>
     </div>
+    {!selectedId&&onOpenAnalytics&&<button type="button" className="secondary-action analytics-history-entry" onClick={onOpenAnalytics}>View training trends ›</button>}
     {message&&<div className="status-message" role="status">{message}</div>}
     {selectedId&&!selected?<p className="history-note" role="status">{loading||loadingMonth||detailLoading?'Loading workout details…':'Workout details not available.'}</p>:selected?<>
       <article className="simple-card history-detail">

@@ -5028,7 +5028,7 @@ function App() {
           <NutritionPage key={(session?.user?.id||'')+':'+nutritionStartView}
             session={session} initialView={nutritionStartView} onBack={()=>Number(window.history.state?.worksetDepth||0)>0?navigateBack():navigateTo('today',{replace:true})}/>
         ) : activeTab === 'history' ? (
-          <WorkoutHistory session={session} initialWorkoutId={historyWorkoutId}
+          <WorkoutHistory session={session} initialWorkoutId={historyWorkoutId} onOpenAnalytics={historyOpenedFromProgress?null:()=>openProgress('Overview')}
             legacyHistory={progress.completed}
             fromProgress={historyOpenedFromProgress}
             origin={window.history.state?.historyOrigin||null}
@@ -5048,12 +5048,11 @@ function App() {
               <div>
                 <span className="card-label">YOUR PROGRESS</span>
                 <h2>Progress & Analytics</h2>
-                <p>View trends, workout history, records and saved results. To change a value, use Track &amp; Update in Me.</p>
-                <button type="button" className="progress-to-track" onClick={()=>openTrack('strength')}>Track &amp; Update ›</button>
+                <p>Training trends and records. Choose a section below.</p>
               </div>
             </div>
-            <GuidanceProgress key={session.user.id} userId={session.user.id} rows={completedTrainingSessions} onOpenWorkout={id=>openHistory(id)}/>
             <PlatformProgress
+              key={session.user.id}
               view="mine"
               session={session}
               profile={profile}
@@ -5073,6 +5072,7 @@ function App() {
               onOpenHistory={()=>openHistory()}
               onOpenWorkout={id=>openHistory(id)}
             />
+            {progressStartSection==='Overview'&&<GuidanceProgress key={session.user.id} userId={session.user.id} rows={completedTrainingSessions} onOpenWorkout={id=>openHistory(id)}/>}
           </section>
         ) : activeTab === 'admin' ? (
           <section className="page-section">

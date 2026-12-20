@@ -7,6 +7,8 @@ import {ProgramSuggestions} from './TrainingGuidance.jsx'
 import SmartProgramBuilder from './SmartProgramBuilder.jsx'
 import {progressWorkoutLink} from './historyNavigation.js'
 import {completedMainLiftSets,strengthTrendFromCompletedSets,completedStrengthSets} from './personalRecords.js'
+import {analyticsDay,analyticsDateKey,weeklyTrend,strengthSummary} from './analyticsTrends.js'
+import {AnalyticsRange,WeeklyTrendChart,StrengthTrendSnapshot} from './AnalyticsCharts.jsx'
 import { supabase } from './supabase'
 import { DialogPortal,OverlayPortal,confirmWorkset } from './worksetDialogs'
 import { allArchivePrograms, archiveProgramById, makePlannedFromArchive } from './archivePrograms'
@@ -72,36 +74,36 @@ function AnalyticsLineChart({series=[],unit='lb',emptyText='Not enough data to d
   const cleaned=series.map(item=>({
     ...item,
     points:(item.points||[])
-      .filter(point=>point?.date&&Number.isFinite(Number(point.value))&&Number(point.value)>0)
-      .sort((a,b)=>new Date(a.date)-new Date(b.date))
+      .filter(point=>analyticsDay(point?.date)&&Number.isFinite(Number(point.value))&&Number(point.value)>0)
+      .sort((a,b)=>analyticsDay(a.date)-analyticsDay(b.date))
   })).filter(item=>item.points.length)
   const points=cleaned.flatMap(item=>item.points)
   if(!points.length)return <div className="empty-state action-empty"><strong>No chart data yet.</strong><span>{emptyText}</span></div>
 
-  const times=points.map(point=>new Date(point.date).getTime())
+  const times=points.map(point=>analyticsDay(point.date).getTime())
   const values=points.map(point=>Number(point.value))
   const minTime=Math.min(...times),maxTime=Math.max(...times)
   const minValue=Math.min(...values),maxValue=Math.max(...values)
-  const width=720,height=230,left=34,right=18,top=18,bottom=26
+  const width=720,height=230,left=65,right=22,top=18,bottom=26
   const x=time=>minTime===maxTime ? left+(width-left-right)/2 : left+((time-minTime)/(maxTime-minTime))*(width-left-right)
   const paddedMin=minValue===maxValue?minValue-Math.max(1,Math.abs(minValue)*.05):minValue
   const paddedMax=minValue===maxValue?maxValue+Math.max(1,Math.abs(maxValue)*.05):maxValue
-  const y=value=>top+(1-(value-paddedMin)/Math.max(1,paddedMax-paddedMin))*(height-top-bottom)
+  const y=value=>top+(1-(value-paddedMin)/Math.max(.000001,paddedMax-paddedMin))*(height-top-bottom)
   const dateLabel=value=>new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric'})
 
   return <div className={"analytics-line-chart"+(showPointLabels?" analytics-chart-point-labels":"")}>
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Training trend chart">
-      {[0,.25,.5,.75,1].map(step=><line key={step} className="analytics-grid-line" x1={left} x2={width-right} y1={top+step*(height-top-bottom)} y2={top+step*(height-top-bottom)}/>)}
+      {[0,.25,.5,.75,1].map(step=><g key={step}><line className="analytics-grid-line" x1={left} x2={width-right} y1={top+step*(height-top-bottom)} y2={top+step*(height-top-bottom)}/><text className="analytics-axis-label" x={left-5} y={top+step*(height-top-bottom)+4} textAnchor="end">{Number((paddedMax-step*(paddedMax-paddedMin)).toFixed(1)).toLocaleString()}</text></g>)}
       {cleaned.map((item,index)=>{
         const path=item.points.map((point,i)=>{
-          const px=x(new Date(point.date).getTime()),py=y(Number(point.value))
+          const px=x(analyticsDay(point.date).getTime()),py=y(Number(point.value))
           return `${i?'L':'M'} ${px.toFixed(1)} ${py.toFixed(1)}`
         }).join(' ')
         const last=item.points.at(-1)
         return <g key={item.name} className={`analytics-series analytics-series-${index%4}`}>
           <path d={path}/>
           {item.points.map((point,i)=>{
-            const px=x(new Date(point.date).getTime()),py=y(Number(point.value))
+            const px=x(analyticsDay(point.date).getTime()),py=y(Number(point.value))
             const label=Number(point.value).toLocaleString(undefined,{maximumFractionDigits:2})
             return <g key={i}><circle cx={px} cy={py} r={i===item.points.length-1?4:3}/>{showPointLabels&&item.points.length<=12&&<text className="analytics-point-label" x={px} y={Math.max(12,py-8)} textAnchor="middle">{label}</text>}</g>
           })}
@@ -175,6 +177,10 @@ export function PlatformProgress({
   const [ready,setReady] = useState(null)
   const [message,setMessage] = useState('')
   const [progressSection,setProgressSection] = useState(initialSection)
+  const [trendWeeks,setTrendWeeks]=useState(8)
+  const [strengthLift,setStrengthLift]=useState('All')
+  const [cardioMetric,setCardioMetric]=useState('miles')
+  const [personalDataError,setPersonalDataError]=useState('')
   const [quickWeight,setQuickWeight] = useState('')
   const [quickWeightStatus,setQuickWeightStatus] = useState('')
   const [quickWeightSavedValue,setQuickWeightSavedValue] = useState(null)
@@ -191,6 +197,7 @@ export function PlatformProgress({
     const version=++communityLoadVersion.current
     if(navigator.onLine===false){
       const cached=readOfflineState(session.user.id,'progress-data',null)
+      setPersonalDataError('Offline: showing saved history on this device. Reconnect for current trends.')
       const toolsCached=readOfflineState(session.user.id,'training-tools-data',null)
       if(cached||toolsCached){
         setReady(true)
@@ -199,10 +206,10 @@ export function PlatformProgress({
         setFlexSessions(cached?.flexSessions||[])
         setMeasurements(toolsCached?.measurements||cached?.measurements||[])
         setOneRmHistory(cached?.oneRmHistory||[])
-      }
+      }else setReady(true)
       return
     }
-    const [{data:communityRows,error:communityError},{data:sessionRows},{data:measurementRows},{data:oneRmHistoryRows,error:oneRmHistoryLoadError}] = await Promise.all([
+    const [{data:communityRows,error:communityError},{data:sessionRows,error:sessionError},{data:measurementRows,error:measurementError},{data:oneRmHistoryRows,error:oneRmHistoryLoadError}] = await Promise.all([
       supabase.from('community_activity').select('*').order('created_at',{ascending:false}).limit(50),
       supabase.from('training_sessions').select('*').eq('user_id',session.user.id).is('legacy_log_id',null).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(250),
       supabase.from('body_measurements').select('*').eq('user_id',session.user.id).order('measured_on',{ascending:true}).limit(500),
@@ -210,11 +217,13 @@ export function PlatformProgress({
         .eq('user_id',session.user.id).order('recorded_at',{ascending:false}).limit(400),
     ])
     if(version!==communityLoadVersion.current)return
-    if (communityError) { setReady(false); return }
+    if (communityError&&effectiveMode==='community') { setReady(false); return }
     setReady(true)
-    const nextCommunity=communityRows||[]
-    const nextSessions=sessionRows||[]
-    const nextMeasurements=measurementRows||[]
+    const cached=readOfflineState(session.user.id,'progress-data',null)
+    setPersonalDataError(sessionError||measurementError?'Some personal history could not be loaded. Showing available records; reconnect and reopen Progress for complete trends.':'')
+    const nextCommunity=communityError?[]:(communityRows||[])
+    const nextSessions=sessionError?(cached?.flexSessions||[]):(sessionRows||[])
+    const nextMeasurements=measurementError?(cached?.measurements||[]):(measurementRows||[])
     const nextOneRmHistory=oneRmHistoryLoadError?[]:(oneRmHistoryRows||[])
     setOneRmHistoryError(oneRmHistoryLoadError?.message||'')
     setOneRmHistory(nextOneRmHistory)
@@ -303,7 +312,8 @@ export function PlatformProgress({
     flexSessions.filter(r=>String(r.completed_at||r.session_date).slice(0,7)===monthKey).length
 
   const weekKey=value=>{
-    const d=new Date(value); const dow=d.getDay(); d.setDate(d.getDate()+(dow===0?-6:1-dow)); d.setHours(0,0,0,0); return localDateKey(d)
+    const d=analyticsDay(value);if(!d)return ''
+    const dow=d.getDay();d.setDate(d.getDate()+(dow===0?-6:1-dow));d.setHours(0,0,0,0);return analyticsDateKey(d)
   }
   const activeWeeks=new Set([
     ...progress.completed.map(r=>weekKey(r.completed_at)),
@@ -311,8 +321,8 @@ export function PlatformProgress({
   ])
   let activeWeekStreak=0
   const cursor=startOfWeek()
-  if(!activeWeeks.has(isoDate(cursor)))cursor.setDate(cursor.getDate()-7)
-  while(activeWeeks.has(isoDate(cursor))){
+  if(!activeWeeks.has(localDateKey(cursor)))cursor.setDate(cursor.getDate()-7)
+  while(activeWeeks.has(localDateKey(cursor))){
     activeWeekStreak++
     cursor.setDate(cursor.getDate()-7)
   }
@@ -331,24 +341,10 @@ export function PlatformProgress({
   const measurementBody=[...measurements].reverse().find(r=>Number(r.bodyweight||0))?.bodyweight
   const latestBodyweight=measurementBody||flexBody||progress.latestBodyweight
   const totalWorkouts=progress.completed.length+flexSessions.length
-  const weeklyAnalytics=useMemo(()=>{
-    const rows=[
-      ...progress.completed.map(r=>({date:r.completed_at,volume:Number(r._metrics?.volume||0)})),
-      ...flexSessions.map(r=>({date:r.completed_at||r.session_date,volume:Number(r.total_volume||0)}))
-    ]
-    return Array.from({length:8},(_,i)=>{
-      const end=now-(7-i)*7*dayMs
-      const start=end-7*dayMs
-      const matches=rows.filter(row=>{const t=new Date(row.date).getTime();return t>start&&t<=end})
-      return {
-        label:i===7?'This week':(7-i)+'w ago',
-        volume:matches.reduce((sum,row)=>sum+row.volume,0),
-        workouts:matches.length,
-      }
-    })
-  },[progress.completed,flexSessions])
-  const maxWeeklyVolume=Math.max(1,...weeklyAnalytics.map(item=>item.volume))
-  const maxWeeklyWorkouts=Math.max(1,...weeklyAnalytics.map(item=>item.workouts))
+  const weeklyAnalytics=useMemo(()=>weeklyTrend([
+    ...progress.completed.map(r=>({date:r.completed_at,volume:r._metrics?.volume})),
+    ...flexSessions.map(r=>({date:r.completed_at||r.session_date,volume:r.total_volume}))
+  ],['volume'],{weeks:trendWeeks}),[progress.completed,flexSessions,trendWeeks])
 
   const strengthTrendSeries=useMemo(()=>lifts.map(name=>({
     name,
@@ -505,25 +501,23 @@ export function PlatformProgress({
     new Date(row.completed_at||row.session_date).getTime()>=Date.now()-30*dayMs
   ).reduce((sum,row)=>sum+row._steps,0)
 
-  const cardioWeekly=useMemo(()=>Array.from({length:8},(_,i)=>{
-    const end=now-(7-i)*7*dayMs
-    const start=end-7*dayMs
-    const rows=outdoorSessions.filter(row=>{
-      const t=new Date(row.completed_at||row.session_date).getTime()
-      return row._routeReady&&t>start&&t<=end
-    })
-    return {
-      label:i===7?'This week':(7-i)+'w ago',
-      miles:rows.reduce((sum,row)=>sum+Number(row._outdoor.miles||0),0),
-      minutes:rows.reduce((sum,row)=>sum+Number(row._outdoor.elapsedSeconds||0)/60,0),
-      workouts:rows.length,
+  const cardioWeekly=useMemo(()=>{
+    const rows=new Map(outdoorSessions.map(row=>[row.id,{
+      date:row.completed_at||row.session_date,
+      miles:row._routeReady?Number(row._outdoor.miles||0):0,
+      minutes:Number(row._outdoor.elapsedSeconds||0)/60,
+      steps:0
+    }]))
+    for(const row of stepsHistory){
+      const prior=rows.get(row.id)||{date:row.completed_at||row.session_date,miles:0,minutes:0}
+      rows.set(row.id,{...prior,steps:row._steps})
     }
-  }),[outdoorSessions])
-  const maxCardioMiles=Math.max(.01,...cardioWeekly.map(row=>row.miles))
+    return weeklyTrend([...rows.values()],['miles','minutes','steps'],{weeks:trendWeeks})
+  },[outdoorSessions,stepsHistory,trendWeeks])
 
   const completedDateKeys=useMemo(()=>new Set([
-    ...progress.completed.map(row=>localDateKey(row.completed_at)),
-    ...flexSessions.map(row=>localDateKey(row.completed_at||row.session_date)),
+    ...progress.completed.map(row=>analyticsDateKey(row.completed_at)),
+    ...flexSessions.map(row=>analyticsDateKey(row.completed_at||row.session_date)),
   ].filter(Boolean)),[progress.completed,flexSessions])
   const consistencyDays=useMemo(()=>Array.from({length:84},(_,index)=>{
     const d=new Date()
@@ -635,48 +629,37 @@ export function PlatformProgress({
     </div>}
 
     {effectiveMode==='mine'?<>
-      <div className="progress-section-tabs">
+      <nav className="progress-section-tabs batch-g-progress-tabs" aria-label="Progress sections">
         {['Overview','Strength','Cardio','Weight & Measurements','History'].map(section=><button
           type="button" key={section} className={progressSection===section?'active':''}
           aria-current={progressSection===section?'page':undefined}
-          onClick={event=>{
-            selectProgressSection(section)
-            event.currentTarget.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})
-          }}>{section==='Weight & Measurements'?'Body & Photos':section}</button>)}
-      </div>
+          onClick={()=>selectProgressSection(section)}>{section==='Weight & Measurements'?'Body & Photos':section}</button>)}
+      </nav>
+      {personalDataError&&<p className="helper-text analytics-data-notice" role="status">{personalDataError}</p>}
 
       {progressSection==='Overview'&&<>
-        <section className="progress-visual-hero">
-          <div className="progress-visual-hero-copy">
-            <span className="card-label">YOUR PROGRESS</span>
-            <h2>{totalWorkouts?'Your work is adding up':'Start building your history'}</h2>
-            <p>{totalWorkouts
-              ? consistencyCount+' training day'+(consistencyCount===1?'':'s')+' in the last 12 weeks · '+totalWorkouts+' workouts recorded'
-              : 'Every completed workout builds your strength, consistency, cardio and body trends here.'}</p>
-          </div>
-          <div className="progress-hero-kpis">
-            <div><span>Workouts</span><strong>{thisMonth}</strong><small>This month</small></div>
-            <div><span>Volume</span><strong>{formatWeight(volume30)}</strong><small>Last 30 days · lb</small></div>
-            <div><span>Streak</span><strong>{activeWeekStreak}</strong><small>Consecutive weeks</small></div>
-            <div><span>Outdoor</span><strong>{outdoor30.miles?outdoor30.miles.toFixed(1):'0'}</strong><small>Miles · 30 days</small></div>
+        <section className="simple-card analytics-overview-summary" aria-label="Training overview">
+          <div className="analytics-overview-title"><h3>Training overview</h3><small>Recent activity</small></div>
+          <div className="analytics-overview-metrics">
+            <div><span>Volume</span><strong>{formatWeight(volume30)} lb</strong><small>{personalDataError?'Available history only':volumeDeltaPct===null?'No prior 30-day baseline':(volumeDeltaPct>0?'+':'')+volumeDeltaPct+'% vs prior 30 days'}</small></div>
+            <div><span>Consistency</span><strong>{activeWeekStreak} wk</strong><small>1+ workout each week</small></div>
+            <div><span>Workouts</span><strong>{thisMonth}</strong><small>This calendar month</small></div>
+            <div><span>Outdoor distance</span><strong>{outdoor30.miles.toFixed(1)} mi</strong><small>Verified routes · 30 days</small></div>
           </div>
         </section>
-
-        <section className="simple-card consistency-card">
-          <div className="section-heading"><div><span className="card-label">CONSISTENCY</span><h3>Last 12 weeks</h3></div><strong>{consistencyCount} active days</strong></div>
+        <AnalyticsRange value={trendWeeks} onChange={setTrendWeeks}/>
+        {ready===null?<p role="status" className="helper-text">Loading completed workouts…</p>:<>
+        <section className="analytics-dashboard-grid">
+          <WeeklyTrendChart title="Training volume" description="Weight × completed reps · all loaded workouts" buckets={weeklyAnalytics} metric="volume" unit="lb" comparison={!personalDataError} emptyText="Finish weighted sets to start building your volume trend."/>
+          <WeeklyTrendChart title="Training consistency" description="Distinct training days per week" buckets={weeklyAnalytics} metric="activeDays" unit="days" comparison={!personalDataError} emptyText="Complete a workout to record an active training day."/>
+        </section>
+        <details className="simple-card consistency-card">
+          <summary>Daily consistency · {consistencyCount} active days in 12 weeks</summary>
           <div className="consistency-heatmap" aria-label="Workout consistency over the last 12 weeks">
             {consistencyDays.map(day=><span key={day.key} className={day.done?'done':''} title={day.label+(day.done?' · workout completed':'')}/>)}
           </div>
           <div className="consistency-legend"><span>12 weeks ago</span><span>Today</span></div>
-        </section>
-
-        <section className="summary-grid progress-home-kpis">
-          <div><span>Workouts this month</span><strong>{thisMonth}</strong></div>
-          <div><span>30-day volume</span><strong>{formatWeight(volume30)} lb</strong></div>
-          <div><span>Consecutive weeks</span><strong>{activeWeekStreak} wk</strong><small style={{display:'block',marginTop:4,color:'#74849c',fontSize:9,lineHeight:1.25}}>1+ completed workout each week</small></div>
-          <div><span>Current weight</span><strong>{latestBodyweight?latestBodyweight+' lb':'—'}</strong></div>
-        </section>
-
+        </details></>}
         {activeProgramProgress.length>0&&<section className="simple-card progress-current-program">
           <div className="section-heading"><div><span className="card-label">{activeProgramProgress.length>1?'TRACKED PROGRAMS':'CURRENT PROGRAM'}</span><h3>{activeProgramProgress.length>1?'Your active programs':activeProgramProgress[0]?.name}</h3></div></div>
           <div className="visual-program-progress-list">{activeProgramProgress.map(info=>{
@@ -689,7 +672,7 @@ export function PlatformProgress({
         </section>}
 
         <section className="simple-card recent-pr-home">
-          <div className="section-heading"><div><span className="card-label">LATEST PRS</span><h3>Recent personal bests</h3></div></div>
+          <div className="section-heading"><div><span className="card-label">LATEST PRS</span><h3>Recent personal bests</h3></div><button type="button" className="secondary-action analytics-inline-link" onClick={()=>selectProgressSection('Strength')}>Strength ›</button></div>
           {recentPrs.length?<div className="recent-pr-list">{recentPrs.map((pr,i)=><div key={pr.key+'-'+i}><div><strong>{pr.label}</strong><span>{new Date(pr.date).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div><b>{pr.set?pr.set.weight+' × '+pr.set.reps:'e1RM '+formatWeight(pr.e1rm)}</b></div>)}</div>:<div className="empty-state action-empty"><strong>No PRs yet.</strong><span>Complete weighted sets and your bests will appear here automatically.</span></div>}
         </section>
 
@@ -698,19 +681,16 @@ export function PlatformProgress({
           <div className="milestone-grid">{milestoneItems.map((item,index)=><article key={item.label+'-'+index}><i>{item.icon}</i><div><span>{item.label}</span><strong>{item.value}</strong><small>{item.detail}</small></div></article>)}</div>
         </section>}
 
-                <section className="analytics-dashboard-grid">
-          <section className="simple-card analytics-chart-card">
-            <div className="section-heading"><div><span className="card-label">TRAINING VOLUME</span><h3>Last 8 weeks</h3></div></div>
-            <div className="volume-chart">{weeklyAnalytics.map(item=><div className="volume-bar-row" key={item.label}><span>{item.label}</span><div className="bar-track"><div className="bar-fill" style={{width:(item.volume/maxWeeklyVolume*100)+'%'}}/></div><strong>{formatWeight(item.volume)}</strong></div>)}</div>
-          </section>
-          <section className="simple-card analytics-chart-card">
-            <div className="section-heading"><div><span className="card-label">WORKOUT FREQUENCY</span><h3>Sessions per week</h3></div></div>
-            <div className="volume-chart frequency-chart">{weeklyAnalytics.map(item=><div className="volume-bar-row" key={item.label}><span>{item.label}</span><div className="bar-track"><div className="bar-fill" style={{width:(item.workouts/maxWeeklyWorkouts*100)+'%'}}/></div><strong>{item.workouts}</strong></div>)}</div>
-          </section>
-        </section>
       </>}
 
       {progressSection==='Strength'&&<>
+        <section className="simple-card analytics-chart-card">
+          <div className="section-heading"><div><span className="card-label">STRENGTH TREND</span><h3>Estimated 1RM over time</h3></div></div>
+          <div className="analytics-lift-filter" role="group" aria-label="Strength exercise filter">{['All',...lifts].map(name=><button type="button" key={name} className={strengthLift===name?'active':''} aria-pressed={strengthLift===name} onClick={()=>setStrengthLift(name)}>{name}</button>)}</div>
+          <AnalyticsLineChart series={strengthLift==='All'?strengthTrendSeries:strengthTrendSeries.filter(s=>s.name===strengthLift)} unit="lb" emptyText="Complete weighted sets for the selected lift to build this trend."/>
+          {strengthLift!=='All'&&<StrengthTrendSnapshot summary={strengthSummary(strengthTrendSeries.find(s=>s.name===strengthLift)?.points)} formatWeight={formatWeight}/>}
+          <p className="helper-text">Estimates reflect completed sets, not your saved training max. Choose one lift to compare latest, best and first recorded estimates.</p>
+        </section>
         <section className="simple-card progress-saved-maxes" aria-label="Saved training 1RMs">
           <div className="section-heading"><div><span className="card-label">SAVED STRENGTH</span><h3>Your saved 1RMs</h3></div></div>
           <p className="helper-text">These values are used to calculate program weights. They are different from estimated 1RMs derived from finished workout sets below.</p>
@@ -732,11 +712,6 @@ export function PlatformProgress({
               </div>:<p className="helper-text">No saved 1RM changes recorded yet.</p>}
           </details>
         </section>
-        <section className="simple-card analytics-chart-card">
-          <div className="section-heading"><div><span className="card-label">STRENGTH TREND</span><h3>Estimated 1RM over time</h3></div></div>
-          <AnalyticsLineChart series={strengthTrendSeries} unit="lb" emptyText="Complete weighted Squat, Bench, Deadlift or Press workouts and the strength lines will build automatically."/>
-        </section>
-
         <section className="simple-card">
           <div className="section-heading"><div><span className="card-label">STRENGTH PROGRESS</span><h3>Estimated 1RM</h3></div></div>
           <div className="strength-list">{lifts.map(name=>{
@@ -774,9 +749,15 @@ export function PlatformProgress({
           </div>
         </section>
 
+        <AnalyticsRange value={trendWeeks} onChange={setTrendWeeks}/>
+        <div className="analytics-lift-filter" role="group" aria-label="Cardio trend metric">{[['miles','Route distance'],['minutes','Activity time'],['steps','Steps']].map(([key,label])=><button type="button" key={key} className={cardioMetric===key?'active':''} aria-pressed={cardioMetric===key} onClick={()=>setCardioMetric(key)}>{label}</button>)}</div>
+        <WeeklyTrendChart title={cardioMetric==='miles'?'Verified route distance':cardioMetric==='minutes'?'Recorded activity time':'Walk & run steps'}
+          description={cardioMetric==='miles'?'Only verified GPS routes count':cardioMetric==='minutes'?'Duration of recorded outdoor or step-tracked activities':'Recorded phone-motion or manual steps'}
+          buckets={cardioWeekly} metric={cardioMetric} unit={cardioMetric==='miles'?'mi':cardioMetric==='minutes'?'min':'steps'} digits={cardioMetric==='miles'?1:0} comparison={!personalDataError}
+          emptyText="Log a walk, run or ride with the corresponding tracking data to build this chart."/>
         <section className="simple-card cardio-steps-history">
           <div className="section-heading"><div><span className="card-label">STEP PROGRESS</span><h3>Walks & runs</h3></div><strong>{steps30.toLocaleString()} steps · last 30 days</strong></div>
-          <p>Phone-motion estimates or manually entered steps. Indoor walks count even without a saved GPS route.</p>
+          <p className="helper-text">Phone-motion estimates or manually entered steps. Indoor walks count even without a saved GPS route.</p>
           {stepsHistory.length>0&&<div className="cardio-steps-recent">
             {stepsHistory.slice(0,6).map(row=><div key={row.id}>
               <span>{row.title||'Walk'} · {new Date(row.completed_at||row.session_date).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span>
@@ -784,13 +765,6 @@ export function PlatformProgress({
             </div>)}
           </div>}
         </section>
-        <section className="simple-card analytics-chart-card">
-          <div className="section-heading"><div><span className="card-label">GPS ROUTE DISTANCE</span><h3>Last 8 weeks</h3></div></div>
-          {outdoorSessions.length
-            ? <div className="volume-chart cardio-distance-chart">{cardioWeekly.map(item=><div className="volume-bar-row" key={item.label}><span>{item.label}</span><div className="bar-track"><div className="bar-fill" style={{width:(item.miles/maxCardioMiles*100)+'%'}}/></div><strong>{item.miles.toFixed(1)} mi</strong></div>)}</div>
-            : <div className="empty-state action-empty"><strong>No outdoor activities yet.</strong><span>Walk, Run and Bike workouts will build this chart automatically.</span></div>}
-        </section>
-
         {selectedOutdoor&&<section className="simple-card outdoor-history-focus">
           <div className="section-heading"><div><span className="card-label">ACTIVITY DETAILS</span><h3>{selectedOutdoor.title}</h3></div><span>{new Date(selectedOutdoor.completed_at||selectedOutdoor.session_date).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
           {hasReliableOutdoorRoute(selectedOutdoor.workout?.outdoor)
