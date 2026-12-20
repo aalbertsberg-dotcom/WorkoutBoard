@@ -1235,15 +1235,13 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
       </div>
 
       {!canFinishCardio&&<small className="quick-cardio-finish-hint">Start the timer or enter a workout duration before finishing.</small>}
-      {cancelConfirm&&<OverlayPortal onDismiss={()=>{if(!cancelling)setCancelConfirm(false)}}><div className="same-day-sheet-backdrop workout-cancel-backdrop" onClick={()=>!cancelling&&setCancelConfirm(false)}>
-        <section className="same-day-sheet cancel-workout-confirm cancel-workout-modal" onClick={e=>e.stopPropagation()}>
-          <span className="card-label">ACTIVE WORKOUT</span>
-          <h3>Cancel this {String(planned.title||'workout').toLowerCase()}?</h3>
-          <p>This discards this unfinished workout and returns to Today.</p>
-          {cancelError&&<p role="alert" className="helper-text">{cancelError}</p>}
-          <div><button type="button" className="secondary-action" onClick={()=>setCancelConfirm(false)} disabled={cancelling}>Keep it</button><button type="button" className="danger-action" onClick={cancelWorkout} disabled={cancelling}>{cancelling?'Cancelling…':'Yes, cancel'}</button></div>
-        </section>
-      </div></OverlayPortal>}
+      {cancelConfirm&&<DialogPortal label="Cancel workout" onDismiss={()=>{if(!cancelling)setCancelConfirm(false)}}>
+        <span className="card-label">ACTIVE WORKOUT</span>
+        <h3>Cancel this {String(planned.title||'workout').toLowerCase()}?</h3>
+        <p>This discards this unfinished workout and returns to Today.</p>
+        {cancelError&&<p role="alert" className="helper-text">{cancelError}</p>}
+        <div className="workset-dialog-actions"><button type="button" className="secondary-action" data-dialog-focus onClick={()=>setCancelConfirm(false)} disabled={cancelling}>Keep it</button><button type="button" className="danger-action" onClick={cancelWorkout} disabled={cancelling}>{cancelling?'Cancelling…':'Yes, cancel'}</button></div>
+      </DialogPortal>}
     </section>
   }
 
@@ -1650,15 +1648,13 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
     </div></OverlayPortal>}
 
     <button type="button" className="secondary-action cancel-workout-button" onClick={()=>setCancelConfirm(true)}>Cancel workout</button>
-    {cancelConfirm&&<OverlayPortal onDismiss={()=>{if(!cancelling)setCancelConfirm(false)}}><div className="same-day-sheet-backdrop workout-cancel-backdrop" onClick={()=>!cancelling&&setCancelConfirm(false)}>
-      <section id="planned-cancel-confirm" className="same-day-sheet cancel-workout-confirm cancel-workout-modal" onClick={e=>e.stopPropagation()}>
-        <span className="card-label">ACTIVE WORKOUT</span>
-        <h3>Cancel this workout?</h3>
-        <p>Your in-progress entries will not count as a completed workout. This will not advance your program.</p>
-        {cancelError&&<p role="alert" className="helper-text">{cancelError}</p>}
-        <div><button type="button" className="secondary-action" onClick={()=>setCancelConfirm(false)} disabled={cancelling}>Keep workout</button><button type="button" className="danger-action" onClick={cancelWorkout} disabled={cancelling}>{cancelling?'Cancelling…':'Yes, cancel'}</button></div>
-      </section>
-    </div></OverlayPortal>}
+    {cancelConfirm&&<DialogPortal label="Cancel workout" onDismiss={()=>{if(!cancelling)setCancelConfirm(false)}}>
+      <span className="card-label">ACTIVE WORKOUT</span>
+      <h3>Cancel this workout?</h3>
+      <p>Your in-progress entries will not count as a completed workout. This will not advance your program.</p>
+      {cancelError&&<p role="alert" className="helper-text">{cancelError}</p>}
+      <div className="workset-dialog-actions"><button type="button" className="secondary-action" data-dialog-focus onClick={()=>setCancelConfirm(false)} disabled={cancelling}>Keep workout</button><button type="button" className="danger-action" onClick={cancelWorkout} disabled={cancelling}>{cancelling?'Cancelling…':'Yes, cancel'}</button></div>
+    </DialogPortal>}
     <div className="finish-wrap planned-finish-wrap">
       <button className="finish" onClick={finish} disabled={finishing||cancelling}>{finishing?'FINISHING…':'FINISH WORKOUT'}</button>
     </div>
