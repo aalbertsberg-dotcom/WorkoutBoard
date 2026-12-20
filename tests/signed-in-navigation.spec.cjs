@@ -3088,5 +3088,10 @@ test('Verified member chooses a username, searches exact handle and sends a pend
  await expect(panel.getByRole('status')).toHaveText('Friend request pending.')
  await expect(panel.getByRole('button',{name:'Send friend request'})).toHaveCount(0)
  await expect(page.getByLabel("Friend's email")).toBeVisible()
- expect(calls).toEqual([['mine',null],['claim','my-handle'],['lookup','my-handle'],['lookup','training-partner'],['send','training-partner']])
+ // React development StrictMode can mount the read-only initialization twice.
+ // Keep the exact sequence and count of user-initiated operations, especially send.
+ const reads=calls.filter(([action])=>action==='mine')
+ expect(reads.length).toBeGreaterThanOrEqual(1)
+ expect(reads.every(([,name])=>name===null)).toBe(true)
+ expect(calls.filter(([action])=>action!=='mine')).toEqual([['claim','my-handle'],['lookup','my-handle'],['lookup','training-partner'],['send','training-partner']])
 })
