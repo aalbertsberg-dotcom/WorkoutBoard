@@ -1,3 +1,5 @@
+import {guestDisplayLabel,adminGuestRow,visibleAdminUsers,workoutCountLabel} from './guestOnboarding.js'
+import {deletionPreviewEnabled} from './useAccountAccess.js'
 import {ContentReport,AdminContentReports} from './ContentReport.jsx'
 import {BlockMember} from './BlockMember.jsx'
 import CommunitySharingControl from './CommunitySharingControl.jsx'
@@ -1966,6 +1968,9 @@ export function FeedbackPanel({session,profile}) {
 
 export function AdminPanel({ programs }) {
   const [users,setUsers] = useState([])
+  const [showGuests,setShowGuests] = useState(false)
+  const [deleteBusy,setDeleteBusy] = useState(false)
+  const userLabel=u=>adminGuestRow(u)?guestDisplayLabel(u.user_id):(u.display_name||u.email||'Unnamed user')
   const [selected,setSelected] = useState(null)
   const [maxes,setMaxes] = useState(null)
   const [maxDraft,setMaxDraft] = useState({squat:'',bench:'',deadlift:'',press:''})
@@ -1980,7 +1985,8 @@ export function AdminPanel({ programs }) {
   const [feedbackMessage,setFeedbackMessage] = useState('')
 
   const loadUsers = async () => {
-    let {data,error} = await supabase.rpc('admin_user_overview_v2')
+    let {data,error} = await supabase.rpc('workset_admin_user_overview_h')
+    if(error) ({data,error}=await supabase.rpc('admin_user_overview_v2'))
     if (error) ({data,error}=await supabase.rpc('admin_user_overview'))
     if (error) { setMessage(error.message); return }
     setUsers(data || [])
@@ -2131,6 +2137,21 @@ export function AdminPanel({ programs }) {
     setSessions(rows=>rows.filter(r=>r.id!==row.id));setMessage('Session deleted.');await loadUsers()
   }
 
+  const requestAdminDeletion=async()=>{
+    if(!deletionPreviewEnabled||!selected||deleteBusy)return
+    const target=selected.user_id
+    if(!await confirmWorkset('Request permanent deletion of '+userLabel(selected)+'? This includes workouts, drafts and personal history. Staging operator fulfillment is required.'))return
+    setDeleteBusy(true)
+    try{
+      const {data:identity,error:identityError}=await supabase.auth.getUser()
+      if(identityError||!identity?.user?.id)throw Error('Administrator session required')
+      const {error}=await supabase.rpc('workset_admin_request_deletion_h',{p_target:target,p_expected_user:identity.user.id,p_confirmation:'DELETE'})
+      if(error)throw error
+      setMessage('Deletion request recorded. No account has been deleted; staging fulfillment is required.')
+    }catch{setMessage('Deletion request not confirmed. Check the request queue before retrying.')}
+    finally{setDeleteBusy(false)}
+  }
+
   const resolveFeedback=async id=>{
     const {error}=await supabase.from('feedback_submissions').update({status:'resolved',resolved_at:new Date().toISOString()}).eq('id',id)
     if(error){setFeedbackMessage(error.message);return}
@@ -2160,9 +2181,10 @@ export function AdminPanel({ programs }) {
       </section>
       <section className="simple-card">
         <div className="section-heading"><div><span className="card-label">ADMIN</span><h3>Workset users</h3></div></div>
-        <div className="admin-user-list">{users.map(user=><button className="admin-user-row" key={user.user_id} onClick={()=>openUser(user)}>
-          <div><strong>{user.display_name||'Unnamed user'}</strong><span>{user.email}</span></div>
-          <div><strong>{user.workout_count||0} workouts</strong><span>{fmtDate(user.last_workout)}</span></div>
+        <label><input type="checkbox" checked={showGuests} onChange={e=>setShowGuests(e.target.checked)}/> Show zero-workout guests (including inactive guests)</label>
+        <div className="admin-user-list">{visibleAdminUsers(users,showGuests).map(user=><button className="admin-user-row" key={user.user_id} onClick={()=>openUser(user)}>
+          <div><strong>{userLabel(user)}</strong><span>{user.email}</span></div>
+          <div><strong>{workoutCountLabel(user.workout_count)}</strong><span>{fmtDate(user.last_workout)}</span></div>
         </button>)}</div>
         {!users.length&&<div className="empty-state">No users returned.</div>}
       </section>
@@ -2176,8 +2198,8 @@ export function AdminPanel({ programs }) {
       else closeUserDetail()
     }}>← All users</button>
     <section className="profile-card">
-      <span className="card-label">COACH MODE</span><h2>{selected.display_name||'Unnamed user'}</h2><p>{selected.email}</p>
-      <div className="admin-meta"><span>{selected.workout_count||0} workouts</span><span>{Number(selected.total_volume||0).toLocaleString()} lb tracked volume</span><span>Last: {fmtDate(selected.last_workout)}</span></div>
+      <span className="card-label">COACH MODE</span><h2>{userLabel(selected)}</h2><p>{selected.email}</p>
+      <div className="admin-meta"><span>{workoutCountLabel(selected.workout_count)}</span><span>{Number(selected.total_volume||0).toLocaleString()} lb tracked volume</span><span>Last: {fmtDate(selected.last_workout)}</span></div>
     </section>
 
     <section className="simple-card">
@@ -2221,6 +2243,7 @@ export function AdminPanel({ programs }) {
       <button className="danger-button" onClick={resetUserTraining}>Reset workouts + 1RMs</button>
     </section>
 
+    <section className="simple-card danger-card"><h3>Delete user</h3><p>{deletionPreviewEnabled?'Staging only: requests require operator fulfillment.':'Deletion fulfillment is not enabled in production.'}</p><button type="button" className="danger-button" disabled={!deletionPreviewEnabled||deleteBusy} onClick={requestAdminDeletion}>Request user deletion</button></section>
     {editSession&&<section className="builder-card session-editor">
       <span className="card-label">EDIT COMPLETED SESSION</span>
       <label>Title<input value={editSession.title||''} onChange={e=>setEditSession(v=>({...v,title:e.target.value}))}/></label>
