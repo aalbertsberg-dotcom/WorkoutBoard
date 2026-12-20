@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {communityCompletionPost} from '../src/communityWorkoutShare.js'
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8')
 test('program community is reachable from a specific program preview',()=>{
@@ -23,10 +24,18 @@ test('cohort activity looks up only shared posts for this exact program',()=>{
 test('new community posts carry actual finish timestamps and workout weeks',()=>{
   const runner=read('src/productFeatures.jsx')
   const app=read('src/App.jsx')
-  assert.match(runner,/if\(communityProfile\?\.community_opt_in\)/)
-  assert.match(runner,/program_key:planned.workout\?\.tracking_program_key\|\|null/)
+  assert.match(runner,/communityConsent:communityCompletionConsent\(communityUser,communityProfile\)/)
   assert.match(runner,/week:planned.source_week\|\|null/)
   assert.match(runner,/completed_at:now/)
+  const completed='2026-12-20T15:00:00Z'
+  const row={id:'session',user_id:'member',title:'Squat Day',week:4,program:'Training',completed_at:completed,session_date:'2026-12-20'}
+  const plan={workout:{tracking_program_key:'plan-1'}}
+  const profile={id:'member',community_opt_in:true}
+  const post=communityCompletionPost(row,profile,{bodyweight:false},plan)
+  assert.equal(post.summary.program_key,'plan-1')
+  assert.equal(post.summary.week,4)
+  assert.equal(post.summary.completed_at,completed)
+  assert.equal(communityCompletionPost(row,{...profile,community_opt_in:false},{bodyweight:false},plan),null)
   assert.match(app,/if \(complete && durableSession && profile\?\.community_opt_in\)/)
   assert.match(app,/program_key:'classic:'\+workoutProgramId/)
   assert.match(app,/week,\s+completed_at:now/)
