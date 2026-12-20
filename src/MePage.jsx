@@ -1,9 +1,9 @@
+import {AccountDeletionRequest} from './AccountDeletionRequest.jsx'
 import GuestEmailBanner from './GuestEmailBanner.jsx'
 import {isGuestAccount,guestDisplayLabel} from './guestOnboarding.js'
 import PrivacyPolicyLink from './PrivacyPolicyLink.jsx'
 import CommunitySharingControl from './CommunitySharingControl.jsx'
 import WorkoutConflictRecovery from './WorkoutConflictRecovery.jsx'
-import AccountDeletionPanel from './AccountDeletionPanel.jsx'
 import {deletionPreviewEnabled} from './useAccountAccess.js'
 import {BlockedMembers} from './BlockMember.jsx'
 import {FeedbackPanel} from './platform'
@@ -355,7 +355,8 @@ export default function MePage({
         {isGuestAccount(session.user)?<GuestEmailBanner key={session.user.id} session={session} appUrl={appUrl}/>:<AccountSecurityPanel session={session} appUrl={appUrl}/>}
         <div className="me-inner-card"><h4>Privacy &amp; your data</h4><p>Review how WorkSet handles your information and your account choices.</p><PrivacyPolicyLink/>{!isGuestAccount(session.user)&&<CommunitySharingControl profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>}</div>
         {!deletionPreviewEnabled&&<div className="me-inner-card"><h4>Delete account</h4><p>Account deletion fulfillment is currently restricted to staging.</p></div>}
-        {!isGuestAccount(session.user)&&deletionPreviewEnabled&&accountAccess&&<AccountDeletionPanel key={session.user.id} request={accountAccess.request} onStatusChange={accountAccess.onStatusChange}/>}
+        {!isGuestAccount(session.user)&&deletionPreviewEnabled&&<AccountDeletionRequest key={session.user.id} userId={session.user.id}/>}
+        {isGuestAccount(session.user)&&deletionPreviewEnabled&&<p>Guest deletion requires staging verification; no automatic cleanup is enabled.</p>}
         {!isGuestAccount(session.user)&&<BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/>}
       </MeSection>
       <MeSection id="app-data" title="App & Data"
