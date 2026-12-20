@@ -193,6 +193,10 @@ export function PlatformProgress({
   const [communityDeleteId,setCommunityDeleteId] = useState(null)
   const [communityDeleteBusy,setCommunityDeleteBusy] = useState(false)
 
+  const bodyweightSaveLock=useRef(null)
+  const bodyweightOwner=useRef(session?.user?.id)
+  bodyweightOwner.current=session?.user?.id
+  const [bodyweightSave,setBodyweightSave]=useState({owner:null,busy:false})
   const communityLoadVersion=useRef(0)
   const loadData = async () => {
     if (!session?.user) return
@@ -288,9 +292,24 @@ export function PlatformProgress({
   }
 
   const toggleBodyweight = async enabled => {
-    if(!session?.user)return
-    const {error}=await supabase.from('profiles').update({community_share_bodyweight:enabled,updated_at:new Date().toISOString()}).eq('id',session.user.id)
-    if(!error)setProfile(v=>({...v,community_share_bodyweight:enabled}))
+    const owner=session?.user?.id
+    if(!owner||session.user.is_anonymous!==false||profile?.id!==owner||profile.community_opt_in!==true||bodyweightSaveLock.current||typeof enabled!=='boolean')return
+    const token={owner}
+    bodyweightSaveLock.current=token
+    setBodyweightSave({owner,busy:true})
+    setMessage('')
+    try{
+      const {data,error}=await supabase.from('profiles').update({community_share_bodyweight:enabled,updated_at:new Date().toISOString()})
+        .eq('id',owner).select('id,community_share_bodyweight').maybeSingle()
+      if(bodyweightOwner.current!==owner)return
+      if(error||data?.id!==owner||data.community_share_bodyweight!==enabled)throw Error('Preference not confirmed')
+      setProfile(v=>v?.id===owner?{...v,community_share_bodyweight:enabled}:v)
+      setMessage(enabled?'Bodyweight sharing is on for future workout summaries.':'Bodyweight sharing is off for future workout summaries.')
+    }catch{
+      if(bodyweightOwner.current===owner)setMessage('Bodyweight preference could not be confirmed. Reopen Community to verify before sharing.')
+    }finally{
+      if(bodyweightSaveLock.current===token){bodyweightSaveLock.current=null;setBodyweightSave({owner,busy:false})}
+    }
   }
 
   const now=Date.now()
@@ -845,7 +864,7 @@ export function PlatformProgress({
       </>}    </>:<>
       {ready===false?<div className="setup-needed"><span className="card-label">PLATFORM UPDATE NEEDED</span><h2>Community is ready in the app</h2><p>Run the platform-foundation SQL migration once to enable it.</p></div>:<>
         <CommunitySharingControl compact profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>
-        {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>Off unless you explicitly enable it.</span></div><input type="checkbox" checked={Boolean(profile?.community_share_bodyweight)} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
+        {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>Off unless you explicitly enable it.</span></div><input type="checkbox" checked={profile?.community_share_bodyweight===true} disabled={bodyweightSave.owner===session?.user?.id&&bodyweightSave.busy} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
         {message&&<div className="status-message">{message}</div>}
         <div className="community-feed">{community.filter(item=>profile?.community_opt_in||item.user_id!==session?.user?.id).map(item=><article className="community-card" key={item.id}>
           <div className="community-card-head">{item.user_id!==session?.user?.id?<button type="button" className="community-profile-link" onClick={()=>setCommunityMember(item)}>{item.display_name||'WorkSet member'}</button>:<strong>{item.display_name}</strong>}<span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
