@@ -39,10 +39,13 @@ export default function LiveSessionRecaps({session}){
     return()=>clearInterval(timer)
   },[userId,open,refresh])
 
-  const finishedFor=row=>new Set(results.filter(result=>result.session_id===row.id&&result.completed_at).map(result=>result.user_id))
+  const finishedFor=row=>new Set(results.filter(result=>result.session_id===row.id&&result.completed_at&&people.some(person=>person.session_id===row.id&&person.user_id===result.user_id)).map(result=>result.user_id))
   const ended=row=>row.status==='completed'||Boolean(row.completed_at)||['cancelled','ended','closed'].includes(row.status)
-  const archived=row=>ended(row)&&people.some(person=>person.session_id===row.id&&!finishedFor(row).has(person.user_id))||
-    (ended(row)&&!finishedFor(row).size)
+  const archived=row=>{
+    if(!ended(row))return false
+    const finished=finishedFor(row)
+    return !finished.size||people.some(person=>person.session_id===row.id&&!finished.has(person.user_id))
+  }
   const activeRecaps=sessions.filter(row=>!archived(row))
   const archivedRecaps=sessions.filter(archived)
   const renderRecap=row=>{
@@ -63,7 +66,7 @@ export default function LiveSessionRecaps({session}){
     </article>
   }
 
-  return <details className="today-collapsible program-live-recaps" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
+  return <details className="today-collapsible program-live-recaps" open={open} onToggle={e=>{if(e.target===e.currentTarget)setOpen(e.currentTarget.open)}}>
     <summary><span><b>Your Live workout recaps</b><small>One updating recap per shared session, only visible to participants</small></span></summary>
     <div className="program-live-recaps-inner">
       {loading&&!sessions.length&&<p className="helper-text">Loading sessions…</p>}
