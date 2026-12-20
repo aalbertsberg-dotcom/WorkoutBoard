@@ -10241,3 +10241,45 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .wod-template-card ol,.wod-confirm-preview ol{margin:0;padding-left:22px;display:grid;gap:5px}
 .wod-status{width:max-content;max-width:100%;border:1px solid #526b83;background:#19283b;padding:3px 8px;border-radius:20px;font-size:11px;text-transform:capitalize}
 .wod-studio progress{width:100%}
+
+/* Batch G: analytics only. Keep existing muted WorkSet palette and full-width mobile charts. */
+.app .batch-g-progress-tabs{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:6px!important;overflow:visible!important;margin:0 0 4px}
+.app .batch-g-progress-tabs button{min-width:0!important;min-height:44px!important;font-size:12px!important;padding:7px 3px!important;white-space:normal!important;line-height:1.2;overflow-wrap:normal}
+.app .batch-g-progress-tabs button.active{background:#31472f;border-color:#78965b;color:#e2f4d1}
+@media(max-width:560px){.app .batch-g-progress-tabs{grid-template-columns:repeat(6,minmax(0,1fr))!important}.app .batch-g-progress-tabs button{grid-column:span 2}.app .batch-g-progress-tabs button:nth-child(n+4){grid-column:span 3}}
+.analytics-overview-summary{background:linear-gradient(135deg,#304050,#263343);border-color:#506178}
+.analytics-overview-title,.analytics-chart-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;min-width:0}
+.analytics-overview-title h3,.analytics-chart-heading h3{margin:0;font-size:17px;line-height:1.3}
+.analytics-overview-title>small,.analytics-chart-heading p{color:#b7c8dc;font-size:12px;margin:4px 0 0;line-height:1.4}
+.analytics-overview-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px;margin-top:14px}
+.analytics-overview-metrics>div,.analytics-strength-snapshot>div{display:grid;gap:3px;min-width:0}
+.analytics-overview-metrics span,.analytics-strength-snapshot span{color:#bbcbdd;font-size:12px}
+.analytics-overview-metrics strong{font-size:clamp(18px,4.5vw,25px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#eaf2fa}
+.analytics-overview-metrics small{font-size:11px;color:#bacbdb;line-height:1.35}
+.analytics-range,.analytics-lift-filter{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.analytics-range button,.analytics-lift-filter button{flex:1 1 auto;min-height:44px;border:1px solid #52677e;border-radius:9px;background:#26374a;color:#dbe6f4;padding:6px 10px;font-size:12px;font-weight:700}
+.analytics-range button.active,.analytics-lift-filter button.active{background:#334d3a;border-color:#88a56f;color:#e4f3d4}
+.batch-g-chart{display:grid;gap:12px;min-width:0;overflow:hidden}
+.analytics-chart-heading>strong{flex-shrink:0;max-width:48%;text-align:right;font-size:19px;overflow-wrap:anywhere;color:#dbe9fa}
+.weekly-trend-plot{display:grid;grid-template-columns:repeat(var(--trend-columns),minmax(0,1fr));align-items:stretch;gap:3px;min-width:0}
+.weekly-trend-column{display:grid;grid-template-rows:128px 30px;gap:5px;min-width:0;background:none;border:0;padding:0;cursor:pointer;color:#b6c8dd;align-items:end}
+.weekly-trend-track{height:128px;display:flex;align-items:end;justify-content:center;background:repeating-linear-gradient(to top,transparent 0px,transparent 31px,#61708944 31px,#61708944 32px);border-bottom:1px solid #5b6c82;min-width:0}
+.weekly-trend-track>span{display:block;width:78%;max-width:38px;border-radius:4px 4px 0 0;background:#759bc8}
+.trend-activeDays .weekly-trend-track>span{background:#8eac76}
+.trend-miles .weekly-trend-track>span,.trend-minutes .weekly-trend-track>span,.trend-steps .weekly-trend-track>span{background:#78b2af}
+.weekly-trend-column.partial .weekly-trend-track>span{background:repeating-linear-gradient(135deg,#8ea2b6 0 4px,#63778b 4px 8px)}
+.weekly-trend-column.selected .weekly-trend-track{outline:1px solid #c4d4e6;outline-offset:-1px;border-radius:4px}
+.weekly-trend-column:focus-visible{outline:2px solid #c4e0af;outline-offset:2px}
+.weekly-trend-column small{font-size:10px;line-height:1.2;align-self:start;overflow-wrap:anywhere}
+.weekly-trend-selection{display:flex;justify-content:space-between;gap:8px;align-items:center;background:#1b2b3e;border:1px solid #43596e;padding:9px;border-radius:8px;font-size:12px}
+.weekly-trend-selection strong{font-variant-numeric:tabular-nums}
+.analytics-comparison{margin:0;font-size:12px;line-height:1.5;color:#c3d4e7}
+.analytics-strength-snapshot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border-top:1px solid #53647a;padding-top:10px}
+.analytics-strength-snapshot strong{font-size:15px;overflow-wrap:anywhere}
+.analytics-axis-label{fill:#b7c9de;font-size:14px}
+.analytics-history-entry{width:100%;min-height:44px}
+.analytics-data-notice{background:#2b3847;border-radius:8px;padding:10px}
+.analytics-inline-link{font-size:12px;min-height:44px;flex-shrink:0}
+.progress-page .consistency-card summary{cursor:pointer;line-height:1.4;font-size:13px;font-weight:700}
+.progress-page .consistency-card[open] summary{margin-bottom:10px}
+@media(max-width:380px){.weekly-trend-plot{gap:2px}.weekly-trend-column small{font-size:9px}.analytics-chart-heading>strong{font-size:16px}}
