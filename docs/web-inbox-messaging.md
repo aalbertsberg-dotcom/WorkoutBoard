@@ -13,6 +13,8 @@ Notifications and messages are protected by per-user/member RLS. Private group s
 
 ## Enable WorkSet email using aalbertsberg.us
 
+For Auth SMTP, SPF/DKIM/DMARC and recipient-header acceptance, see [WorkSet email deliverability](email-deliverability.md).
+
 WorkSet's `workset-invite-email` Supabase Edge Function is already deployed. It sends through **Resend**. Supabase Auth's SMTP settings are not automatically used for these invitations.
 
 1. Open your existing Resend account → Domains. If `aalbertsberg.us` is not yet verified there, add it and publish the exact DKIM/SPF (and any other) DNS records Resend gives you. Preserve existing MX and unrelated DNS records.
