@@ -2549,6 +2549,40 @@ test('Batch A shares one WOD identity across Today and Together and preserves Ba
  await expect(page.getByRole('button',{name:'Community',exact:true})).toHaveAttribute('aria-pressed','true')
 })
 
+test('Community keeps ended unfinished recaps collapsed without hiding completed sessions',async({page})=>{
+ await signedIn(page,{withCommunity:true})
+ const active='00000000-0000-4000-8000-000000000501',ended='00000000-0000-4000-8000-000000000502',completed='00000000-0000-4000-8000-000000000503'
+ const ids=[active,ended,completed]
+ await page.route(/\/rest\/v1\/(session_participants|shared_sessions|session_results)\?/,async route=>{
+  const req=route.request(),url=new URL(req.url()),select=url.searchParams.get('select')
+  let rows
+  if(url.pathname.endsWith('/session_participants')&&select==='session_id')rows=ids.map(session_id=>({session_id}))
+  else if(url.pathname.endsWith('/session_participants')&&select==='session_id,user_id,display_name')rows=ids.map(session_id=>({session_id,user_id:userId,display_name:'Test Athlete'}))
+  else if(url.pathname.endsWith('/shared_sessions')&&select==='id,program,week,lift,status,created_at,completed_at')rows=[
+   {id:active,program:'Active session',week:1,lift:'Squat',status:'active',created_at:'2026-12-20T10:00:00Z'},
+   {id:ended,program:'Ended session',week:1,lift:'Squat',status:'completed',created_at:'2026-12-19T10:00:00Z',completed_at:'2026-12-19T11:00:00Z'},
+   {id:completed,program:'Completed session',week:1,lift:'Squat',status:'completed',created_at:'2026-12-18T10:00:00Z',completed_at:'2026-12-18T11:00:00Z'}
+  ]
+  else if(url.pathname.endsWith('/session_results')&&select==='session_id,user_id,total_volume,completed_at')rows=[{session_id:completed,user_id:userId,total_volume:500,completed_at:'2026-12-18T11:00:00Z'}]
+  else return route.fallback()
+  if(req.method()==='OPTIONS')return route.fallback()
+  await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(rows)})
+ })
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ const recaps=page.locator('.program-live-recaps')
+ await recaps.locator(':scope > summary').click()
+ await expect(recaps.getByText('Active session · Week 1 · Squat')).toBeVisible()
+ await expect(recaps.getByText('Completed session · Week 1 · Squat')).toBeVisible()
+ const archive=recaps.locator('.program-live-recaps-archive')
+ await expect(archive.locator('summary')).toHaveText('Ended / unfinished sessions (1)')
+ await expect(archive.getByText('Ended session · Week 1 · Squat')).not.toBeVisible()
+ await archive.locator('summary').click()
+ await expect(archive.getByText('Ended session · Week 1 · Squat')).toBeVisible()
+ await expect(archive.getByText('0 of 1 finished')).toBeVisible()
+ await expect(recaps).toHaveAttribute('open','')
+})
+ 
 test('Batch A Community privacy syncs across settings and feed and moderation is behind the profile',async({page})=>{
  const {communityWrites}=await signedIn(page,{withCommunity:true})
  await page.getByRole('button',{name:'Me',exact:true}).click()
