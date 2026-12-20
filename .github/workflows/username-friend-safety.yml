@@ -1,0 +1,33 @@
+name: WorkSet username friendship safety SQL
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/username-friend-requests.sql'
+      - 'tests/sql/username-friend-requests.sql'
+      - 'tests/sql/start-ci-postgres.sh'
+      - 'src/UsernameFriendPanel.jsx'
+      - 'src/usernameFriends.js'
+      - '.github/workflows/username-friend-safety.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/username-friend-requests.sql'
+      - 'tests/sql/username-friend-requests.sql'
+      - '.github/workflows/username-friend-safety.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  username-friends:
+    runs-on: ubuntu-24.04
+    env:
+      PGPORT: 55432
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start isolated PostgreSQL
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Test username and friendship authorization
+        env:
+          PGPASSWORD: test-only
+        run: psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/username-friend-requests.sql
