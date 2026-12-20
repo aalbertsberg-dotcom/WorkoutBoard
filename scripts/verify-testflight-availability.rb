@@ -23,11 +23,15 @@ def get(path,params={})
   raise "App Store Connect read failed (HTTP #{response.code})" unless response.is_a?(Net::HTTPSuccess)
   JSON.parse(response.body)
 end
+preflight=ARGV.first=='--previous-build'
+abort 'Usage: --previous-build VERSION BUILD' if preflight&&ARGV.length!=3
+abort 'Unknown arguments' unless preflight||ARGV.empty?
 version=JSON.parse(File.read('package.json')).fetch('version')
 build_number=ENV.fetch('GITHUB_RUN_NUMBER')
+version,build_number=ARGV[1],ARGV[2] if preflight
 app=get('apps',{'filter[bundleId]'=>'com.workset.mobile'}).fetch('data').first
 abort 'WorkSet app not found in App Store Connect' unless app
-40.times do
+(preflight ? 1 : 40).times do
   response=get('builds',{'filter[app]'=>app.fetch('id'),'filter[version]'=>build_number,'include'=>'preReleaseVersion,buildBetaDetail','limit'=>'100'})
   included=response.fetch('included',[])
   build=response.fetch('data').find do |item|
@@ -39,13 +43,23 @@ abort 'WorkSet app not found in App Store Connect' unless app
     detail_id=build.dig('relationships','buildBetaDetail','data','id')
     detail=included.find{|row|row['type']=='buildBetaDetails'&&row['id']==detail_id}
     internal=detail&.dig('attributes','internalBuildState')
-    puts "TestFlight #{version} (#{build_number}): processing=#{processing}, internal=#{internal||'unknown'}"
+    external=detail&.dig('attributes','externalBuildState')
+    puts "TestFlight #{version} (#{build_number}): processing=#{processing}, internal=#{internal||'unknown'}, external=#{external||'unknown'}"
+    if preflight
+      # Fail closed if the prior build still needs review/compliance or the status is unknown.
+      # No mutation of existing review, compliance answers, groups or testers.
+      allowed_external=%w[READY_FOR_BETA_SUBMISSION READY_FOR_BETA_TESTING IN_BETA_TESTING]
+      abort 'Previous TestFlight build requires attention; new upload held.' unless processing=='VALID'&&internal=='IN_BETA_TESTING'&&allowed_external.include?(external)
+      puts 'Previous TestFlight build is available internally and not awaiting beta review.'
+      exit 0
+    end
     if processing=='VALID'&&internal=='IN_BETA_TESTING'
       puts "Confirmed TestFlight internal beta availability for #{version} (#{build_number})."
       exit 0
     end
     abort "Apple requires attention: #{processing}/#{internal}" if %w[FAILED INVALID].include?(processing)||%w[PROCESSING_EXCEPTION MISSING_EXPORT_COMPLIANCE EXPIRED].include?(internal)
   else
+    abort 'Previous TestFlight build could not be verified; new upload held.' if preflight
     puts "Waiting for Apple to index #{version} (#{build_number})."
   end
   sleep 30
