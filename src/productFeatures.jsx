@@ -1,3 +1,4 @@
+import {communityCompletionConsent} from './communityWorkoutShare.js'
 import WorkoutSetTile from './WorkoutSetTile.jsx'
 import ExerciseFeedback from './ExerciseFeedback.jsx'
 import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
@@ -175,7 +176,7 @@ function scrollFocusedWorkoutCard(index,shouldScroll=()=>true){
  }))
 }
 
-export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessionId=null,partnerOneRms={},oneRepMaxes={},onSaveOneRm=null,cancelRequestToken=0}) {
+export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessionId=null,partnerOneRms={},oneRepMaxes={},onSaveOneRm=null,cancelRequestToken=0,communityUser=null,communityProfile=null}) {
   const [workout,setWorkout]=useState(()=>{
     let cached=null
     try {
@@ -1045,6 +1046,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
         completionGroup:planned.id,
         table:'training_sessions',
         payload:finishPayload(generatedSessionId),
+        communityConsent:communityCompletionConsent(communityUser,communityProfile),
         onConflict:'id',
         dedupeKey:'training:'+generatedSessionId,
         baseRevision:{kind:'insert'},
@@ -1078,36 +1080,6 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
       }catch{/* durable batch remains available for retry */}
     }
     const trainingSessionId=generatedSessionId
-    if(!pending){
-      try{
-      if(trainingSessionId){
-        const {data:communityProfile}=await supabase.from('profiles')
-          .select('display_name,community_opt_in,community_display_name,community_share_bodyweight')
-          .eq('id',planned.user_id).maybeSingle()
-        if(communityProfile?.community_opt_in){
-          await supabase.from('community_activity').upsert({
-            user_id:planned.user_id,
-            training_session_id:trainingSessionId,
-            display_name:communityProfile.community_display_name||communityProfile.display_name||'Member',
-            activity_date:planned.scheduled_date,
-            title:planned.title,
-            summary:{
-              program:planned.source_program_name||'Custom workout',
-              program_key:planned.workout?.tracking_program_key||null,
-              week:planned.source_week||null,
-              completed_at:now,
-              lift:planned.source_day||null,
-              volume:Math.round(totalVolume),
-              estimated_1rm:challengeTestEstimate||bestEstimated1rm||null,
-              exercises:completedExercises,
-              sets:completedSets,
-              bodyweight:communityProfile.community_share_bodyweight ? (Number(workout.bodyweight||0)||null) : null
-            }
-          },{onConflict:'training_session_id'})
-        }
-      }
-      }catch{/* optional community sharing must not undo a confirmed workout */}
-    }
     await clearWorkoutDraft(planned.user_id,planned.id)
     clearWorkoutFocus(planned.user_id,planned.id)
     setSaveState(pending?'Saved offline':'Saved')
