@@ -36,9 +36,9 @@ Resolve-DnsName "rsend.$domain" -Type CNAME -Server 1.1.1.1 -DnsOnly
 Resolve-DnsName "send.$domain" -Type TXT -Server 1.1.1.1 -DnsOnly
 ```
 
-Repeat using 8.8.8.8 if resolvers disagree; compare CNAME targets and DKIM TXT to the Resend dashboard. Verify domain status and sending enabled in Resend. A root TXT SPF query may show a different provider or none; the actual envelope sender and DKIM signature determine alignment. Check actual message headers rather than assuming SPF on the root is required for WorkSet. The provider dashboard and recipient authentication results are acceptance criteria, not merely the presence of records.
+Repeat using 8.8.8.8 if resolvers disagree; compare CNAME targets and DKIM TXT to the Resend dashboard. Verify domain status and sending enabled in Resend. A root TXT SPF query may show a different provider or none; the actual envelope sender and DKIM signature determine alignment. Check actual message headers rather than assuming SPF on the root is required for WorkSet. The provider dashboard and recipient authentication results are useful for diagnosing deliverability, beyond the presence of records.
 
-## Transactional delivery acceptance (owner-run after DNS)
+## Transactional delivery verification (reference for future troubleshooting)
 
 1. Confirm production Authentication > Emails > SMTP Settings: custom SMTP enabled; sender WorkSet / workset@aalbertsberg.us; host smtp.resend.com, port 465, username resend. Do not display or reset password.
 2. In Resend domain settings verify sending and disable open/click tracking for Auth mail if not already off (separate owner-approved configuration action). Tracking can rewrite single-use verification links. Do not change Auth redirect allowlists during DNS verification.
@@ -46,7 +46,9 @@ Repeat using 8.8.8.8 if resolvers disagree; compare CNAME targets and DKIM TXT t
 4. In Resend email details verify Delivered (not just Accepted/Sent) and inspect Deliverability Insights. In the recipient's original message headers confirm SPF=pass, DKIM=pass, DMARC=pass, visible From workset@aalbertsberg.us; DKIM d=aalbertsberg.us or aligned domain and/or SPF envelope domain aligned. Record inbox/junk placement separately; authentication does not guarantee inbox delivery. Redact recipients, verification URLs, tokens and other private message data.
 5. Check delivery/bounce/complaint diagnostics if a message still goes to spam; do not repeatedly resend or change secrets. A separate invitation test can verify the Resend API path with an opted-in test recipient.
 
-Status: DNS presence and return-path SPF resolution confirmed from owner-provided PowerShell output. No DNS edits needed based on the observed records. Provider dashboard and actual message authentication/inbox placement remain to be confirmed. No secrets or production data modified; no deployment required for docs.
+## Closeout — December 20, 2026
+
+Accepted by the project owner: DNS presence and return-path SPF resolution confirmed from PowerShell output; Resend domain status Verified / Forge Ready; previous successful account verification and password reset tests accepted, together with the previously accepted guest email upgrade. Owner explicitly waived repeat header screenshots and manual testing for this item. Individual message SPF/DKIM/DMARC authentication results and inbox placement were not independently rechecked during this closeout; DNS configuration and provider readiness are verified, not a guarantee of inbox delivery. No DNS, SMTP, secret or production data modifications; account deletion, admin deletion and automatic guest cleanup remain disabled. Documentation only, no application deployment required. Issue #148 email deliverability setup accepted as complete.
 
 References:
 - https://supabase.com/docs/guides/auth/auth-smtp
