@@ -19,7 +19,8 @@ export default function UsernameFriendPanel({session,onChanged}){
   const revision=++generation.current
   lock.current=false
   setMine(null);setLoaded(false);setResult(null);setClaim('');setSearch('');setMessage('');setBusy(false)
-  if(!verified||navigator.onLine===false)return
+  if(!verified)return
+  if(navigator.onLine===false){setMessage('Reconnect to manage usernames and friend requests.');return}
   const load=async()=>{
    try{
     const {data,error}=await supabase.rpc('workset_username_friend',{p_action:'mine',p_username:null})
