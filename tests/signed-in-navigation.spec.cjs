@@ -3047,3 +3047,46 @@ test('Batch G history opens trends directly and keeps history back navigation',a
  await page.getByRole('button',{name:'← Back'}).first().click()
  await expect(page.locator('.app-header h1')).toHaveText('History')
 })
+
+test('Verified member chooses a username, searches exact handle and sends a pending request',async({page})=>{
+ await signedIn(page)
+ let mine=null,pending=false
+ const calls=[]
+ await page.route(/\/rest\/v1\/rpc\/workset_username_friend(?:\?|$)/,async route=>{
+   const req=route.request()
+   if(req.method()==='OPTIONS')return route.fallback()
+   const {p_action,p_username}=req.postDataJSON()
+   calls.push([p_action,p_username])
+   let body
+   if(p_action==='mine')body={status:'ok',username:mine}
+   else if(p_action==='claim'){mine=p_username;body={status:'claimed',username:mine}}
+   else if(p_username===mine)body={status:'self'}
+   else if(p_username!=='training-partner')body={status:'unavailable'}
+   else if(p_action==='send'){pending=true;body={status:'outgoing',username:p_username}}
+   else body={status:pending?'outgoing':'found',username:p_username}
+   await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(body)})
+ })
+ await page.getByRole('button',{name:'Together',exact:true}).first().click()
+ await page.getByRole('button',{name:'Friends & Live',exact:true}).click()
+ await page.getByRole('button',{name:'+ Friend',exact:true}).click()
+ const panel=page.getByRole('region',{name:'Find friends by username'})
+ const own=panel.getByLabel('Your username',{exact:true})
+ await expect(own).toBeVisible()
+ await own.fill('Guest-0208080A')
+ await expect(panel.getByRole('button',{name:'Choose username'})).toBeDisabled()
+ await own.fill('My-Handle')
+ await panel.getByRole('button',{name:'Choose username'}).click()
+ await expect(panel.getByText('@my-handle',{exact:true})).toBeVisible()
+ const input=panel.getByLabel("Friend's exact username")
+ await input.fill('@my-handle')
+ await panel.getByRole('button',{name:'Find username'}).click()
+ await expect(panel.getByRole('status')).toHaveText('You cannot add yourself.')
+ await input.fill('@Training-Partner')
+ await panel.getByRole('button',{name:'Find username'}).click()
+ await expect(panel.getByText('@training-partner',{exact:true})).toBeVisible()
+ await panel.getByRole('button',{name:'Send friend request'}).click()
+ await expect(panel.getByRole('status')).toHaveText('Friend request pending.')
+ await expect(panel.getByRole('button',{name:'Send friend request'})).toHaveCount(0)
+ await expect(page.getByLabel("Friend's email")).toBeVisible()
+ expect(calls).toEqual([['mine',null],['claim','my-handle'],['lookup','my-handle'],['lookup','training-partner'],['send','training-partner']])
+})
