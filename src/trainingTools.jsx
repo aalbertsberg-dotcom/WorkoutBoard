@@ -33,9 +33,11 @@ export function TrainingTimer({activeTab='today'}) {
   const [modeMessage,setModeMessage]=useState('')
   const [beatsRunning,setBeatsRunning]=useState(false)
   const [beatsTempo,setBeatsTempo]=useState(120)
-  // Keep the BPM controls visible on Start. The user may collapse them
-  // manually; that is when the floating active-timer button is useful.
+  // The imperative guard must update in the Start/Stop event itself,
+  // not after React commits the header's visible active state.
+  const beatsActiveRef=useRef(false)
   const onBeatsActive=useCallback(active=>{
+    beatsActiveRef.current=active
     setBeatsRunning(active)
   },[])
   const [running,setRunning]=useState(false)
@@ -187,7 +189,7 @@ export function TrainingTimer({activeTab='today'}) {
   const startRest=(seconds=restSeconds,keepOpen=false)=>{
     // An auto-rest event must not replace an ongoing AMRAP/EMOM/Metcon workout.
     const state=restGuardRef.current
-    if((state?.running||state?.beatsRunning||state?.elapsed>0)&&state?.mode!=='Rest')return
+    if(beatsActiveRef.current||(state?.mode!=='Rest'&&(state?.running||state?.elapsed>0)))return
     setMode('Rest');setRestSeconds(seconds);localStorage.setItem('wb-rest-seconds',String(seconds))
     setElapsed(0);baseElapsed.current=0;startAt.current=Date.now();endBeeped.current=false;setRunning(true);setExpanded(keepOpen)
   }
@@ -213,7 +215,7 @@ export function TrainingTimer({activeTab='today'}) {
   const timerActive=timerIsActive({running,beatsRunning,mode})
   const switchMode=next=>{
     if(mode===next)return
-    if(!canSwitchTimerMode({running,beatsRunning,elapsed})){
+    if(!canSwitchTimerMode({running,beatsRunning:beatsActiveRef.current,elapsed})){
       setModeMessage('Pause and reset the current timer before switching modes.')
       setExpanded(true)
       return

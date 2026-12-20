@@ -65,17 +65,19 @@ self.addEventListener('fetch', event => {
   }
 
   // Never cache REST/API replies, account data, query results or version.json.
-  if(!/^(?:assets\/[a-zA-Z0-9_./-]+\.(?:js|css|wasm)|manifest\.webmanifest|icon\.svg|workset-icon-v1-[a-zA-Z0-9-]+\.png)$/.test(relative))return
+  // OCR files are versioned, same-origin and cached only when scanning is requested.
+  const ocr=/^ocr-v6\/(?:worker\.min\.js|eng\.traineddata\.gz|tesseract-core(?:-simd)?(?:-lstm)?\.wasm(?:\.js)?)$/.test(relative)
+  if(!ocr&&!/^(?:assets\/[a-zA-Z0-9_./-]+\.(?:js|css|wasm)|manifest\.webmanifest|icon\.svg|workset-icon-v1-[a-zA-Z0-9-]+\.png)$/.test(relative))return
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE)
     // Hashed build assets are immutable. No repeated radio/network work.
-    if(relative.startsWith('assets/')){
+    if(ocr||relative.startsWith('assets/')){
       const hit=(await cache.match(event.request))||(await caches.match(event.request))
       if(hit)return hit
     }
     try{
       const response=await fetch(event.request)
-      if(response.ok&&(!relative.startsWith('assets/')||!response.headers.get('content-type')?.includes('text/html')))await cache.put(event.request,response.clone())
+      if(response.ok&&(!(ocr||relative.startsWith('assets/'))||!response.headers.get('content-type')?.includes('text/html')))await cache.put(event.request,response.clone())
       return response
     }catch(error){return (await cache.match(event.request))||Response.error()}
   })())

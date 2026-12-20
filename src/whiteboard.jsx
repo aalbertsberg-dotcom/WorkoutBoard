@@ -2,12 +2,16 @@ import {confirmWorkset} from './worksetDialogs'
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabase'
 import { DrawWhiteboard } from './drawWhiteboard'
+import WhiteboardWorkoutStudio from './WhiteboardWorkoutStudio.jsx'
+import {draftFromBoardText} from './reviewedWod.js'
 
 const kinds=['General','Workout Idea','Cue','Goal / PR']
 
-export function WhiteboardPage({session}) {
+export function WhiteboardPage({session,isAdmin=false,onStartWorkout,startError='',initialWorkoutSection=null}) {
   const [notes,setNotes]=useState([])
-  const [view,setView]=useState('draw')
+  const [view,setView]=useState(initialWorkoutSection?'workouts':'draw')
+  const [workoutDraft,setWorkoutDraft]=useState(null)
+  const [workoutRevision,setWorkoutRevision]=useState(0)
   const [loading,setLoading]=useState(true)
   const [message,setMessage]=useState('')
   const [showNew,setShowNew]=useState(false)
@@ -118,9 +122,10 @@ export function WhiteboardPage({session}) {
     <div className="segmented whiteboard-view-tabs">
       <button className={view==='draw'?'active':''} onClick={()=>setView('draw')}>Draw</button>
       <button className={view==='cards'?'active':''} onClick={()=>setView('cards')}>Cards</button>
+      <button className={view==='workouts'?'active':''} onClick={()=>setView('workouts')}>Workouts</button>
     </div>
 
-    {view==='draw' ? <>
+    {view==='workouts'?<WhiteboardWorkoutStudio key={session.user.id+':'+workoutRevision} session={session} isAdmin={isAdmin} onStart={onStartWorkout} startError={startError} initialDraft={workoutDraft} initialSection={initialWorkoutSection||'create'}/>:view==='draw' ? <>
       <section className="whiteboard-draw-intro">
         <div>
           <span className="card-label">DRAW WHITEBOARD</span>
@@ -186,6 +191,7 @@ export function WhiteboardPage({session}) {
           <div className="whiteboard-note-foot">
             <small>{new Date(note.updated_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</small>
             <div>
+              {(note.kind==='Workout Idea'||note.kind==='General')&&<button onClick={()=>{setWorkoutDraft(draftFromBoardText(note.body||'',note.title||'Whiteboard workout'));setWorkoutRevision(v=>v+1);setView('workouts')}}>Review as workout</button>}
               {(note.kind==='Workout Idea'||note.kind==='General')&&<button onClick={()=>planWorkout(note)}>Plan workout</button>}
               {(note.kind==='Workout Idea'||note.kind==='General')&&<button onClick={()=>createProgramDraft(note)}>Program draft</button>}
               <button onClick={()=>setEditing({...note})}>Edit</button>

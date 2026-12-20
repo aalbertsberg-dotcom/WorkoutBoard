@@ -10225,3 +10225,22 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
  .compact-app-header .brand-lockup span{font-size:13px}
  .today-completion-pill{padding-inline:6px;font-size:10px}
 }
+
+/* Batch F: reviewed photo workouts and moderation. */
+.wod-studio{display:grid;gap:12px;min-width:0}
+.wod-studio h2,.wod-studio h3{margin:0}
+.wod-studio-tabs,.wod-studio-actions{display:flex;flex-wrap:wrap;gap:8px}
+.wod-studio-tabs button,.wod-studio-actions button{min-height:44px;flex:1 1 135px}
+.wod-studio-tabs button.active{border-color:#78965b;background:#2d402c;color:#e1f4ce}
+.wod-studio label{display:grid;gap:5px;font-size:13px;font-weight:700;min-width:0}
+.wod-studio :is(input:not([type=checkbox]),select,textarea){box-sizing:border-box;width:100%;min-width:0;max-width:100%}
+.wod-studio textarea{resize:vertical}
+.wod-photo-inputs{display:grid;gap:8px}
+.wod-photo-preview{max-width:100%;max-height:260px;object-fit:contain;background:#101b2d;border-radius:10px}
+.wod-studio .wod-review-check{display:flex;align-items:center;gap:9px;line-height:1.45}
+.wod-review-check input{flex-shrink:0;width:20px;height:20px}
+.wod-confirm-preview,.wod-template-card{display:grid;gap:8px;padding:12px;background:#23364a;border:1px solid #516a82;border-radius:12px;min-width:0;overflow-wrap:anywhere}
+.wod-confirm-preview small,.wod-template-card small{color:#bfd0e3}
+.wod-template-card ol,.wod-confirm-preview ol{margin:0;padding-left:22px;display:grid;gap:5px}
+.wod-status{width:max-content;max-width:100%;border:1px solid #526b83;background:#19283b;padding:3px 8px;border-radius:20px;font-size:11px;text-transform:capitalize}
+.wod-studio progress{width:100%}

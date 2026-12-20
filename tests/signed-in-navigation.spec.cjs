@@ -8,8 +8,8 @@ async function expandTodayCompleted(page){
  if(!await sheet.isVisible())await pill.click()
  await expect(sheet).toBeVisible()
 }
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false}={}){
-  await page.addInitScript(({user,newSignup,tourCompleted})=>{
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false}={}){
+  await page.addInitScript(({user,newSignup,tourCompleted,withGuest})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
     // claims the page and send those fake requests to Vite's HTML fallback.
@@ -27,10 +27,10 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       expires_in:86400*365,
       token_type:'bearer',
       user:{id:user,aud:'authenticated',role:'authenticated',
-        email:'tester@example.test',email_confirmed_at:'2026-01-01T00:00:00Z',
+        email:withGuest?null:'tester@example.test',email_confirmed_at:withGuest?null:'2026-01-01T00:00:00Z',is_anonymous:withGuest,
         created_at:'2026-01-01T00:00:00Z',user_metadata:newSignup?{workset_welcome_tour:1,...(tourCompleted?{workset_welcome_completed:1}:{})}:{},app_metadata:{}}
     }))
-  },{user:userId,newSignup,tourCompleted})
+  },{user:userId,newSignup,tourCompleted,withGuest})
   const scheduleDay=new Date();scheduleDay.setDate(scheduleDay.getDate()+7)
   const localDay=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
   let scheduleRow={id:'00000000-0000-4000-8000-000000000456',user_id:userId,scheduled_date:localDay(scheduleDay),title:'Calendar test workout',status:'planned',workout:{scheduled_explicitly:true,exercises:[]}}
@@ -65,7 +65,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     if(url.includes('/auth/v1/user')){
       const metadata=newSignup?{workset_welcome_tour:1,...(tourCompleted||method==='PUT'?{workset_welcome_completed:1}:{})}:{};
       await route.fulfill({status:200,contentType:'application/json',headers,
-        body:JSON.stringify({id:userId,aud:'authenticated',role:'authenticated',email:'tester@example.test',email_confirmed_at:'2026-01-01T00:00:00Z',user_metadata:metadata,app_metadata:{}})})
+        body:JSON.stringify({id:userId,aud:'authenticated',role:'authenticated',email:withGuest?null:'tester@example.test',email_confirmed_at:withGuest?null:'2026-01-01T00:00:00Z',is_anonymous:withGuest,user_metadata:metadata,app_metadata:{}})})
       return
     }
     if(url.includes('/rest/v1/exercise_name_aliases')){
@@ -425,7 +425,13 @@ test('Today timer offers an optional BPM mode without affecting the rest timer',
   await timer.getByRole('button',{name:'Beats'}).click()
   await expect(timer.getByRole('spinbutton',{name:'Beats per minute'})).toHaveValue('120')
   await timer.getByRole('checkbox',{name:'Sound'}).uncheck()
-  await timer.getByRole('button',{name:'Start beats'}).click()
+  // Dispatch a rest event during the same click, before a passive effect
+  // could propagate the metronome's active flag to the header.
+  await page.evaluate(()=>{
+    const start=Array.from(document.querySelectorAll('.training-timer-panel button')).find(b=>b.textContent==='Start beats')
+    window.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:60}})),{once:true})
+    start.click()
+  })
   // Start stays open so Stop, tempo adjustment, and Sound remain accessible.
   await expect(timer.getByRole('button',{name:'Stop beats'})).toBeVisible()
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:60}})))
@@ -660,9 +666,19 @@ test('Main Board can be cleared after confirmation without deleting a saved boar
   const board=page.locator('.draw-board-section')
   await expect(board).toBeVisible({timeout:15000})
   const clearButton=board.getByRole('button',{name:'Clear Main Board'})
+  const canvas=board.locator('canvas')
+  await expect(canvas).toHaveAttribute('data-loaded','true',{timeout:15000})
   await expect(clearButton).toBeEnabled()
   await board.getByRole('button',{name:'Line'}).click()
-  const rect=await board.locator('canvas').boundingBox()
+  await expect(canvas).toHaveAttribute('data-tool','line')
+  await canvas.scrollIntoViewIfNeeded()
+  const rect=await canvas.boundingBox()
+  // Check that the real pointer coordinates land on the canvas, not a
+  // sticky header or an off-screen portion of the drawing area.
+  await expect.poll(()=>canvas.evaluate(el=>{
+    const r=el.getBoundingClientRect()
+    return document.elementFromPoint(r.x+r.width*.2,r.y+r.height*.25)===el
+  })).toBe(true)
   await page.mouse.move(rect.x+rect.width*.2,rect.y+rect.height*.25)
   await page.mouse.down()
   await page.mouse.move(rect.x+rect.width*.6,rect.y+rect.height*.6,{steps:5})
@@ -2711,4 +2727,129 @@ test('Batch E brand closes the program-day subview and retains the program hero'
  await page.getByRole('button',{name:'Workset home'}).click()
  await expect(hero).toBeVisible()
  await expect(page.locator('.today-program-continue-panel')).toHaveCount(0)
+})
+
+test('Batch F manual review is required before private save and public submission',async({page})=>{
+ await signedIn(page)
+ let writes=[]
+ await page.route(/\/rest\/v1\/workset_wod_templates(?:\?|$)/,async route=>{
+  const req=route.request()
+  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(req.method()==='POST'){
+   const row=req.postDataJSON();writes.push(row)
+   return route.fulfill({status:201,headers,contentType:'application/json',body:JSON.stringify({...row,id:'00000000-0000-4000-8000-000000000998',created_at:new Date().toISOString()})})
+  }
+  return route.fulfill({status:200,headers,contentType:'application/json',body:'[]'})
+ })
+ await page.getByRole('button',{name:'Board',exact:true}).click()
+ await page.getByRole('button',{name:'Workouts',exact:true}).click()
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+ await studio.getByRole('textbox',{name:'Workout name'}).fill('Reviewed AMRAP')
+ await studio.getByLabel('Workout format',{exact:true}).selectOption('AMRAP')
+ await studio.getByLabel('Workout duration').fill('12')
+ await studio.getByRole('textbox',{name:'Workout instructions'}).fill('10 air squats\n8 push-ups')
+ await expect(studio.getByRole('button',{name:'Start reviewed workout'})).toBeDisabled()
+ expect(writes).toHaveLength(0)
+ await studio.getByRole('checkbox',{name:/I checked the workout/}).check()
+ await studio.getByRole('textbox',{name:'Workout instructions'}).fill('10 air squats\n6 push-ups')
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+ await studio.getByRole('checkbox',{name:/I checked the workout/}).check()
+ await studio.getByRole('button',{name:'Save privately'}).click()
+ await expect(studio.getByRole('status')).toContainText('Saved privately')
+ expect(writes[0].status).toBe('private')
+ expect(writes[0].steps).toEqual(['10 air squats','6 push-ups'])
+ await studio.getByRole('button',{name:'Submit for public review'}).click()
+ await page.getByRole('alertdialog',{name:'Submit for approval'}).getByRole('button',{name:'Submit for review'}).click()
+ await expect(studio.getByRole('status')).toContainText('not public')
+ expect(writes.map(w=>w.status)).toEqual(['private','pending'])
+ await studio.getByRole('button',{name:'Public workouts',exact:true}).click()
+ await expect(studio.getByText('No workouts here yet.')).toBeVisible()
+ await expect(studio.getByRole('button',{name:'Review queue'})).toHaveCount(0)
+})
+
+test('Batch F real printed photo OCR stays editable and does not write raw output',async({page,browserName})=>{
+ test.skip(browserName!=='chromium'||page.viewportSize().width<700,'Run real OCR once on desktop Chromium; review controls tested across browsers.')
+ test.setTimeout(110000)
+ await signedIn(page)
+ const writes=[]
+ page.on('request',req=>{if(/\/rest\/v1\/(?:workset_wod_templates|planned_workouts)(?:\?|$)/.test(req.url())&&['POST','PATCH'].includes(req.method()))writes.push(req.url())})
+ await page.getByRole('button',{name:'Board',exact:true}).click()
+ await page.getByRole('button',{name:'Workouts',exact:true}).click()
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ const image=await page.evaluate(()=>{
+  const c=document.createElement('canvas');c.width=1200;c.height=480
+  const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='black';ctx.font='bold 64px Arial'
+  ;['12 MIN AMRAP','10 AIR SQUATS','8 PUSH UPS'].forEach((s,i)=>ctx.fillText(s,40,100+130*i))
+  return c.toDataURL('image/png').split(',')[1]
+ })
+ await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'board.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})
+ await studio.getByRole('button',{name:'Scan photo'}).click()
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue(/AIR SQUATS/i,{timeout:95000})
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toBeEditable()
+ expect(writes).toHaveLength(0)
+})
+
+test('Batch F guest may create privately, not submit or browse public workouts',async({page})=>{
+ await signedIn(page,{withGuest:true})
+ await page.getByRole('button',{name:'Board',exact:true}).click()
+ await page.getByRole('button',{name:'Workouts',exact:true}).click()
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ await studio.getByRole('textbox',{name:'Workout name'}).fill('Guest workout')
+ await studio.getByRole('textbox',{name:'Workout instructions'}).fill('10 squats')
+ await studio.getByRole('checkbox',{name:/I checked the workout/}).check()
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeEnabled()
+ await expect(studio.getByRole('button',{name:'Start reviewed workout'})).toBeEnabled()
+ await expect(studio.getByRole('button',{name:'Submit for public review'})).toHaveCount(0)
+ await expect(studio.getByRole('button',{name:'Public workouts',exact:true})).toHaveCount(0)
+ await expect(studio.getByRole('button',{name:'Review queue'})).toHaveCount(0)
+})
+test('Batch F administrator approves exact pending text before public display',async({page})=>{
+ await signedIn(page,{withAdmin:true})
+ let row={id:'00000000-0000-4000-8000-000000000987',user_id:'00000000-0000-4000-8000-000000000302',title:'Pending row workout',format:'For time',minutes:null,steps:['5 rounds','10 rows'],status:'pending',created_at:new Date().toISOString()}
+ const reviews=[]
+ await page.route(/\/rest\/v1\/workset_wod_templates(?:\?|$)/,async route=>{
+  const req=route.request(),headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(req.method()==='PATCH'){
+   const payload=req.postDataJSON();reviews.push(payload);row={...row,...payload}
+   return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(row)})
+  }
+  const publicOnly=new URL(req.url()).searchParams.get('status')==='eq.approved'
+  return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(publicOnly&&row.status!=='approved'?[]:[row])})
+ })
+ await page.getByRole('button',{name:'Board',exact:true}).click()
+ await page.getByRole('button',{name:'Workouts',exact:true}).click()
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ await studio.getByRole('button',{name:'Public workouts',exact:true}).click()
+ await expect(studio.getByText('No workouts here yet.')).toBeVisible()
+ await studio.getByRole('button',{name:'Review queue'}).click()
+ await expect(studio.getByText('Pending row workout')).toBeVisible()
+ await studio.getByRole('button',{name:'Approve',exact:true}).click()
+ expect(reviews).toHaveLength(0)
+ await page.getByRole('alertdialog',{name:'Approve workout'}).getByRole('button',{name:'Approve and publish'}).click()
+ await expect(studio.getByRole('button',{name:'Remove from public'})).toBeVisible()
+ expect(reviews).toEqual([{status:'approved'}])
+ await studio.getByRole('button',{name:'Public workouts',exact:true}).click()
+ await expect(studio.getByText('Pending row workout')).toBeVisible()
+ await studio.getByRole('button',{name:'Open workout'}).click()
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue('5 rounds\n10 rows')
+ await expect(studio.getByRole('button',{name:'Start reviewed workout'})).toBeDisabled()
+})
+test('Batch F unreadable image retains manual preview and allows retry',async({page})=>{
+ await signedIn(page)
+ await page.getByRole('button',{name:'Board',exact:true}).click()
+ await page.getByRole('button',{name:'Workouts',exact:true}).click()
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ await studio.getByRole('textbox',{name:'Workout name'}).fill('Manual fallback')
+ await studio.getByRole('textbox',{name:'Workout instructions'}).fill('20 squats')
+ await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'corrupt.png',mimeType:'image/png',buffer:Buffer.from('not an image')})
+ await studio.getByRole('button',{name:'Scan photo'}).click()
+ await page.getByRole('alertdialog',{name:'Scan another photo'}).getByRole('button',{name:'Scan',exact:true}).click()
+ await expect(studio.getByRole('status')).toContainText(/photo could not be opened/i)
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue('20 squats')
+ await expect(studio.getByRole('button',{name:'Scan photo'})).toBeEnabled()
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
 })

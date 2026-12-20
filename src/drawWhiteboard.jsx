@@ -278,7 +278,7 @@ export function DrawWhiteboard({session}) {
     await loadBoards(data.id)
   }
   const deleteBoard=async()=>{
-    if(!session?.user||saving)return
+    if(!session?.user||!loaded||saving)return
     const userId=session.user.id
     if(!boardId){
       // The default Main Board has no server row, but it can still contain a
@@ -318,7 +318,7 @@ export function DrawWhiteboard({session}) {
     <div className="draw-board-manager">
       <select value={boardId||''} onChange={e=>selectBoard(e.target.value)}><option value="">Unsaved board</option>{boards.map(b=><option value={b.id} key={b.id}>{b.title}</option>)}</select>
       <input value={boardTitle} onChange={e=>{dirtyRef.current=true;setBoardTitle(e.target.value)}} placeholder="Board name"/>
-      <button onClick={newBoard}>+ Board</button><button type="button" onClick={deleteBoard} disabled={saving} title={boardId?'Delete saved board':'Clear the unsaved Main Board'}>{boardId?'Delete':'Clear Main Board'}</button>
+      <button onClick={newBoard}>+ Board</button><button type="button" onClick={deleteBoard} disabled={!loaded||saving} title={boardId?'Delete saved board':'Clear the unsaved Main Board'}>{boardId?'Delete':'Clear Main Board'}</button>
     </div>
     <div className="draw-board-toolbar">
       <div className="draw-tools">{['select','pen','highlighter','eraser','line','arrow','rect','circle','text','sticky'].map(t=><button type="button" key={t} className={tool===t?'active':''} onClick={()=>{setTool(t);if(t!=='select')setSelectedId(null)}}>{t==='select'?'Move':t[0].toUpperCase()+t.slice(1)}</button>)}</div>

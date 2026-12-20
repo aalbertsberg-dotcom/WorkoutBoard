@@ -1,6 +1,32 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import pkg from './package.json' with { type:'json' }
+import {readFileSync,existsSync} from 'node:fs'
+import {resolve} from 'node:path'
+
+const ocrAssets={
+ 'worker.min.js':'node_modules/tesseract.js/dist/worker.min.js',
+ 'eng.traineddata.gz':'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
+ ...Object.fromEntries(['','-simd','-lstm','-simd-lstm'].flatMap(suffix=>['.wasm.js','.wasm'].map(ext=>['tesseract-core'+suffix+ext,'node_modules/tesseract.js-core/tesseract-core'+suffix+ext]))),
+}
+for(const [name,path] of [['tesseract-license.txt','node_modules/tesseract.js/LICENSE.md'],['core-license.txt','node_modules/tesseract.js-core/LICENSE'],['english-model-license.txt','node_modules/@tesseract.js-data/eng/LICENSE']])if(existsSync(path))ocrAssets[name]=path
+const ocrPlugin={
+ name:'workset-local-ocr',
+ configureServer(server){
+  server.middlewares.use((req,res,next)=>{
+   const match=new URL(req.url,'http://localhost').pathname.match(/\/ocr-v6\/([^/]+)$/)
+   if(!match||!Object.hasOwn(ocrAssets,match[1]))return next()
+   const name=match[1]
+   try{
+    res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.wasm')?'application/wasm':'application/octet-stream')
+    res.end(readFileSync(resolve(ocrAssets[name])))
+   }catch{res.statusCode=404;res.end('OCR asset unavailable')}
+  })
+ },
+ generateBundle(){
+  for(const [name,path] of Object.entries(ocrAssets))this.emitFile({type:'asset',fileName:'ocr-v6/'+name,source:readFileSync(resolve(path))})
+ }
+}
 
 const buildId = process.env.GITHUB_SHA || `dev-${Date.now()}`
 const builtAt = new Date().toISOString()
@@ -8,6 +34,7 @@ const builtAt = new Date().toISOString()
 export default defineConfig({
   plugins: [
     react(),
+    ocrPlugin,
     {
       name:'workset-release-info',
       enforce:'post',

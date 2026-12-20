@@ -593,7 +593,7 @@ export function BackupRestorePanel({session}) {
   return <section className="simple-card">
     <div className="section-heading"><div><span className="card-label">ACCOUNT RECOVERY</span>
       <h3>Training data backup &amp; restore</h3></div></div>
-    <p className="helper-text">Includes workouts, 1RMs, saved programs, measurements and board drawings, not sign-in credentials or photo files. New backups use AES-256-GCM encryption. Older unencrypted JSON backups can still be restored.</p>
+    <p className="helper-text">Includes workouts, 1RMs, saved programs, measurements, board drawings and reviewed whiteboard workout templates, not sign-in credentials or photo files. Restored templates are private copies, never public submissions. New backups use AES-256-GCM encryption. Older unencrypted JSON backups can still be restored.</p>
     <div className="backup-password-inputs">
       <label>Backup password
         <input type="password" autoComplete="new-password" value={backupPassword} onChange={event=>setBackupPassword(event.target.value)}
