@@ -6,7 +6,7 @@ const clean=value=>String(value??'').trim()
 // weights, names or uncertain characters in the actual transcription.
 const metadataLine=line=>line.normalize('NFKC').replace(/[–—−]/g,'-').replace(/[’′]/g,"'").replace(/\s+/g,' ').trim()
 const minuteUnit="(?:min(?:ute)?s?\\.?\\b|'(?=\\s|$))"
-const numberMinutes=String.raw`(\d{1,3})\s*-?\s*${minuteUnit}`
+const numberMinutes=String.raw`(?<![\d.,])(\d{1,3})\s*-?\s*${minuteUnit}`
 const headerFormats=line=>{
  const found=[]
  if(/\ba\s*m\s*r\s*a\s*p\b/i.test(line)||/\bas many rounds (?:and reps )?as possible\b/i.test(line))found.push('AMRAP')
