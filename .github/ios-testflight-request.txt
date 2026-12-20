@@ -1,1 +1,1 @@
-2.16.27 — owner-authorized pre-release Android and TestFlight builds
+2.16.29 — owner-authorized signed TestFlight update only after the previous 2.16.27 (8) build is verified clear of review/compliance blockers and available internally; same-commit release gates mandatory. No external review submission or group assignment changes.
