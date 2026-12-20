@@ -1,3 +1,4 @@
+import UsernameFriendPanel from './UsernameFriendPanel.jsx'
 import {clearLocalAccess,revokeRemoteAccess} from './localAccountAccess.js'
 import PrivacyPolicyLink from './PrivacyPolicyLink.jsx'
 import {erasedOnDevice} from './deviceErasure.js'
@@ -4792,7 +4793,7 @@ function App() {
                   <div className="friend-request-list">
                     {incomingFriendRequests.map(request=><article key={request.friendship_id}>
                       <div><strong>{request.display_name}</strong><span>wants to be your Workset friend</span></div>
-                      <div><button type="button" className="secondary-action" onClick={()=>respondFriendRequest(request,'declined')}>Dismiss</button><button type="button" className="primary-action" onClick={()=>respondFriendRequest(request,'accepted')}>Accept</button></div>
+                      <div><button type="button" className="secondary-action" onClick={()=>respondFriendRequest(request,'declined')}>Decline</button><button type="button" className="primary-action" onClick={()=>respondFriendRequest(request,'accepted')}>Accept</button></div>
                     </article>)}
                   </div>
                 </section>}
@@ -4811,9 +4812,11 @@ function App() {
                       className={selectedFriendIds.includes(friend.user_id)?'selected':''}
                       onClick={()=>setSelectedFriendIds(ids=>ids.includes(friend.user_id)?ids.filter(id=>id!==friend.user_id):[...ids,friend.user_id])}
                     ><strong>{friend.display_name}</strong><span>{selectedFriendIds.includes(friend.user_id)?'Training with you':'Friend'}</span></button>)}
-                  </div>:<p className="helper-text">No Workset friends yet. Add someone by the email they use for Workset.</p>}
+                  </div>:<p className="helper-text">No Workset friends yet. Add someone by their exact username or email.</p>}
 
                   {friendAddOpen&&<div className="friend-add-panel">
+                    <UsernameFriendPanel key={session.user.id} session={session} onChanged={refreshFriends}/>
+                    <h4 className="friend-email-heading">Or find by email</h4>
                     <label><span>Friend's email</span><input type="email" value={friendEmail} onChange={e=>{setFriendEmail(e.target.value);setFriendInviteAddress('');setFriendMessage('')}} placeholder="name@example.com"/></label>
                     <div><button type="button" className="secondary-action" onClick={()=>{setFriendAddOpen(false);setFriendEmail('');setFriendMessage('');setFriendInviteAddress('')}}>Cancel</button><button type="button" className="primary-action" onClick={requestWorksetFriend}>Find friend</button></div>
                     {friendInviteAddress&&<div className="friend-email-invite">
