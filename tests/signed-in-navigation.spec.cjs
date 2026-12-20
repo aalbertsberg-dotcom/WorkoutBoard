@@ -2915,7 +2915,7 @@ test('Batch G charts show actual volume, distinct training days, and selectable 
  const consistency=page.getByRole('region',{name:'Training consistency',exact:true})
  await expect(volume).toBeVisible()
  await expect(volume.locator('.analytics-chart-heading>strong')).toHaveText('990 lb')
- await expect(consistency.locator('.analytics-chart-heading>strong')).toHaveText('1 days')
+ await expect(consistency.locator('.analytics-chart-heading>strong')).toHaveText('1 day')
  await expect(volume.locator('.weekly-trend-column')).toHaveCount(8)
  await page.getByRole('group',{name:'Chart time range'}).getByRole('button',{name:'12 weeks'}).click()
  await expect(volume.locator('.weekly-trend-column')).toHaveCount(12)

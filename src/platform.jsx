@@ -88,7 +88,7 @@ function AnalyticsLineChart({series=[],unit='lb',emptyText='Not enough data to d
   const x=time=>minTime===maxTime ? left+(width-left-right)/2 : left+((time-minTime)/(maxTime-minTime))*(width-left-right)
   const paddedMin=minValue===maxValue?minValue-Math.max(1,Math.abs(minValue)*.05):minValue
   const paddedMax=minValue===maxValue?maxValue+Math.max(1,Math.abs(maxValue)*.05):maxValue
-  const y=value=>top+(1-(value-paddedMin)/Math.max(1,paddedMax-paddedMin))*(height-top-bottom)
+  const y=value=>top+(1-(value-paddedMin)/Math.max(.000001,paddedMax-paddedMin))*(height-top-bottom)
   const dateLabel=value=>new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric'})
 
   return <div className={"analytics-line-chart"+(showPointLabels?" analytics-chart-point-labels":"")}>
@@ -221,7 +221,7 @@ export function PlatformProgress({
     setReady(true)
     const cached=readOfflineState(session.user.id,'progress-data',null)
     setPersonalDataError(sessionError||measurementError?'Some personal history could not be loaded. Showing available records; reconnect and reopen Progress for complete trends.':'')
-    const nextCommunity=communityRows||[]
+    const nextCommunity=communityError?[]:(communityRows||[])
     const nextSessions=sessionError?(cached?.flexSessions||[]):(sessionRows||[])
     const nextMeasurements=measurementError?(cached?.measurements||[]):(measurementRows||[])
     const nextOneRmHistory=oneRmHistoryLoadError?[]:(oneRmHistoryRows||[])
@@ -639,9 +639,9 @@ export function PlatformProgress({
 
       {progressSection==='Overview'&&<>
         <section className="simple-card analytics-overview-summary" aria-label="Training overview">
-          <div className="analytics-overview-title"><h3>Training overview</h3><small>Last 30 days</small></div>
+          <div className="analytics-overview-title"><h3>Training overview</h3><small>Recent activity</small></div>
           <div className="analytics-overview-metrics">
-            <div><span>Volume</span><strong>{formatWeight(volume30)} lb</strong><small>{volumeDeltaPct===null?'No prior 30-day baseline':(volumeDeltaPct>0?'+':'')+volumeDeltaPct+'% vs prior 30 days'}</small></div>
+            <div><span>Volume</span><strong>{formatWeight(volume30)} lb</strong><small>{personalDataError?'Available history only':volumeDeltaPct===null?'No prior 30-day baseline':(volumeDeltaPct>0?'+':'')+volumeDeltaPct+'% vs prior 30 days'}</small></div>
             <div><span>Consistency</span><strong>{activeWeekStreak} wk</strong><small>1+ workout each week</small></div>
             <div><span>Workouts</span><strong>{thisMonth}</strong><small>This calendar month</small></div>
             <div><span>Outdoor distance</span><strong>{outdoor30.miles.toFixed(1)} mi</strong><small>Verified routes · 30 days</small></div>
@@ -650,8 +650,8 @@ export function PlatformProgress({
         <AnalyticsRange value={trendWeeks} onChange={setTrendWeeks}/>
         {ready===null?<p role="status" className="helper-text">Loading completed workouts…</p>:<>
         <section className="analytics-dashboard-grid">
-          <WeeklyTrendChart title="Training volume" description="Weight × completed reps · all loaded workouts" buckets={weeklyAnalytics} metric="volume" unit="lb" emptyText="Finish weighted sets to start building your volume trend."/>
-          <WeeklyTrendChart title="Training consistency" description="Distinct training days per week" buckets={weeklyAnalytics} metric="activeDays" unit="days" emptyText="Complete a workout to record an active training day."/>
+          <WeeklyTrendChart title="Training volume" description="Weight × completed reps · all loaded workouts" buckets={weeklyAnalytics} metric="volume" unit="lb" comparison={!personalDataError} emptyText="Finish weighted sets to start building your volume trend."/>
+          <WeeklyTrendChart title="Training consistency" description="Distinct training days per week" buckets={weeklyAnalytics} metric="activeDays" unit="days" comparison={!personalDataError} emptyText="Complete a workout to record an active training day."/>
         </section>
         <details className="simple-card consistency-card">
           <summary>Daily consistency · {consistencyCount} active days in 12 weeks</summary>
@@ -753,7 +753,7 @@ export function PlatformProgress({
         <div className="analytics-lift-filter" role="group" aria-label="Cardio trend metric">{[['miles','Route distance'],['minutes','Activity time'],['steps','Steps']].map(([key,label])=><button type="button" key={key} className={cardioMetric===key?'active':''} aria-pressed={cardioMetric===key} onClick={()=>setCardioMetric(key)}>{label}</button>)}</div>
         <WeeklyTrendChart title={cardioMetric==='miles'?'Verified route distance':cardioMetric==='minutes'?'Recorded activity time':'Walk & run steps'}
           description={cardioMetric==='miles'?'Only verified GPS routes count':cardioMetric==='minutes'?'Duration of recorded outdoor or step-tracked activities':'Recorded phone-motion or manual steps'}
-          buckets={cardioWeekly} metric={cardioMetric} unit={cardioMetric==='miles'?'mi':cardioMetric==='minutes'?'min':'steps'} digits={cardioMetric==='miles'?1:0}
+          buckets={cardioWeekly} metric={cardioMetric} unit={cardioMetric==='miles'?'mi':cardioMetric==='minutes'?'min':'steps'} digits={cardioMetric==='miles'?1:0} comparison={!personalDataError}
           emptyText="Log a walk, run or ride with the corresponding tracking data to build this chart."/>
         <section className="simple-card cardio-steps-history">
           <div className="section-heading"><div><span className="card-label">STEP PROGRESS</span><h3>Walks & runs</h3></div><strong>{steps30.toLocaleString()} steps · last 30 days</strong></div>

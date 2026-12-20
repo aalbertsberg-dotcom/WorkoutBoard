@@ -10283,3 +10283,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .progress-page .consistency-card summary{cursor:pointer;line-height:1.4;font-size:13px;font-weight:700}
 .progress-page .consistency-card[open] summary{margin-bottom:10px}
 @media(max-width:380px){.weekly-trend-plot{gap:2px}.weekly-trend-column small{font-size:9px}.analytics-chart-heading>strong{font-size:16px}}
+
+.weekly-trend-scroll{overflow-x:auto;max-width:100%;min-width:0;overscroll-behavior-inline:contain;padding:2px}
+.weekly-trend-plot.long-range{min-width:calc(var(--trend-columns)*44px)}
+.weekly-trend-column{min-height:44px}
