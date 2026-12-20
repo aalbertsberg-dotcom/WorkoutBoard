@@ -58,17 +58,18 @@ export function TrainingTimer({activeTab='today'}) {
     if(previousTab.current!==activeTab){previousTab.current=activeTab;setExpanded(false)}
   },[activeTab])
   useEffect(()=>{
-    if(!expanded)return
-    const outside=e=>{if(!timerRoot.current?.contains(e.target))setExpanded(false)}
-    const escape=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setExpanded(false);timerRoot.current?.querySelector('summary')?.focus()}}
-    const nativeBack=e=>{e.preventDefault();e.stopImmediatePropagation();setExpanded(false)}
+    // Listen throughout the mounted lifetime; native details visibility can
+    // become observable before an expanded-dependent effect has run.
+    const outside=e=>{if(timerRoot.current?.open&&!timerRoot.current.contains(e.target))setExpanded(false)}
+    const escape=e=>{if(e.key==='Escape'&&timerRoot.current?.open){e.preventDefault();e.stopPropagation();setExpanded(false);timerRoot.current.querySelector('summary')?.focus()}}
+    const nativeBack=e=>{if(timerRoot.current?.open){e.preventDefault();e.stopImmediatePropagation();setExpanded(false)}}
     const browserBack=()=>setExpanded(false)
     document.addEventListener('pointerdown',outside,true)
     document.addEventListener('keydown',escape,true)
     window.addEventListener('workset-native-back',nativeBack,true)
     window.addEventListener('popstate',browserBack)
     return()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape,true);window.removeEventListener('workset-native-back',nativeBack,true);window.removeEventListener('popstate',browserBack)}
-  },[expanded])
+  },[])
   const restGuardRef=useRef(null)
   restGuardRef.current={mode,running,elapsed,beatsRunning}
   const startAt=useRef(null)
@@ -247,8 +248,10 @@ export function TrainingTimer({activeTab='today'}) {
   }
   if(mode==='Stopwatch') display=elapsed
 
-  return <details ref={timerRoot} className="training-timer-panel header-training-timer" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
-    <summary aria-label="Timer" title={timerActive?mode+' · '+(mode==='Beats'?beatsTempo+' BPM':fmt(display)):'Timer'} aria-expanded={expanded}>
+  return <details ref={timerRoot} className="training-timer-panel header-training-timer" open={expanded}>
+    {/* React is the sole source of open state. Prevent delayed native toggle
+        events from reopening a panel after Start, Escape, or Close. */}
+    <summary onClick={e=>{e.preventDefault();setExpanded(v=>!v)}} aria-label="Timer" title={timerActive?mode+' · '+(mode==='Beats'?beatsTempo+' BPM':fmt(display)):'Timer'} aria-expanded={expanded}>
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6m-3 0v3m6 2 2-2"/></svg>
       {timerActive&&<span className="header-timer-live"><span className="sr-only">{phase||mode} </span><strong>{mode==='Beats'?beatsTempo+' BPM':fmt(display)}</strong></span>}
     </summary>
