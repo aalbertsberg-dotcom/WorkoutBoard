@@ -52,7 +52,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let chatRead=false
   const chatId='00000000-0000-4000-8000-000000000301'
   const peerId='00000000-0000-4000-8000-000000000302'
-  let communityOptIn=false,communityBlocked=false
+  let communityOptIn=false,communityBlocked=false,communityBodyweight=false
   const communityWrites=[]
   const chatMessages=[{id:'message-1',chat_id:chatId,sender_user_id:peerId,body:'Hello from your teammate',created_at:new Date().toISOString()}]
   // The WebKit test server uses a same-origin mock API, avoiding external DNS and CORS preflight differences. Chromium retains its existing mock endpoint.
@@ -357,7 +357,11 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         expect(new URL(url).searchParams.get('id')).toBe('eq.'+userId)
         communityOptIn=req.postDataJSON().community_opt_in;communityWrites.push(communityOptIn)
       }
-      const row={id:userId,display_name:'Test Athlete',active_program:'andy-hybrid-12',current_week:1,community_opt_in:communityOptIn}
+      if(withCommunity&&method==='PATCH'&&typeof req.postDataJSON()?.community_share_bodyweight==='boolean'){
+        expect(new URL(url).searchParams.get('id')).toBe('eq.'+userId)
+        communityBodyweight=req.postDataJSON().community_share_bodyweight
+      }
+      const row={id:userId,display_name:'Test Athlete',active_program:'andy-hybrid-12',current_week:1,community_opt_in:communityOptIn,community_share_bodyweight:communityBodyweight}
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(singular?row:[row])})
       return
@@ -2545,6 +2549,40 @@ test('Batch A shares one WOD identity across Today and Together and preserves Ba
  await expect(page.getByRole('button',{name:'Community',exact:true})).toHaveAttribute('aria-pressed','true')
 })
 
+test('Community keeps ended unfinished recaps collapsed without hiding completed sessions',async({page})=>{
+ await signedIn(page,{withCommunity:true})
+ const active='00000000-0000-4000-8000-000000000501',ended='00000000-0000-4000-8000-000000000502',completed='00000000-0000-4000-8000-000000000503'
+ const ids=[active,ended,completed]
+ await page.route(/\/rest\/v1\/(session_participants|shared_sessions|session_results)\?/,async route=>{
+  const req=route.request(),url=new URL(req.url()),select=url.searchParams.get('select')
+  let rows
+  if(url.pathname.endsWith('/session_participants')&&select==='session_id')rows=ids.map(session_id=>({session_id}))
+  else if(url.pathname.endsWith('/session_participants')&&select==='session_id,user_id,display_name')rows=ids.map(session_id=>({session_id,user_id:userId,display_name:'Test Athlete'}))
+  else if(url.pathname.endsWith('/shared_sessions')&&select==='id,program,week,lift,status,created_at,completed_at')rows=[
+   {id:active,program:'Active session',week:1,lift:'Squat',status:'active',created_at:'2026-12-20T10:00:00Z'},
+   {id:ended,program:'Ended session',week:1,lift:'Squat',status:'completed',created_at:'2026-12-19T10:00:00Z',completed_at:'2026-12-19T11:00:00Z'},
+   {id:completed,program:'Completed session',week:1,lift:'Squat',status:'completed',created_at:'2026-12-18T10:00:00Z',completed_at:'2026-12-18T11:00:00Z'}
+  ]
+  else if(url.pathname.endsWith('/session_results')&&select==='session_id,user_id,total_volume,completed_at')rows=[{session_id:completed,user_id:userId,total_volume:500,completed_at:'2026-12-18T11:00:00Z'}]
+  else return route.fallback()
+  if(req.method()==='OPTIONS')return route.fallback()
+  await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(rows)})
+ })
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ const recaps=page.locator('.program-live-recaps')
+ await recaps.locator(':scope > summary').click()
+ await expect(recaps.getByText('Active session · Week 1 · Squat')).toBeVisible()
+ await expect(recaps.getByText('Completed session · Week 1 · Squat')).toBeVisible()
+ const archive=recaps.locator('.program-live-recaps-archive')
+ await expect(archive.locator('summary')).toHaveText('Ended / unfinished sessions (1)')
+ await expect(archive.getByText('Ended session · Week 1 · Squat')).not.toBeVisible()
+ await archive.locator('summary').click()
+ await expect(archive.getByText('Ended session · Week 1 · Squat')).toBeVisible()
+ await expect(archive.getByText('0 of 1 finished')).toBeVisible()
+ await expect(recaps).toHaveAttribute('open','')
+})
+ 
 test('Batch A Community privacy syncs across settings and feed and moderation is behind the profile',async({page})=>{
  const {communityWrites}=await signedIn(page,{withCommunity:true})
  await page.getByRole('button',{name:'Me',exact:true}).click()
@@ -2557,6 +2595,23 @@ test('Batch A Community privacy syncs across settings and feed and moderation is
  await page.getByRole('button',{name:'Together',exact:true}).click()
  await page.getByRole('button',{name:'Community',exact:true}).click()
  await expect(sharing).toHaveAttribute('aria-checked','true')
+ const bodyweight=page.getByRole('checkbox',{name:/Share bodyweight/})
+ await expect(bodyweight).not.toBeChecked()
+ // Controlled checkbox changes only after the server confirms the preference.
+ await bodyweight.click()
+ await expect(bodyweight).toBeChecked()
+ await expect(bodyweight).toBeEnabled()
+ await expect(page.getByText('Bodyweight sharing is on for future workout summaries.',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'My Team',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ await expect(bodyweight).toBeChecked()
+ await bodyweight.click()
+ await expect(bodyweight).not.toBeChecked()
+ await expect(bodyweight).toBeEnabled()
+ await expect(page.getByText('Bodyweight sharing is off for future workout summaries.',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'My Team',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ await expect(bodyweight).not.toBeChecked()
  await sharing.click()
  await expect(sharing).toHaveAttribute('aria-checked','false')
  await expect.poll(()=>communityWrites).toEqual([true,false,'delete'])
@@ -2948,6 +3003,16 @@ test('Batch G charts show actual volume, distinct training days, and selectable 
  const volume=page.getByRole('region',{name:'Training volume',exact:true})
  const consistency=page.getByRole('region',{name:'Training consistency',exact:true})
  await expect(volume).toBeVisible()
+ const prCard=page.locator('.recent-pr-home')
+ await expect(prCard.getByRole('heading',{name:'Recent personal bests'})).toBeVisible()
+ const prLayout=await prCard.locator('.section-heading').evaluate(node=>{
+   const heading=node.querySelector('h3'),button=node.querySelector('button')
+   const a=heading.getBoundingClientRect(),b=button.getBoundingClientRect()
+   return {width:a.width,height:a.height,line:parseFloat(getComputedStyle(heading).lineHeight)||20,buttonWidth:b.width,overlap:a.right>b.left+1&&a.bottom>b.top+1&&a.top<b.bottom-1}
+ })
+ expect(prLayout.width).toBeGreaterThan(100)
+ expect(prLayout.height).toBeLessThanOrEqual(prLayout.line*3+2)
+ expect(prLayout.overlap).toBe(false)
  await expect(volume.locator('.analytics-chart-heading>strong')).toHaveText('990 lb')
  await expect(consistency.locator('.analytics-chart-heading>strong')).toHaveText('1 day')
  await expect(volume.locator('.weekly-trend-column')).toHaveCount(8)

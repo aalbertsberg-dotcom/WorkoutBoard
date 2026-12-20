@@ -10287,3 +10287,13 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .weekly-trend-scroll{overflow-x:auto;max-width:100%;min-width:0;overscroll-behavior-inline:contain;padding:2px}
 .weekly-trend-plot.long-range{min-width:calc(var(--trend-columns)*44px)}
 .weekly-trend-column{min-height:44px}
+
+/* Progress PR heading must not compete with a full-width secondary action. */
+.app .recent-pr-home .section-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
+.app .recent-pr-home .section-heading>div{min-width:0;overflow-wrap:normal}
+.app .recent-pr-home .section-heading h3{overflow-wrap:normal;word-break:normal}
+.app .recent-pr-home .analytics-inline-link{width:auto;min-width:0;white-space:nowrap;margin:0;padding:8px 12px}
+@media(max-width:350px){.app .recent-pr-home .section-heading{grid-template-columns:minmax(0,1fr)}.app .recent-pr-home .analytics-inline-link{justify-self:start}}
+.program-live-recaps-archive{margin-top:10px;border-top:1px solid #43596e;padding-top:10px}
+.program-live-recaps-archive>summary{cursor:pointer;font-size:13px;font-weight:700;padding:6px 0}
+.program-live-recaps-archive[open]>summary{margin-bottom:10px}

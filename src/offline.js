@@ -1,3 +1,4 @@
+import {publishConfirmedCommunityWorkout} from './communityWorkoutShare.js'
 import {erasedOnDevice} from './deviceErasure.js'
 import {sessionLineage} from './localAccountAccess.js'
 import {durableRead,durableWrite} from './durableStore.js'
@@ -157,13 +158,13 @@ export async function queueUpserts(operations,{waitMs=0}={}){
     check()
     let queue=[...queueRead()]
     const added=[]
-    for(const {userId,table,payload,onConflict='id',dedupeKey=null,baseRevision=null,needsReview=false,completionGroup=null,strengthGroup=false} of operations){
+    for(const {userId,table,payload,onConflict='id',dedupeKey=null,baseRevision=null,needsReview=false,completionGroup=null,strengthGroup=false,communityConsent=null} of operations){
       if(erasedOnDevice(userId))throw Error('This account has been deleted.')
       const key=dedupeKey||('upsert:'+table+':'+(payload.id||payload.measured_on||offlineUuid()))
       const previous=queue.find(op=>op.userId===userId&&op.table===table&&op.dedupeKey===key)
       // Consecutive edits of the same unsynced row retain its original base.
       const base=previous?.baseRevision||(previous&&baseRevision?{kind:'unknown'}:baseRevision)
-      const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString(),...(base?{baseRevision:base}:{}),...((completionGroup||previous?.completionGroup)?{completionGroup:completionGroup||previous.completionGroup}:{}),...((strengthGroup||previous?.strengthGroup)?{strengthGroup:true}:{}),...((needsReview||previous?.needsReview)?{needsReview:true}:{})}
+      const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString(),...(base?{baseRevision:base}:{}),...(table==='training_sessions'&&completionGroup&&communityConsent&&typeof communityConsent.bodyweight==='boolean'?{communityConsent:{bodyweight:communityConsent.bodyweight}}:{}),...((completionGroup||previous?.completionGroup)?{completionGroup:completionGroup||previous.completionGroup}:{}),...((strengthGroup||previous?.strengthGroup)?{strengthGroup:true}:{}),...((needsReview||previous?.needsReview)?{needsReview:true}:{})}
       queue=queue.filter(op=>!(op.userId===userId&&op.table===table&&op.dedupeKey===key))
       queue.push(next);added.push(next)
     }
@@ -375,6 +376,10 @@ export function syncOfflineQueue(supabase,userId){
             await writeQueue(queueRead().filter(item=>!ids.has(item.id)))
           })
           synced+=batch.rows.length
+          if(batch.session?.communityConsent){
+            const outcome=await publishConfirmedCommunityWorkout(supabase,{row:batch.session.payload,plan:batch.plan.payload,consent:batch.session.communityConsent,canWrite:()=>maySyncOwner(userId)&&isOnline()})
+            try{window.dispatchEvent(new CustomEvent('workset:community-share-result',{detail:{userId,sessionId:batch.session.payload.id,outcome}}))}catch{}
+          }
           continue
         }
         const result=isRevisionGuarded(guarded)?await replayDiaryEdit(supabase,guarded,{canWrite:()=>maySyncOwner(userId)&&queueRead().some(item=>item.id===op.id)}):await supabase.from(op.table).upsert(op.payload,{onConflict:op.onConflict})
