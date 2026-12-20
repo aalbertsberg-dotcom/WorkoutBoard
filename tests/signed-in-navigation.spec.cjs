@@ -2797,10 +2797,15 @@ test('Batch E header utilities fit narrow screens and brand returns home without
  await timer.getByRole('button',{name:'Start',exact:true}).click()
  await expect(timer.locator('.header-timer-live')).toBeVisible()
  await expect(timer).not.toHaveAttribute('open','')
- await timer.locator('summary').click()
- await expect(timer.getByRole('button',{name:'Pause'})).toBeVisible()
- await page.keyboard.press('Escape')
- await expect(timer).not.toHaveAttribute('open','')
+ // Repeated immediate dismissal must not be undone by queued native toggle events.
+ for(let i=0;i<3;i++){
+   await timer.locator('summary').click()
+   await expect(timer.getByRole('button',{name:'Pause'})).toBeVisible()
+   await page.keyboard.press('Escape')
+   await expect(timer).not.toHaveAttribute('open','')
+   await expect(timer.locator('summary')).toHaveAttribute('aria-expanded','false')
+   await expect(timer.locator('.header-timer-live')).toBeVisible()
+ }
  await header.getByRole('button',{name:'History & calendar',exact:true}).click()
  await expect(header.locator('h1')).toHaveText('History')
  await expect(timer.locator('.header-timer-live')).toBeVisible()
