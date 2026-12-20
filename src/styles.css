@@ -10297,3 +10297,10 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .program-live-recaps-archive{margin-top:10px;border-top:1px solid #43596e;padding-top:10px}
 .program-live-recaps-archive>summary{cursor:pointer;font-size:13px;font-weight:700;padding:6px 0}
 .program-live-recaps-archive[open]>summary{margin-bottom:10px}
+
+/* Username requests reuse the existing Friends panel; keep each control full width. */
+.username-friend-panel{display:grid;gap:9px;min-width:0;padding-bottom:12px;border-bottom:1px solid #43596e}
+.username-friend-panel h4,.friend-email-heading{margin:0;font-size:14px}
+.username-friend-panel .helper-text{margin:0;overflow-wrap:break-word}
+.username-friend-result{display:grid;gap:8px;padding:10px;border:1px solid #43596e;border-radius:9px;overflow-wrap:anywhere}
+.username-friend-result>span{font-size:13px}
