@@ -8,7 +8,7 @@ async function expandTodayCompleted(page){
  if(!await sheet.isVisible())await pill.click()
  await expect(sheet).toBeVisible()
 }
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted,withGuest,seedAuthOnce})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -260,6 +260,21 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       const projection=new URL(url).searchParams.get('select')
       const selectedRow=projection&&projection!=='*'?Object.fromEntries(projection.split(',').filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]])):row
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([selectedRow])})
+      return
+    }
+    if(url.includes('/rpc/workset_admin_user_overview_h')){
+      if(!withAdmin){await route.fulfill({status:403,contentType:'application/json',headers,body:JSON.stringify({code:'42501',message:'Admin access required'})});return}
+      if(!withBatchH){
+        // Production-compatible legacy fixture: staging RPC is not installed.
+        await route.fulfill({status:404,contentType:'application/json',headers,body:JSON.stringify({code:'PGRST202',message:'Function not found'})});return
+      }
+      const rows=[
+        {user_id:userId,display_name:'Test Athlete',email:'tester@example.test',is_anonymous:false,workout_count:2,total_volume:1200},
+        {user_id:'abcd1234-0000-4000-8000-000000000001',display_name:null,email:null,is_anonymous:true,workout_count:0},
+        {user_id:'abcd5678-0000-4000-8000-000000000002',display_name:null,email:null,is_anonymous:true,workout_count:1},
+        {user_id:'abcd9012-0000-4000-8000-000000000003',display_name:'New Member',email:'new@example.test',is_anonymous:false,workout_count:0}
+      ]
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(rows)})
       return
     }
     if(withAdmin && url.includes('/rpc/admin_user_overview_v2')){
@@ -925,6 +940,25 @@ test('Planned strength runner finishes after two sets, deletes a set, and record
   await expect(exercise.locator('.set-progress-button.done')).toHaveCount(3)
   await expect(exercise.getByText('Drop stage 2')).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test('Batch H Admin filters only confirmed zero-workout guests and keeps deletion disabled outside staging',async({page})=>{
+  await signedIn(page,{withAdmin:true,withBatchH:true})
+  await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:15000})
+  await page.getByRole('button',{name:'Me',exact:true}).click()
+  await page.getByRole('button',{name:/Administration/}).click()
+  const rows=page.locator('.admin-user-row')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.filter({hasText:'Guest-ABCD5678'})).toContainText('1 workout')
+  await expect(rows.filter({hasText:'New Member'})).toBeVisible()
+  await expect(rows.filter({hasText:'Guest-ABCD1234'})).toHaveCount(0)
+  await page.getByRole('checkbox',{name:/Show zero-workout guests/}).check()
+  await expect(rows).toHaveCount(4)
+  await expect(rows.filter({hasText:'Guest-ABCD1234'})).toBeVisible()
+  await page.getByRole('checkbox',{name:/Show zero-workout guests/}).uncheck()
+  await expect(rows).toHaveCount(3)
+  await rows.filter({hasText:'Test Athlete'}).click()
+  await expect(page.getByRole('button',{name:'Request user deletion'})).toBeDisabled()
 })
 
 test('Admin 1RM save confirms persisted weights directly under Save button',async({page})=>{
