@@ -52,7 +52,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let chatRead=false
   const chatId='00000000-0000-4000-8000-000000000301'
   const peerId='00000000-0000-4000-8000-000000000302'
-  let communityOptIn=false,communityBlocked=false
+  let communityOptIn=false,communityBlocked=false,communityBodyweight=false
   const communityWrites=[]
   const chatMessages=[{id:'message-1',chat_id:chatId,sender_user_id:peerId,body:'Hello from your teammate',created_at:new Date().toISOString()}]
   // The WebKit test server uses a same-origin mock API, avoiding external DNS and CORS preflight differences. Chromium retains its existing mock endpoint.
@@ -357,7 +357,11 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         expect(new URL(url).searchParams.get('id')).toBe('eq.'+userId)
         communityOptIn=req.postDataJSON().community_opt_in;communityWrites.push(communityOptIn)
       }
-      const row={id:userId,display_name:'Test Athlete',active_program:'andy-hybrid-12',current_week:1,community_opt_in:communityOptIn}
+      if(withCommunity&&method==='PATCH'&&typeof req.postDataJSON()?.community_share_bodyweight==='boolean'){
+        expect(new URL(url).searchParams.get('id')).toBe('eq.'+userId)
+        communityBodyweight=req.postDataJSON().community_share_bodyweight
+      }
+      const row={id:userId,display_name:'Test Athlete',active_program:'andy-hybrid-12',current_week:1,community_opt_in:communityOptIn,community_share_bodyweight:communityBodyweight}
       const singular=(req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(singular?row:[row])})
       return
@@ -2557,6 +2561,18 @@ test('Batch A Community privacy syncs across settings and feed and moderation is
  await page.getByRole('button',{name:'Together',exact:true}).click()
  await page.getByRole('button',{name:'Community',exact:true}).click()
  await expect(sharing).toHaveAttribute('aria-checked','true')
+ const bodyweight=page.getByRole('checkbox',{name:/Share bodyweight/})
+ await expect(bodyweight).not.toBeChecked()
+ await bodyweight.check()
+ await expect(bodyweight).toBeChecked()
+ await page.getByRole('button',{name:'My Team',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ await expect(bodyweight).toBeChecked()
+ await bodyweight.uncheck()
+ await expect(bodyweight).not.toBeChecked()
+ await page.getByRole('button',{name:'My Team',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ await expect(bodyweight).not.toBeChecked()
  await sharing.click()
  await expect(sharing).toHaveAttribute('aria-checked','false')
  await expect.poll(()=>communityWrites).toEqual([true,false,'delete'])
@@ -2948,6 +2964,16 @@ test('Batch G charts show actual volume, distinct training days, and selectable 
  const volume=page.getByRole('region',{name:'Training volume',exact:true})
  const consistency=page.getByRole('region',{name:'Training consistency',exact:true})
  await expect(volume).toBeVisible()
+ const prCard=page.locator('.recent-pr-home')
+ await expect(prCard.getByRole('heading',{name:'Recent personal bests'})).toBeVisible()
+ const prLayout=await prCard.locator('.section-heading').evaluate(node=>{
+   const heading=node.querySelector('h3'),button=node.querySelector('button')
+   const a=heading.getBoundingClientRect(),b=button.getBoundingClientRect()
+   return {width:a.width,height:a.height,line:parseFloat(getComputedStyle(heading).lineHeight)||20,buttonWidth:b.width,overlap:a.right>b.left+1&&a.bottom>b.top+1&&a.top<b.bottom-1}
+ })
+ expect(prLayout.width).toBeGreaterThan(100)
+ expect(prLayout.height).toBeLessThanOrEqual(prLayout.line*3+2)
+ expect(prLayout.overlap).toBe(false)
  await expect(volume.locator('.analytics-chart-heading>strong')).toHaveText('990 lb')
  await expect(consistency.locator('.analytics-chart-heading>strong')).toHaveText('1 day')
  await expect(volume.locator('.weekly-trend-column')).toHaveCount(8)
