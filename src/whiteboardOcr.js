@@ -1,5 +1,6 @@
+import {boardScanDimensions,enhanceBoardContrast} from './whiteboardImagePreparation.js'
 // Pinned OCR engine, WASM and English model ship with WorkSet. No photo leaves this device.
-export async function recognizeWhiteboard(file,{signal,onProgress=()=>{}}={}){
+export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress=()=>{}}={}){
  if(!file||!/^image\/(?:jpeg|png|webp)$/i.test(file.type)||file.size>12*1024*1024)throw Error('Choose a JPG, PNG or WebP photo up to 12 MB.')
  if(signal?.aborted)throw Error('Scan cancelled.')
  let worker,aborted=false,timeout,abort,objectUrl,rejectFailure
@@ -16,16 +17,23 @@ export async function recognizeWhiteboard(file,{signal,onProgress=()=>{}}={}){
    const image=new Image()
    await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(Error('This photo could not be opened. Try another JPG or PNG.'));image.src=objectUrl})
    if(aborted)throw Error('Scan cancelled.')
-   if(!image.naturalWidth||!image.naturalHeight||image.naturalWidth*image.naturalHeight>50000000)throw Error('This photo is too large to scan. Crop it and try again.')
-   const factor=Math.min(1,2200/Math.max(image.naturalWidth,image.naturalHeight))
-   const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.naturalWidth*factor));canvas.height=Math.max(1,Math.round(image.naturalHeight*factor))
+   const size=boardScanDimensions(image.naturalWidth,image.naturalHeight)
+   const canvas=document.createElement('canvas');canvas.width=size.width;canvas.height=size.height
    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image processing is unavailable.')
    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height)
-   const {createWorker}=await import('tesseract.js')
+   if(enhanced){
+    const pixels=ctx.getImageData(0,0,canvas.width,canvas.height)
+    if(enhanceBoardContrast(pixels.data))ctx.putImageData(pixels,0,0)
+   }
+   const {createWorker,PSM}=await import('tesseract.js')
    if(aborted)throw Error('Scan cancelled.')
    const root=new URL(import.meta.env.BASE_URL+'ocr-v6/',document.baseURI).href
    worker=await createWorker('eng',1,{workerPath:root+'worker.min.js',corePath:root,langPath:root,workerBlobURL:false,errorHandler:()=>{stop();rejectFailure(Error('The OCR engine could not read this photo.'))},logger:m=>{if(!aborted&&m.status==='recognizing text')onProgress(Math.round(m.progress*100))}})
    if(aborted){await worker.terminate();throw Error('Scan cancelled.')}
+   // Enhanced retry also tries sparse text layout for scattered board writing.
+   // Default recognition remains unchanged for the normal scan.
+   if(enhanced)await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT})
+   if(aborted)throw Error('Scan cancelled.')
    const {data}=await worker.recognize(canvas)
    return {text:String(data?.text||''),confidence:Number(data?.confidence||0)}
   })()])
