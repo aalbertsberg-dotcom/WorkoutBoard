@@ -39,7 +39,6 @@ export default function BeatTimer({compact=false,onActiveChange,onTempoChange}){
   const oscillatorsRef=useRef(new Set())
   const tapTimesRef=useRef([])
 
-  useEffect(()=>{onActiveChange?.(playing)},[playing,onActiveChange])
   useEffect(()=>{onTempoChange?.(bpm)},[bpm,onTempoChange])
 
   const commitTempo=value=>{
@@ -67,8 +66,10 @@ export default function BeatTimer({compact=false,onActiveChange,onTempoChange}){
     const value=tappedBpm(tapTimesRef.current)
     if(value!=null)commitTempo(value)
   }
-  const stop=()=>{setPlaying(false);setVisualBeat(0)}
+  const stop=()=>{onActiveChange?.(false);setPlaying(false);setVisualBeat(0)}
   const start=()=>{
+    // Notify the owner in the same event, before a rest event can replace Beats.
+    onActiveChange?.(true)
     commitTempo(draft)
     if(sound)prepareAudio()
     setVisualBeat(0)

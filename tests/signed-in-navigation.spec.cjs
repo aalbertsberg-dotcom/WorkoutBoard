@@ -425,7 +425,13 @@ test('Today timer offers an optional BPM mode without affecting the rest timer',
   await timer.getByRole('button',{name:'Beats'}).click()
   await expect(timer.getByRole('spinbutton',{name:'Beats per minute'})).toHaveValue('120')
   await timer.getByRole('checkbox',{name:'Sound'}).uncheck()
-  await timer.getByRole('button',{name:'Start beats'}).click()
+  // Dispatch a rest event during the same click, before a passive effect
+  // could propagate the metronome's active flag to the header.
+  await page.evaluate(()=>{
+    const start=Array.from(document.querySelectorAll('.training-timer-panel button')).find(b=>b.textContent==='Start beats')
+    window.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:60}})),{once:true})
+    start.click()
+  })
   // Start stays open so Stop, tempo adjustment, and Sound remain accessible.
   await expect(timer.getByRole('button',{name:'Stop beats'})).toBeVisible()
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:60}})))
@@ -660,9 +666,19 @@ test('Main Board can be cleared after confirmation without deleting a saved boar
   const board=page.locator('.draw-board-section')
   await expect(board).toBeVisible({timeout:15000})
   const clearButton=board.getByRole('button',{name:'Clear Main Board'})
+  const canvas=board.locator('canvas')
+  await expect(canvas).toHaveAttribute('data-loaded','true',{timeout:15000})
   await expect(clearButton).toBeEnabled()
   await board.getByRole('button',{name:'Line'}).click()
-  const rect=await board.locator('canvas').boundingBox()
+  await expect(canvas).toHaveAttribute('data-tool','line')
+  await canvas.scrollIntoViewIfNeeded()
+  const rect=await canvas.boundingBox()
+  // Check that the real pointer coordinates land on the canvas, not a
+  // sticky header or an off-screen portion of the drawing area.
+  await expect.poll(()=>canvas.evaluate(el=>{
+    const r=el.getBoundingClientRect()
+    return document.elementFromPoint(r.x+r.width*.2,r.y+r.height*.25)===el
+  })).toBe(true)
   await page.mouse.move(rect.x+rect.width*.2,rect.y+rect.height*.25)
   await page.mouse.down()
   await page.mouse.move(rect.x+rect.width*.6,rect.y+rect.height*.6,{steps:5})
