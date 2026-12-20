@@ -39,6 +39,7 @@ export function TrainingTimer({activeTab='today'}) {
   const onBeatsActive=useCallback(active=>{
     beatsActiveRef.current=active
     setBeatsRunning(active)
+    if(active)setExpanded(false)
   },[])
   const [running,setRunning]=useState(false)
   const [elapsed,setElapsed]=useState(0)
@@ -169,7 +170,7 @@ export function TrainingTimer({activeTab='today'}) {
     startAt.current=Date.now()
     baseElapsed.current=elapsed
     setRunning(true)
-    setExpanded(true)
+    setExpanded(false)
   }
   const pause=()=>{
     if(!running)return
@@ -186,12 +187,12 @@ export function TrainingTimer({activeTab='today'}) {
     setModeMessage('')
     releaseWake()
   }
-  const startRest=(seconds=restSeconds,keepOpen=false)=>{
+  const startRest=(seconds=restSeconds)=>{
     // An auto-rest event must not replace an ongoing AMRAP/EMOM/Metcon workout.
     const state=restGuardRef.current
     if(beatsActiveRef.current||(state?.mode!=='Rest'&&(state?.running||state?.elapsed>0)))return
     setMode('Rest');setRestSeconds(seconds);localStorage.setItem('wb-rest-seconds',String(seconds))
-    setElapsed(0);baseElapsed.current=0;startAt.current=Date.now();endBeeped.current=false;setRunning(true);setExpanded(keepOpen)
+    setElapsed(0);baseElapsed.current=0;startAt.current=Date.now();endBeeped.current=false;setRunning(true);setExpanded(false)
   }
 
   useEffect(()=>{
@@ -266,7 +267,7 @@ export function TrainingTimer({activeTab='today'}) {
       </div>
 
       {!running&&mode==='Rest'&&<div className="timer-presets">
-        {[60,90,120,180].map(s=><button key={s} onClick={()=>startRest(s,true)}>{s<120?s+' sec':s/60+' min'}</button>)}
+        {[60,90,120,180].map(s=><button key={s} onClick={()=>startRest(s)}>{s<120?s+' sec':s/60+' min'}</button>)}
       </div>}
       {!running&&(mode==='AMRAP'||mode==='Metcon')&&<label className="timer-setting">Time cap (minutes)<input type="number" min="1" value={Math.round(duration/60)} onChange={e=>setDuration(Math.max(1,Number(e.target.value))*60)}/></label>}
       {!running&&mode==='EMOM'&&<label className="timer-setting">Minutes<input type="number" min="1" value={emomMinutes} onChange={e=>setEmomMinutes(Math.max(1,Number(e.target.value)))}/></label>}

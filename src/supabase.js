@@ -4,6 +4,7 @@ import {createAndroidAuthStorage} from './androidAuthStorage.js'
 import {createErasureAwareAuthStorage} from './erasureAwareAuthStorage.js'
 import {accountGateEnabled} from './accountAccessRules.js'
 import {createAccountGatedFetch} from './localAccountAccess.js'
+import {boundedRestFetch} from './restRequestTimeout.js'
 
 const supabaseUrl=import.meta.env.VITE_SUPABASE_URL
 const supabaseKey=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -23,8 +24,13 @@ const androidAuthStorage=nativeAndroid
 const erasureEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,supabaseUrl)
 const sessionKey=erasureEnabled?'sb-'+new URL(supabaseUrl).hostname.split('.')[0]+'-auth-token':null
 const guardedStorage=erasureEnabled?createErasureAwareAuthStorage(androidAuthStorage||globalThis.localStorage,{sessionKey}):null
-export const supabase=createClient(supabaseUrl||'',supabaseKey||'',
-  guardedStorage?{auth:{storage:guardedStorage,storageKey:sessionKey},global:{fetch:createAccountGatedFetch({origin:new URL(supabaseUrl).origin})}}:androidAuthStorage?{auth:{storage:androidAuthStorage}}:undefined)
+const origin=supabaseUrl?new URL(supabaseUrl).origin:''
+const timedFetch=boundedRestFetch(globalThis.fetch.bind(globalThis),origin)
+const gatedFetch=erasureEnabled?boundedRestFetch(createAccountGatedFetch({origin}),origin):timedFetch
+export const supabase=createClient(supabaseUrl||'',supabaseKey||'',{
+  ...(guardedStorage?{auth:{storage:guardedStorage,storageKey:sessionKey}}:androidAuthStorage?{auth:{storage:androidAuthStorage}}:{}),
+  global:{fetch:gatedFetch}
+})
 // The guarded adapter checks the actual stored session owner; this never
 // invokes global sign-out or deletes another account's credentials.
 export async function cleanupVerifiedErasedAuth(){

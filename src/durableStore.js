@@ -10,13 +10,15 @@ const openDatabase=()=>{
   if(!openPromise){
     openPromise=new Promise((resolve,reject)=>{
       const request=indexedDB.open(DB_NAME,1)
+      let expired=false
+      const timer=setTimeout(()=>{expired=true;reject(Error('IndexedDB open timed out'))},5000)
       request.onupgradeneeded=()=>{
         if(!request.result.objectStoreNames.contains(STORE))
           request.result.createObjectStore(STORE)
       }
-      request.onsuccess=()=>resolve(request.result)
-      request.onerror=()=>reject(request.error||new Error('IndexedDB unavailable'))
-      request.onblocked=()=>reject(new Error('IndexedDB upgrade blocked'))
+      request.onsuccess=()=>{clearTimeout(timer);if(expired){request.result.close();return}resolve(request.result)}
+      request.onerror=()=>{clearTimeout(timer);reject(request.error||new Error('IndexedDB unavailable'))}
+      request.onblocked=()=>{expired=true;clearTimeout(timer);reject(new Error('IndexedDB upgrade blocked'))}
     }).catch(()=>{openPromise=null;return null})
   }
   return openPromise
@@ -31,11 +33,13 @@ const operate=async (mode,key,value)=>{
       const store=tx.objectStore(STORE)
       const request=mode==='read'?store.get(key):mode==='delete'?store.delete(key):store.put(value,key)
       let result=null,readOK=false
+      const done=value=>{clearTimeout(timer);resolve(value)}
+      const timer=setTimeout(()=>{try{tx.abort()}catch{}done({ok:false,value:null})},5000)
       request.onsuccess=()=>{if(mode==='read'){result=request.result??null;readOK=true}}
       request.onerror=()=>{try{tx.abort()}catch{}}
-      tx.oncomplete=()=>resolve({ok:mode!=='read'||readOK,value:result})
-      tx.onerror=()=>resolve({ok:false,value:null})
-      tx.onabort=()=>resolve({ok:false,value:null})
+      tx.oncomplete=()=>done({ok:mode!=='read'||readOK,value:result})
+      tx.onerror=()=>done({ok:false,value:null})
+      tx.onabort=()=>done({ok:false,value:null})
     })
   }catch{return {ok:false,value:null}}
 }

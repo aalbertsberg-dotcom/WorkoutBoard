@@ -1,7 +1,11 @@
 name: Upload WorkSet to TestFlight (Apple signing required)
 
+# An explicit release request on main authorizes the same-commit signed upload.
 # Never auto-upload untested builds to an external group.
 on:
+  push:
+    branches: [main]
+    paths: ['.github/ios-testflight-request.txt']
   workflow_dispatch:
     inputs:
       runner:
@@ -17,11 +21,16 @@ on:
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: workset-testflight-release
+  cancel-in-progress: false
 
 jobs:
   testflight:
-    runs-on: ${{ inputs.runner }}
-    timeout-minutes: 55
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,6 +38,30 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Require matching main deployment and validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::TestFlight must originate on main"; exit 1; }
+          required=("Deploy WorkoutBoard to GitHub Pages" "Workset Build Check" "WorkSet Mobile Browser Smoke" "WorkSet Dependency Security Audit" "WorkSet native compatibility validation" "WorkSet Android Keystore Build Check")
+          for attempt in $(seq 1 100); do
+            CURRENT=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')
+            test "$CURRENT" = "$GITHUB_SHA" || { echo "::error::Release superseded by newer main"; exit 1; }
+            RUNS=$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs" -f head_sha="$GITHUB_SHA" -f per_page=100)
+            READY=true
+            for name in "${required[@]}"; do
+              STATE=$(jq -r --arg name "$name" '[.workflow_runs[]|select(.name==$name and .head_branch=="main")]|sort_by(.created_at)|last|if .==null then "missing" elif .status!="completed" then "pending" else .conclusion end' <<< "$RUNS")
+              case "$STATE" in
+                success) ;;
+                failure|cancelled|timed_out|action_required|startup_failure|stale|skipped) echo "::error::$name: $STATE"; exit 1 ;;
+                *) READY=false ;;
+              esac
+            done
+            if [ "$READY" = true ]; then echo "Matching deployment and release gates passed"; exit 0; fi
+            sleep 15
+          done
+          echo "::error::Matching release validation incomplete"; exit 1
       - name: Select App Store compatible Xcode and verify iOS SDK
         run: |
           set -euo pipefail
@@ -195,6 +228,8 @@ jobs:
             *) echo "Archive uses an unsupported iOS SDK"; exit 1 ;;
           esac
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")" = "com.workset.mobile"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" = "$(node -p "require('./package.json').version")"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")" = "$GITHUB_RUN_NUMBER"
           APP_DIR="$(dirname "$PLIST")"
           test -s "$APP_DIR/Assets.car"
           ICON_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$PLIST")
@@ -222,10 +257,14 @@ jobs:
           test -f "$RUNNER_TEMP/WorkSet-export/App.ipa"
       - name: Upload signed IPA to TestFlight
         env:
+          GH_TOKEN: ${{ github.token }}
           APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
           APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
           APPSTORE_API_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
         run: |
+          set -euo pipefail
+          CURRENT=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')
+          test "$CURRENT" = "$GITHUB_SHA" || { echo "::error::Release superseded before TestFlight upload"; exit 1; }
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           printf '%s' "$APPSTORE_API_PRIVATE_KEY" > "$HOME/.appstoreconnect/private_keys/AuthKey_${APPSTORE_API_KEY_ID}.p8"
           chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${APPSTORE_API_KEY_ID}.p8"
@@ -234,3 +273,9 @@ jobs:
             --file "$RUNNER_TEMP/WorkSet-export/App.ipa" \
             --apiKey "$APPSTORE_API_KEY_ID" \
             --apiIssuer "$APPSTORE_ISSUER_ID"
+      - name: Confirm Apple processing and internal TestFlight availability
+        env:
+          APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_API_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: ruby scripts/verify-testflight-availability.rb

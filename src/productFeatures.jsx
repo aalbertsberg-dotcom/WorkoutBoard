@@ -12,6 +12,7 @@ import { MetconTracker } from './advancedFeatures'
 import LibraryWorkoutTimer,{libraryElapsed} from './LibraryWorkoutTimer.jsx'
 import { offlineUuid, queueUpsert, queueUpserts, pendingCompletedWorkouts, upsertOfflineFirst, isOfflineError, readOfflineState, writeOfflineState, syncOfflineQueue, readOwnedRecoveryQueue } from './offline'
 import {diaryBaseRevision} from './offlineDiaryRevision.js'
+import {waitForWorkoutSave} from './workoutCancel.js'
 import { OutdoorTracker, emptyOutdoorTrack, outdoorActivityKind, outdoorMetrics } from './outdoorTracking'
 import {describeOutdoorGps} from './gpsStatus.js'
 import GpsStatusBadge from './GpsStatusBadge.jsx'
@@ -191,6 +192,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
   const [finishing,setFinishing]=useState(false)
   const [cancelConfirm,setCancelConfirm]=useState(false)
   const [cancelling,setCancelling]=useState(false)
+  const [cancelError,setCancelError]=useState('')
   const [historySessionRows,setHistorySessionRows]=useState([])
   const [exerciseAliases,setExerciseAliases]=useState([])
   const [historyLinkDrafts,setHistoryLinkDrafts]=useState({})
@@ -396,6 +398,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
     const switchedWorkout=lastRunnerWorkoutIdRef.current!==planned?.id
     lastRunnerWorkoutIdRef.current=planned?.id
     cancelRequestedRef.current=false
+    setCancelError('')
     finishRequestedRef.current=false
     const incoming=withSetProgress({exercises:[],sleep:'',energy:'',pain:'',rpe:'',bodyweight:'',note:'',circuit_rounds:'',conditioningEnabled:false,metcon:{name:'',format:'',activity:'',duration:'',workTime:'',restTime:'',interval:'',rounds:'',reps:'',time:'',distance:'',calories:'',scale:'Rx',intensity:'Easy'},...(planned?.workout||{}),...(cached||{})})
     setWorkout(incoming)
@@ -471,7 +474,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
   },[focusDraftReady,planned?.id,planned?.user_id,workout.exercises,activeExerciseIndex,activeSetByExercise])
 
   useEffect(()=>{
-    if(!planned?.id||!focusDraftReady)return
+    if(!planned?.id||!focusDraftReady||cancelRequestedRef.current)return
     revisionRef.current++
     persistWorkoutDraft(planned.user_id,planned.id,workout).then(ok=>{
       if(!ok)setSaveState('Storage unavailable — keep this page open')
@@ -849,32 +852,36 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
   const bestEstimated1rm=strengthMetrics.e1rm
 
   const cancelWorkout=async()=>{
-    if(!planned?.id || cancelling || finishRequestedRef.current)return
+    if(!planned?.id||cancelRequestedRef.current||finishRequestedRef.current)return
     cancelRequestedRef.current=true
+    setCancelError('')
     setCancelling(true)
-    // Wait for any earlier save to settle so it cannot overwrite cancellation.
-    try{await inFlightSaveRef.current}catch{}
-    const cancelledAt=new Date().toISOString()
-    const result=await upsertOfflineFirst(supabase,{
-      userId:planned.user_id,
-      table:'planned_workouts',
-      payload:{...planned,workout:{...workout,cancelled_explicitly:true,cancelled_at:cancelledAt},status:'skipped',updated_at:cancelledAt},
-      onConflict:'id',
-      dedupeKey:'planned:'+planned.id,
-      baseRevision:planRevision(),
-    })
-    if(result.error){
+    try{
+      // Never race a prior autosave; if it stalls, return control with the draft intact.
+      await waitForWorkoutSave(inFlightSaveRef.current)
+      const cancelledAt=new Date().toISOString()
+      await queueUpsert({
+        userId:planned.user_id,table:'planned_workouts',
+        payload:{...planned,workout:{...workout,cancelled_explicitly:true,cancelled_at:cancelledAt},status:'skipped',updated_at:cancelledAt},
+        onConflict:'id',dedupeKey:'planned:'+planned.id,baseRevision:planRevision(),
+      },{waitMs:8000})
+    }catch(error){
       cancelRequestedRef.current=false
-      setSaveState('Cancel failed: '+result.error.message)
+      setCancelError(error?.message||'Cancellation could not be saved. Your workout remains open.')
+      setSaveState('Cancellation not confirmed — draft kept')
       setCancelling(false)
       return
     }
-    await clearWorkoutDraft(planned.user_id,planned.id)
+    // The durable queue owns the cancellation now. Server replay still checks
+    // the observed revision, and conflicts remain available for review.
+    void clearWorkoutDraft(planned.user_id,planned.id).catch(()=>{})
     clearWorkoutFocus(planned.user_id,planned.id)
-    setSaveState(result.offline?'Saved offline':'Saved')
+    window.dispatchEvent(new Event('workoutboard:stop-rest-timer'))
+    setSaveState('Cancellation saved locally')
     setCancelConfirm(false)
     setCancelling(false)
-    onCancelled?.({planned,sharedSessionId,offline:Boolean(result.offline)})
+    onCancelled?.({planned,sharedSessionId,offline:true})
+    void syncOfflineQueue(supabase,planned.user_id).catch(()=>{})
   }
 
   const baselineLiftForExercise=item=>{
@@ -1234,6 +1241,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
           <span className="card-label">ACTIVE WORKOUT</span>
           <h3>Cancel this {String(planned.title||'workout').toLowerCase()}?</h3>
           <p>This discards this unfinished workout and returns to Today.</p>
+          {cancelError&&<p role="alert" className="helper-text">{cancelError}</p>}
           <div><button type="button" className="secondary-action" onClick={()=>setCancelConfirm(false)} disabled={cancelling}>Keep it</button><button type="button" className="danger-action" onClick={cancelWorkout} disabled={cancelling}>{cancelling?'Cancelling…':'Yes, cancel'}</button></div>
         </section>
       </div></OverlayPortal>}
@@ -1648,6 +1656,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
         <span className="card-label">ACTIVE WORKOUT</span>
         <h3>Cancel this workout?</h3>
         <p>Your in-progress entries will not count as a completed workout. This will not advance your program.</p>
+        {cancelError&&<p role="alert" className="helper-text">{cancelError}</p>}
         <div><button type="button" className="secondary-action" onClick={()=>setCancelConfirm(false)} disabled={cancelling}>Keep workout</button><button type="button" className="danger-action" onClick={cancelWorkout} disabled={cancelling}>{cancelling?'Cancelling…':'Yes, cancel'}</button></div>
       </section>
     </div></OverlayPortal>}

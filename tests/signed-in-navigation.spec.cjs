@@ -8,8 +8,8 @@ async function expandTodayCompleted(page){
  if(!await sheet.isVisible())await pill.click()
  await expect(sheet).toBeVisible()
 }
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false}={}){
-  await page.addInitScript(({user,newSignup,tourCompleted,withGuest})=>{
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false}={}){
+  await page.addInitScript(({user,newSignup,tourCompleted,withGuest,seedAuthOnce})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
     // claims the page and send those fake requests to Vite's HTML fallback.
@@ -19,6 +19,8 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         configurable:true,value:async()=>{throw new Error('Service worker disabled in mocked UI regression')}
       })
     }
+    if(seedAuthOnce&&sessionStorage.getItem('workset-e2e-auth-seeded'))return
+    if(seedAuthOnce)sessionStorage.setItem('workset-e2e-auth-seeded','1')
     const expires=Math.floor(Date.now()/1000)+86400*365
     localStorage.setItem(['4174','4175'].includes(location.port)?'sb-127-auth-token':'sb-example-auth-token',JSON.stringify({
       access_token:'e2e.mock.access.token',
@@ -30,7 +32,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         email:withGuest?null:'tester@example.test',email_confirmed_at:withGuest?null:'2026-01-01T00:00:00Z',is_anonymous:withGuest,
         created_at:'2026-01-01T00:00:00Z',user_metadata:newSignup?{workset_welcome_tour:1,...(tourCompleted?{workset_welcome_completed:1}:{})}:{},app_metadata:{}}
     }))
-  },{user:userId,newSignup,tourCompleted,withGuest})
+  },{user:userId,newSignup,tourCompleted,withGuest,seedAuthOnce})
   const scheduleDay=new Date();scheduleDay.setDate(scheduleDay.getDate()+7)
   const localDay=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
   let scheduleRow={id:'00000000-0000-4000-8000-000000000456',user_id:userId,scheduled_date:localDay(scheduleDay),title:'Calendar test workout',status:'planned',workout:{scheduled_explicitly:true,exercises:[]}}
@@ -43,6 +45,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let storedRunnerPlan=null
   const runnerRevision='2026-12-15T10:00:00.000001+00:00'
   const workoutWrites=[]
+  const cancelWrites=[]
   const maxWrites=[]
   const trackingWrites=[]
   const versionWrites=[]
@@ -135,6 +138,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         await route.fulfill({status:200,contentType:'application/json',headers,body:'[]'});return
       }
       storedRunnerPlan={...storedRunnerPlan,...patch};
+      if(patch.status==='skipped')cancelWrites.push(storedRunnerPlan)
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([storedRunnerPlan])});return
     }
     if(withStartedStrength && method==='GET' && url.includes('/rest/v1/planned_workouts')){
@@ -158,7 +162,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       storedRunnerPlan??=row;
       const requestedId=new URL(url).searchParams.get('id');
       await route.fulfill({status:200,contentType:'application/json',headers,
-        body:JSON.stringify(!requestedId||requestedId==='eq.'+storedRunnerPlan.id?[storedRunnerPlan]:[])})
+        body:JSON.stringify((requestedId?requestedId==='eq.'+storedRunnerPlan.id:storedRunnerPlan.status!=='skipped')?[storedRunnerPlan]:[])})
       return
     }
     if(withOvernightWalk && method==='GET' && url.includes('/rest/v1/planned_workouts')){
@@ -354,7 +358,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     // Fail immediately if a worker ever takes control of this fixture.
     expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
   }
-  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites}
+  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites}
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -432,14 +436,9 @@ test('Today timer offers an optional BPM mode without affecting the rest timer',
     window.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:60}})),{once:true})
     start.click()
   })
-  // Start stays open so Stop, tempo adjustment, and Sound remain accessible.
-  await expect(timer.getByRole('button',{name:'Stop beats'})).toBeVisible()
-  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:60}})))
-  await expect(timer.getByRole('button',{name:'Stop beats'})).toBeVisible()
-  await expect(page.locator('.header-timer-live')).toContainText('120 BPM')
-  // The compact header control retains its live readout when closed.
-  await timer.locator('summary').click()
+  // Starting minimizes the header, and automatic Rest cannot interrupt Beats.
   await expect(timer).not.toHaveAttribute('open','')
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:60}})))
   await expect(page.locator('.header-timer-live')).toContainText('120 BPM')
   await timer.locator('summary').click()
   await expect(timer.getByRole('button',{name:'Stop beats'})).toBeVisible()
@@ -597,7 +596,7 @@ test('Board draft survives switching tabs and Move drags a saved stroke',async({
   expect(errors).toEqual([])
 })
 
-test('AMRAP stays open, remains active across Board and cannot be silently replaced',async({page})=>{
+test('AMRAP minimizes, remains active across Board and cannot be silently replaced',async({page})=>{
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   await signedIn(page)
@@ -605,7 +604,9 @@ test('AMRAP stays open, remains active across Board and cannot be silently repla
   await timer.locator('summary').click()
   await timer.getByRole('button',{name:'AMRAP'}).click()
   await timer.getByRole('button',{name:'Start',exact:true}).click()
-  await expect(timer).toHaveAttribute('open','')
+  await expect(timer).not.toHaveAttribute('open','')
+  await expect(timer.locator('.header-timer-live')).toContainText('AMRAP')
+  await timer.locator('summary').click()
   await expect(timer.getByRole('button',{name:'Pause'})).toBeVisible()
   await page.evaluate(()=>window.dispatchEvent(new Event('workoutboard:stop-rest-timer')))
   await expect(timer.getByRole('button',{name:'Pause'})).toBeVisible()
@@ -627,7 +628,8 @@ test('AMRAP stays open, remains active across Board and cannot be silently repla
   await timer.getByRole('button',{name:'Reset'}).click()
   await timer.getByRole('button',{name:'EMOM'}).click()
   await timer.getByRole('button',{name:'Start',exact:true}).click()
-  await expect(timer).toHaveAttribute('open','')
+  await expect(timer).not.toHaveAttribute('open','')
+  await timer.locator('summary').click()
   await expect(timer).toContainText('Minute 1 /')
   expect(errors).toEqual([])
 })
@@ -641,7 +643,8 @@ test('Beats remains mounted and can be stopped after visiting Board',async({page
   await timer.getByRole('button',{name:'Beats'}).click()
   await timer.getByRole('checkbox',{name:'Sound'}).uncheck()
   await timer.getByRole('button',{name:'Start beats'}).click()
-  await expect(timer.getByRole('button',{name:'Stop beats'})).toBeVisible()
+  await expect(timer).not.toHaveAttribute('open','')
+  await expect(timer.locator('.header-timer-live')).toContainText('120 BPM')
   const nav=page.viewportSize().width<700
     ?page.getByRole('navigation',{name:'Workset mobile navigation'})
     :page.locator('.primary-nav')
@@ -2654,17 +2657,15 @@ test('Batch D Today program hero, primary pair, cardio grid and slim recovery st
  await expect(page.getByRole('button',{name:'Classic Workset workout',exact:true})).toHaveCount(0)
 })
 
-test('Batch D saved classic draft can be recovered without a new classic launcher',async({page})=>{
- await page.addInitScript(id=>localStorage.setItem('wb-draft-'+id+'-andy-hybrid-12-1-Squat',JSON.stringify({version:1,base:{kind:'insert'},dirty:true,workout:{main:[{weight:123,actualReps:5,done:true}],note:'Saved beta draft',complete:false}})),userId)
+test('Pre-release retires old personal launcher while preserving its saved draft',async({page})=>{
+ const key='wb-draft-'+userId+'-andy-hybrid-12-1-Squat'
+ await page.addInitScript(k=>localStorage.setItem(k,JSON.stringify({version:1,base:{kind:'insert'},dirty:true,workout:{main:[{weight:123,actualReps:5,done:true}],note:'Saved beta draft',complete:false}})),key)
  await signedIn(page)
  await expect(page.getByRole('button',{name:'Classic Workset workout',exact:true})).toHaveCount(0)
- const recovery=page.getByRole('region',{name:'Saved workout recovery'})
- await expect(recovery).toBeVisible()
- await recovery.getByRole('button').first().click()
- await expect(page.locator('.legacy-recovery-banner')).toContainText('Resume saved workout')
- await expect(page.getByRole('button',{name:'FINISH WORKOUT',exact:true})).toBeVisible()
- await page.getByRole('button',{name:'Return to Today · keep draft',exact:true}).click()
- await expect(recovery).toBeVisible()
+ await expect(page.getByRole('region',{name:'Saved workout recovery'})).toHaveCount(0)
+ await expect(page.locator('.legacy-recovery-banner')).toHaveCount(0)
+ expect(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).workout.note,key)).toBe('Saved beta draft')
+ await expect(page.locator('.today-program-hero')).toBeVisible()
 })
 test('Batch D exercise swap keeps completed sets under their original name',async({page})=>{
  await signedIn(page,{withStartedStrength:true,withAlternatingStrength:true})
@@ -2703,6 +2704,8 @@ test('Batch E header utilities fit narrow screens and brand returns home without
  await expect(timer.getByRole('button',{name:'Start',exact:true})).toBeVisible()
  await timer.getByRole('button',{name:'Start',exact:true}).click()
  await expect(timer.locator('.header-timer-live')).toBeVisible()
+ await expect(timer).not.toHaveAttribute('open','')
+ await timer.locator('summary').click()
  await expect(timer.getByRole('button',{name:'Pause'})).toBeVisible()
  await page.keyboard.press('Escape')
  await expect(timer).not.toHaveAttribute('open','')
@@ -2852,4 +2855,43 @@ test('Batch F unreadable image retains manual preview and allows retry',async({p
  await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue('20 squats')
  await expect(studio.getByRole('button',{name:'Scan photo'})).toBeEnabled()
  await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+})
+
+test('Pre-release cancellation leaves the current runner, does not complete history, and stays cancelled after reload',async({page})=>{
+ const {workoutWrites,cancelWrites}=await signedIn(page,{withStartedStrength:true,seedAuthOnce:true})
+ await expect(page.locator('.flex-runner')).toBeVisible()
+ await page.getByRole('button',{name:'Cancel workout',exact:true}).click()
+ const modal=page.locator('.workout-cancel-modal')
+ await modal.getByRole('button',{name:'Yes, cancel',exact:true}).click()
+ await expect(modal).toHaveCount(0,{timeout:20000})
+ await expect(page.locator('.today-choice-grid')).toBeVisible()
+ await expect.poll(()=>cancelWrites.length,{timeout:20000}).toBe(1)
+ expect(cancelWrites[0].workout.cancelled_explicitly).toBe(true)
+ expect(workoutWrites).toHaveLength(0)
+ await page.reload()
+ await expect(page.locator('.today-choice-grid')).toBeVisible()
+ await expect(page.locator('.flex-runner')).toHaveCount(0)
+})
+test('Pre-release session remains stored across tabs, focus checks and reload without reseeding auth',async({page})=>{
+ await signedIn(page,{seedAuthOnce:true})
+ const read=()=>page.evaluate(()=>{
+  const key=['4174','4175'].includes(location.port)?'sb-127-auth-token':'sb-example-auth-token'
+  const s=JSON.parse(localStorage.getItem(key)||'null')
+  return {owner:s?.user?.id,hasToken:Boolean(s?.access_token)}
+ })
+ expect(await read()).toEqual({owner:userId,hasToken:true})
+ const nav=page.viewportSize().width<700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
+ for(const [tab,title] of [['Together','Together'],['Plan','Plan'],['Board','Whiteboard'],['Today','Today']]){
+  await nav.getByRole('button',{name:tab,exact:true}).click()
+  await expect(page.locator('.app-header h1')).toHaveText(title)
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  expect(await read()).toEqual({owner:userId,hasToken:true})
+ }
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await expect(page.locator('.app-header h1')).toHaveText('Me')
+ await page.reload()
+ await expect(page.locator('.app-header')).toBeVisible({timeout:15000})
+ expect(await read()).toEqual({owner:userId,hasToken:true})
+ await page.getByRole('button',{name:'Workset home'}).click()
+ await expect(page.locator('.today-choice-grid')).toBeVisible()
 })
