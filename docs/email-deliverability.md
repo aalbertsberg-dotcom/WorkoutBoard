@@ -10,18 +10,18 @@ Production project lplybuzlgowxeszkvtqe (WorkoutBoard) is active. Signup, passwo
 
 ## Squarespace DNS records
 
-Open Resend Domains > aalbertsberg.us > DNS Records. Compare with Squarespace Domains > aalbertsberg.us > DNS > DNS Settings. Historical setup used these three verified records:
+Owner-provided PowerShell DNS results, December 20, 2026, confirm the following existing records resolve (TTL 14400 on domain-owned records):
 
-| Squarespace host | Type | Data |
+| Host | Type | Observed value |
 | --- | --- | --- |
-| resend._domainkey | TXT | Exact full DKIM public key from the existing Resend domain |
-| send | CNAME | Exact existing send target from Resend |
-| rsend | CNAME | Exact existing rsend target from Resend |
-| _dmarc | TXT | v=DMARC1; p=none; adkim=r; aspf=r (only if no valid DMARC policy already exists) |
+| @ | TXT | `v=spf1 include:mailgun.org ~all` |
+| resend._domainkey | TXT | RSA DKIM public key present (compare complete key in Resend) |
+| send | CNAME | `send.forge.rmta.net` |
+| rsend | CNAME | `rsend.forge.rmta.net` |
+| send.forge.rmta.net | TXT | `v=spf1 include:_spf.forge.rmta.net ~all` |
+| _dmarc | TXT | `v=DMARC1; p=quarantine` with existing aggregate-report destination (omitted for privacy) |
 
-The current resolver was unavailable during this review; exact provider-generated targets and live DNS cannot be confirmed from repository contents. Never publish example/truncated values. Keep verified records if they still match. If Resend currently shows a different return-path record type, use the exact records it provides for this domain and resolve conflicts before making edits. A CNAME cannot coexist with TXT or MX at the same owner name. Do not add a second SPF record to the same owner or blindly change the root SPF record: other mail providers may rely on it, and Resend authenticates its return-path domain. Preserve all unrelated DNS and existing inbound MX records. Do not enable Resend receiving just for outbound mail.
-
-Only one DMARC policy record is permitted at _dmarc. If an existing valid DMARC record is present, preserve it and review the existing policy/alignment instead of duplicating or weakening it. For a new record, p=none monitors without enforcement. Add rua=mailto:dmarc@aalbertsberg.us only after confirming that mailbox or reporting destination is operational and authorized. Review all legitimate domain senders and aggregate reports before separately authorizing quarantine/reject. Avoid altering a stronger existing policy. TTL: existing default or 3600 seconds.
+No DNS change recommended based on these results. Preserve the existing quarantine policy, reporting destination and Mailgun SPF record. Resend's return-path SPF resolves through its CNAME; do not add a second SPF record, replace the root SPF, or add TXT/MX alongside an existing CNAME. Preserve unrelated DNS and inbound MX records. Compare these answers to the Resend domain dashboard before declaring provider verification complete. The published DKIM key and SPF records do not by themselves establish authentication of a delivered email. Verify alignment from recipient headers. Review aggregate reports before any separate decision to strengthen enforcement. 
 
 ## Read-only verification on Windows
 
@@ -46,7 +46,7 @@ Repeat using 8.8.8.8 if resolvers disagree; compare CNAME targets and DKIM TXT t
 4. In Resend email details verify Delivered (not just Accepted/Sent) and inspect Deliverability Insights. In the recipient's original message headers confirm SPF=pass, DKIM=pass, DMARC=pass, visible From workset@aalbertsberg.us; DKIM d=aalbertsberg.us or aligned domain and/or SPF envelope domain aligned. Record inbox/junk placement separately; authentication does not guarantee inbox delivery. Redact recipients, verification URLs, tokens and other private message data.
 5. Check delivery/bounce/complaint diagnostics if a message still goes to spam; do not repeatedly resend or change secrets. A separate invitation test can verify the Resend API path with an opted-in test recipient.
 
-Status: DNS records not changed or live-verified in this task. No secrets or production data modified; no deployment required for docs. Close the DNS item only after owner-provided DNS verification and actual message authentication results.
+Status: DNS presence and return-path SPF resolution confirmed from owner-provided PowerShell output. No DNS edits needed based on the observed records. Provider dashboard and actual message authentication/inbox placement remain to be confirmed. No secrets or production data modified; no deployment required for docs.
 
 References:
 - https://supabase.com/docs/guides/auth/auth-smtp
