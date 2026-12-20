@@ -1,6 +1,7 @@
 export const WORK_TIMER_MODES=['AMRAP','EMOM','Intervals','Metcon','Stopwatch']
-export function keepTimerPanelVisible(mode){
-  return WORK_TIMER_MODES.includes(mode)||mode==='Beats'
+// All header timer modes minimize on start; active state is independent of the panel.
+export function keepTimerPanelVisible(){
+  return false
 }
 export function canSwitchTimerMode({running=false,beatsRunning=false,elapsed=0}={}){
   return !running&&!beatsRunning&&Number(elapsed)<=0

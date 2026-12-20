@@ -139,15 +139,22 @@ export function getPendingOfflineCount(userId=null){
   const queue=queueRead()
   return userId?queue.filter(op=>op.userId===userId).length:queue.length
 }
-export async function queueUpserts(operations){
+export async function queueUpserts(operations,{waitMs=0}={}){
   for(const {userId,table,payload} of operations){
     if(erasedOnDevice(userId))throw Error('This account has been deleted.')
     if(!userId||!table||!payload)throw new Error('Cannot queue an incomplete workout update')
     assertQueueOwner(userId,payload)
     assertCloudNutrition(table,payload)
   }
-  return exclusive(async()=>{
+  let expired=false,waitingTimer
+  const waiting=waitMs>0?new Promise((_,reject)=>{
+    waitingTimer=setTimeout(()=>{expired=true;reject(Error('Local storage is busy. Your draft is kept; try cancelling again.'))},waitMs)
+  }):null
+  const pending=exclusive(async()=>{
+    const check=()=>{if(expired)throw Error('Local storage wait expired; nothing was changed.')}
+    check()
     await refreshQueue()
+    check()
     let queue=[...queueRead()]
     const added=[]
     for(const {userId,table,payload,onConflict='id',dedupeKey=null,baseRevision=null,needsReview=false,completionGroup=null,strengthGroup=false} of operations){
@@ -160,9 +167,12 @@ export async function queueUpserts(operations){
       queue=queue.filter(op=>!(op.userId===userId&&op.table===table&&op.dedupeKey===key))
       queue.push(next);added.push(next)
     }
+    check()
+    clearTimeout(waitingTimer)
     await writeQueue(queue)
     return added
   })
+  return waiting?Promise.race([pending,waiting]).finally(()=>clearTimeout(waitingTimer)):pending
 }
 // Candidate account-deletion helper: only after authenticated server
 // confirmation and after the root lifecycle has stopped this account's writes.
@@ -192,7 +202,7 @@ export async function purgeDeletedAccountOfflineQueue({userId,confirmedDeletedUs
     return {removed:before.length-retained.length,complete}
   }))
 }
-export async function queueUpsert(operation){return (await queueUpserts([operation]))[0]}
+export async function queueUpsert(operation,options){return (await queueUpserts([operation],options))[0]}
 export function pendingUpsertsForTable(userId,table){
   if(!userId||!table)return []
   return queueRead().filter(op=>op.userId===userId&&op.table===table&&op.payload?.user_id===userId).map(op=>({...op.payload}))

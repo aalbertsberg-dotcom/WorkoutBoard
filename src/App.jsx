@@ -51,7 +51,7 @@ import { outdoorDistancePresentation } from './trackingRules'
 import { completedWorkoutSummary } from './workoutHistoryUtils'
 import {createQueuedPatchSaver} from './reliableSaves.js'
 import {diaryBaseRevision,sameReviewedDiaryRow} from './offlineDiaryRevision.js'
-import {classicBase,classicDraft,classicDraftEnvelope,legacyWorkoutRecoveryOptions} from './classicDraftRevision.js'
+import {classicBase,classicDraft,classicDraftEnvelope} from './classicDraftRevision.js'
 import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
 import { androidBackAction } from './androidNavigation'
@@ -1229,8 +1229,8 @@ function App() {
   // Local draft recovery has an owner even offline; remote replay does not.
   const verifiedTokenRef=useRef(null)
   useLayoutEffect(()=>{
-    const active=accountAccess.route==='active'
-    verifiedTokenRef.current=active?session?.access_token||null:null
+    const active=accountAccess.route==='active'&&Boolean(session?.access_token)
+    verifiedTokenRef.current=active?session.access_token:null
     setOfflineSyncOwner(active?session?.user?.id||null:null)
     setRecoveryOwner(session?.user?.id||null)
   },[session?.user?.id,session?.access_token,accountAccess.route])
@@ -1352,8 +1352,6 @@ function App() {
     setImportedProgramRows(mine)
   }
   const [resumeStandalonePlan,setResumeStandalonePlan] = useState(null)
-  const [legacyRecoverySelection,setLegacyRecoverySelection]=useState(null)
-  const legacyRecovery=legacyRecoverySelection?.owner===session?.user?.id?legacyRecoverySelection:null
   const [togetherTracking,setTogetherTracking] = useState([])
   const [togetherProgramKey,setTogetherProgramKey] = useState('')
   const [togetherWeek,setTogetherWeek] = useState(1)
@@ -1542,7 +1540,6 @@ function App() {
   androidBackHandlerRef.current=()=>{
     const nestedBack=new Event('workset-native-back',{cancelable:true})
     if(!window.dispatchEvent(nestedBack))return
-    if(activeTab==='today'&&legacyRecovery&&!completionSummary&&!plannedToday){closeLegacyRecovery();return}
     const action=androidBackAction({
       activeWorkout:visibleWorkoutRef.current,
       deleteDialog:Boolean(completedDeletePrompt),
@@ -1757,7 +1754,7 @@ function App() {
 
   const personalProgram = programs[activeProgram]
   const sharedProgramId = activeSession ? (dbNameToProgram[activeSession.program] || activeProgram) : activeProgram
-  const workoutProgramId = sharedWorkoutActive && activeSession ? sharedProgramId : legacyRecovery?.programId||activeProgram
+  const workoutProgramId = sharedWorkoutActive && activeSession ? sharedProgramId : activeProgram
   const workoutProgram = programs[workoutProgramId]
   const plan = getProgramWeek(workoutProgramId,week,lift)
   const tm = Number(oneRepMaxes[lift] || 0)
@@ -1904,13 +1901,13 @@ function App() {
       let nextSession=data?.session||null
       if(nextSession)saveOfflineSession(nextSession)
       else if(navigator.onLine===false||isOfflineError(error))nextSession=readOfflineSession()
-      setWorksetAccountOwner(deletionPreviewEnabled&&(!nextSession?.access_token||nextSession.access_token!==verifiedTokenRef.current)?null:nextSession?.user?.id)
+      setWorksetAccountOwner(!nextSession?.access_token||(deletionPreviewEnabled&&nextSession.access_token!==verifiedTokenRef.current)?null:nextSession?.user?.id)
       setSession(nextSession)
       setAuthLoading(false)
     }).catch(error=>{
       if(!mounted||authRevision!==0)return
       const recoveredSession=navigator.onLine===false||isOfflineError(error)?readOfflineSession():null
-      setWorksetAccountOwner(deletionPreviewEnabled&&(!recoveredSession?.access_token||recoveredSession.access_token!==verifiedTokenRef.current)?null:recoveredSession?.user?.id)
+      setWorksetAccountOwner(!recoveredSession?.access_token||(deletionPreviewEnabled&&recoveredSession.access_token!==verifiedTokenRef.current)?null:recoveredSession?.user?.id)
       setSession(recoveredSession)
       setAuthLoading(false)
     })
@@ -1933,7 +1930,7 @@ function App() {
       if(deletionPreviewEnabled&&nextSession?.access_token!==verifiedTokenRef.current)revokeRemoteAccess()
       if(nextSession)saveOfflineSession(nextSession)
       const resolvedSession=nextSession || (navigator.onLine===false?readOfflineSession():null)
-      setWorksetAccountOwner(deletionPreviewEnabled&&(!resolvedSession?.access_token||resolvedSession.access_token!==verifiedTokenRef.current)?null:resolvedSession?.user?.id)
+      setWorksetAccountOwner(!resolvedSession?.access_token||(deletionPreviewEnabled&&resolvedSession.access_token!==verifiedTokenRef.current)?null:resolvedSession?.user?.id)
       setSession(resolvedSession)
       setAuthLoading(false)
     })
@@ -1941,23 +1938,25 @@ function App() {
     // Re-read Supabase's real session on reconnect; never promote the mirror
     // to remote authorization. Ignore a delayed result after account change.
     const reconnect=async()=>{
-      if(!deletionPreviewEnabled||!rawSessionRef.current?.offline||rawSessionRef.current.access_token)return
+      if(!rawSessionRef.current?.offline||rawSessionRef.current.access_token||navigator.onLine===false)return
       const revision=authRevision
       try{
         const {data,error}=await supabase.auth.getSession()
         if(!mounted||authRevision!==revision||error||!data?.session?.access_token)return
         const next=data.session
         if(rawSessionRef.current?.user?.id!==next.user?.id||rawSessionRef.current?.access_token)return
-        revokeRemoteAccess()
-        setWorksetAccountOwner(null)
+        if(deletionPreviewEnabled)revokeRemoteAccess()
+        setWorksetAccountOwner(deletionPreviewEnabled?null:next.user.id)
         saveOfflineSession(next)
         setSession(next)
       }catch{/* remain locked for remote access; local drafts stay saved */}
     }
     window.addEventListener('online',reconnect)
+    window.addEventListener('focus',reconnect)
     return () => {
       mounted=false
       window.removeEventListener('online',reconnect)
+      window.removeEventListener('focus',reconnect)
       listener.subscription.unsubscribe()
     }
   },[])
@@ -1970,7 +1969,7 @@ function App() {
       await hydrateOfflineQueue()
       if(cancelled)return
       refreshStatus()
-      if(!userId||localOnly||navigator.onLine===false)return
+      if(!userId||localOnly||!rawSessionRef.current?.access_token||navigator.onLine===false)return
       setOfflineStatus(v=>({...v,online:true,syncing:true,pending:getPendingOfflineCount(userId)}))
       try{
         const result=await syncOfflineQueue(supabase,userId)
@@ -2002,7 +2001,7 @@ function App() {
       window.removeEventListener('focus',onVisible)
       document.removeEventListener('visibilitychange',onVisible)
     }
-  },[session?.user?.id,localOnly])
+  },[session?.user?.id,Boolean(session?.access_token),localOnly])
 
   useEffect(() => {
     if(!session?.user||!isAdmin||localOnly)return
@@ -2297,7 +2296,7 @@ function App() {
   const updateBlocked=Boolean(
     !offlineStatus.ready||!offlineStatus.online||offlineStatus.syncing||offlineStatus.pending>0||
     (plannedToday&&(plannedToday.status==='started'||plannedWorkoutHasProgress(plannedToday)))||
-    ((legacyRecovery||sharedWorkoutActive)&&!log.complete)
+    (sharedWorkoutActive&&activeSession&&!log.complete)
   )
   const refreshWorkset=()=>{
     if(updateBlocked)return
@@ -2372,7 +2371,6 @@ function App() {
     setActiveWorkoutId(session?.user?.id,data?.id)
     setPlannedToday(data)
     if(resumeStandalonePlan?.id===data?.id)setResumeStandalonePlan(null)
-    setLegacyRecoverySelection(null)
     const state=window.history.state||{}
     if(!state.worksetWorkout || state.workoutId!==data?.id){
       const url=new URL(window.location.href)
@@ -2616,7 +2614,7 @@ function App() {
     const owner=session?.user?.id
     const check=validateWod(input)
     if(!owner||!check.value||smartStarting.current)return false
-    if(plannedTodayRef.current?.status==='started'||resumeStandalonePlan||sharedWorkoutActive||legacyRecovery){setWorkoutStartError('Finish or resume your active workout first.');return false}
+    if(plannedTodayRef.current?.status==='started'||resumeStandalonePlan||sharedWorkoutActive){setWorkoutStartError('Finish or resume your active workout first.');return false}
     if(todayCompletedWorkouts.length&&!confirmed){setPendingWorkoutStart({kind:'reviewed-wod',day:check.value,label:check.value.title});return true}
     smartStarting.current=true
     try{
@@ -2852,7 +2850,6 @@ function App() {
   }
   const openBrandHome=()=>{
     if(activeTab==='today'&&plannedToday){window.scrollTo({top:0,left:0,behavior:'auto'});return}
-    if(activeTab==='today'&&legacyRecovery){closeLegacyRecovery();return}
     if(activeTab==='today'&&completionSummary){setCompletionSummary(null);setBaselineFinishReview(null)}
     openToday()
   }
@@ -2933,22 +2930,7 @@ function App() {
     [history,workoutProgram.dbName]
   )
 
-  const classicKey=session?.user?.id?`wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`:null
-  const recoveryOptions=useMemo(()=>{
-    if(dataLoading||!session?.user?.id)return []
-    let storage=null
-    try{storage=window.localStorage}catch{}
-    return legacyWorkoutRecoveryOptions({owner:session.user.id,programs,lifts,history,storage})
-  },[session?.user?.id,dataLoading,history,saveState,legacyRecoverySelection])
-  const openLegacyRecovery=option=>{
-    if(!session?.user?.id||plannedToday||sharedWorkoutActive)return
-    setLegacyRecoverySelection({...option,owner:session.user.id})
-    setWeek(option.week)
-    setLift(option.lift)
-    if(classicDraftRef.current?.key!==option.key)setSaveState('Saved')
-    else if(classicDraftRef.current?.dirty)setSaveState('Saved draft — review or save')
-    window.scrollTo({top:0,behavior:'auto'})
-  }
+  const classicKey=session?.user?.id&&sharedWorkoutActive&&activeSession&&!plannedToday?`wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`:null
   useEffect(() => {
     if (!classicKey || dataLoading) return
     const found=workoutRows.find(row=>row.week===week&&row.lift===lift)
@@ -3639,21 +3621,17 @@ function App() {
     setLift(lifts.find(x => !completed.has(x)) || 'Press')
   }
 
-  const closeLegacyRecovery=()=>{
-    if(classicSaveLock.current)return
-    // Existing persistence and conflict review remain authoritative.
-    setLegacyRecoverySelection(null)
-    restorePersonalWorkout()
-    setSaveState('Saved')
-    window.scrollTo({top:0,behavior:'auto'})
-  }
-
   const cancelClassicWorkout = async () => {
     if(!session?.user || classicCancelling)return
     setClassicCancelling(true)
     const draft=classicDraftRef.current
     try{
-      if(!draft||draft.key!==classicKey||draft.base.kind==='unknown'||navigator.onLine===false)throw Error('Reconnect and review the draft before cancelling.')
+      if(!draft||draft.key!==classicKey)throw Error('The older shared workout is still loading. Try again.')
+      if(draft.base.kind==='unknown'){
+        const server=await readClassicAccount()
+        if(server)throw Error('The account copy may contain newer progress. Review it before removing this older shared workout.')
+        draft.base={kind:'insert'}
+      }
       if(draft.base.kind==='update'){
         const {data,error}=await supabase.rpc('workset_cancel_classic_workout',{p_id:draft.base.id,p_revision:draft.base.updatedAt})
         if(error||data!==true)throw Error('Workout changed; review before cancelling.')
@@ -3661,14 +3639,15 @@ function App() {
       }
       localStorage.removeItem(classicKey)
       draft.dirty=false;draft.base={kind:'insert'}
-    }catch(error){setSaveState(error.message);setClassicCancelConfirm(false);setClassicCancelling(false);return}
+    }catch(error){setSaveState('Cancellation not confirmed; saved draft retained. '+error.message);setClassicCancelConfirm(false);return}
+    finally{setClassicCancelling(false)}
 
+    window.dispatchEvent(new Event('workoutboard:stop-rest-timer'))
     setLog(makeLog(workoutProgramId,week,lift,tm))
     setSaveState('Saved')
     setClassicCancelConfirm(false)
     setClassicCancelling(false)
 
-    if(legacyRecovery){closeLegacyRecovery();return}
     if(sharedWorkoutActive&&activeSession){
       restorePersonalWorkout()
       await refreshTogether(activeSession.id)
@@ -3697,7 +3676,6 @@ function App() {
     }
 
     const refreshedTracks=await refreshTrackedProgramsInfo()
-    if(legacyRecovery){closeLegacyRecovery();return}
     const finishedTrack=refreshedTracks.find(info=>info.kind==='classic'&&info.programId===workoutProgramId)
     if(finishedTrack?.complete)setProgramCompletionPrompt({name:finishedTrack.name||workoutProgram.name})
     if(finishedTrack){
@@ -4279,6 +4257,7 @@ function App() {
               </section></section>
           ) : plannedToday ? (
             <PlannedWorkoutRunner
+              key={plannedToday.user_id+':'+plannedToday.id}
               planned={plannedToday}
               oneRepMaxes={oneRepMaxes}
               onSaveOneRm={(name,value)=>setOneRm(name,value)}
@@ -4286,7 +4265,10 @@ function App() {
               partnerOneRms={sharedWorkoutActive ? {...sessionOneRms,...sharedManagedPartnerOneRms} : {}}
               cancelRequestToken={plannedBackCancelRequest}
               onCancelled={async({planned}={}) => {
-                rememberWorkoutCancellation(session?.user?.id,planned?.id)
+                if(!planned?.id)return
+                rememberWorkoutCancellation(planned.user_id,planned.id)
+                if(workoutReadOwnerRef.current!==planned.user_id||plannedTodayRef.current?.id!==planned.id)return
+                window.dispatchEvent(new Event('workoutboard:stop-rest-timer'))
                 plannedTodayRef.current=null
                 setPlannedToday(null)
                 setResumeStandalonePlan(null)
@@ -4302,8 +4284,8 @@ function App() {
                 setWorkoutStartError('')
                 if(sharedWorkoutActive&&activeSession){
                   setSharedWorkoutActive(false)
-                  await refreshTogether(activeSession.id)
                   setActiveTab('together')
+                  void refreshTogether(activeSession.id).catch(()=>{})
                 }
               }}
               onFinished={async(summary) => {
@@ -4362,7 +4344,7 @@ function App() {
                 }
               }}
             />
-          ) : trackedProgramsInfo.length && !legacyRecovery && !sharedWorkoutActive ? (
+          ) : trackedProgramsInfo.length && !(sharedWorkoutActive&&activeSession) ? (
             <section className="page-section tracked-today-state">
 
 
@@ -4411,7 +4393,6 @@ function App() {
                 </div>
 
                 <WeeklyWorkoutSummary rows={completedTrainingSessions} todayRows={todayCompletedWorkouts} userId={session.user.id} onOpen={()=>openHistory()}/>
-                {recoveryOptions.length>0&&<section className="simple-card legacy-recovery-options" aria-label="Saved workout recovery"><strong>Resume a saved workout</strong><p>Existing earlier workout drafts only.</p>{recoveryOptions.map(option=><button type="button" key={option.key} className="secondary-action" onClick={()=>openLegacyRecovery(option)}>{option.name} · Week {option.week} · {option.lift}</button>)}</section>}
                 <div className="today-choice-utility">
                   <button type="button" onClick={openStrengthBaselineOptions}>Strength baseline</button>
                   <button type="button" onClick={()=>navigateTo('program')}>Plan / programs</button>
@@ -4499,7 +4480,7 @@ function App() {
 
               {workoutStartError&&<div className="status-message">{workoutStartError}</div>}
             </section>
-          ) : !trackedProgramsInfo.length && !legacyRecovery && !sharedWorkoutActive ? (
+          ) : !trackedProgramsInfo.length && !(sharedWorkoutActive&&activeSession) ? (
             <section className="page-section no-program-today">
               <section className="today-choice-screen">
                 <div className="today-choice-heading">
@@ -4544,7 +4525,6 @@ function App() {
                   </button>
                 </div>
                 <WeeklyWorkoutSummary rows={completedTrainingSessions} todayRows={todayCompletedWorkouts} userId={session.user.id} onOpen={()=>openHistory()}/>
-                {recoveryOptions.length>0&&<section className="simple-card legacy-recovery-options" aria-label="Saved workout recovery"><strong>Resume a saved workout</strong><p>Existing earlier workout drafts only.</p>{recoveryOptions.map(option=><button type="button" key={option.key} className="secondary-action" onClick={()=>openLegacyRecovery(option)}>{option.name} · Week {option.week} · {option.lift}</button>)}</section>}
               </section>
 
               {workoutStartError&&<div className="status-message">{workoutStartError}</div>}
@@ -4565,28 +4545,7 @@ function App() {
                 <p>Week {week} · {plan.phase} · {dayNames[lift]}</p>
                 {plan.rule && <p className="rule-text">{plan.rule}</p>}
               </div>
-              {!sharedWorkoutActive && <div className="progress-badge">{completedByWeek[week]?.size || 0}/4 done</div>}
             </section>
-
-            {legacyRecovery&&<section className="simple-card legacy-recovery-banner"><strong>Resume saved workout</strong><p>This earlier workout is available only for recovery. New workouts use the current workout experience.</p><button type="button" className="secondary-action" disabled={classicCancelling||classicSaveLock.current} onClick={closeLegacyRecovery}>Return to Today · keep draft</button></section>}
-            {!sharedWorkoutActive && !legacyRecovery && (
-              <details className="change-workout">
-                <summary>Change workout</summary>
-                <div className="selectors">
-                  <label><span>Week</span>
-                    <select value={week} onChange={e => changeWeek(Number(e.target.value))}>
-                      {Array.from({length:personalProgram.weeksCount},(_,i) => i+1).map(w => <option key={w} value={w}>Week {w}</option>)}
-                    </select>
-                  </label>
-                  <label><span>Workout</span>
-                    <select value={lift} onChange={e => setLift(e.target.value)}>
-                      {lifts.map(x => <option key={x}>{x}</option>)}
-                    </select>
-                  </label>
-                  <button type="button" className="program-library-link" onClick={() => navigateTo('program')}>Choose / track programs in Plan</button>
-                </div>
-              </details>
-            )}
 
             {!tm && <div className="hint"><strong>No {lift} 1RM yet.</strong><span>Add it under Me → 1 Rep Maxes, or type working weights directly.</span></div>}
 

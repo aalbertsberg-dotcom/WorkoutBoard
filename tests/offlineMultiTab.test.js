@@ -26,3 +26,21 @@ test('independent tabs preserve both queued entries and replay each once',async(
  assert.equal(a.getPendingOfflineCount(userId),0)
  assert.equal(b.getPendingOfflineCount(userId),0)
 })
+
+test('cancellation queue acquisition times out without a late write',async()=>{
+ const store=new Map()
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)}})
+ let release,blocked
+ const gate=new Promise(r=>{release=r})
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:false,locks:{request(name,options,fn){
+  if(blocked)return gate.then(fn)
+  return fn()
+ }}}})
+ const module=await import('../src/offline.js?cancel-timeout')
+ await module.hydrateOfflineQueue()
+ blocked=true
+ await assert.rejects(module.queueUpsert(newQueuedRow('owner','planned_workouts',{id:'plan',status:'skipped'}),{waitMs:5}),/Local storage is busy/)
+ release()
+ await module.refreshOfflineQueue()
+ assert.equal(module.getPendingOfflineCount('owner'),0)
+})

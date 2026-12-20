@@ -10153,9 +10153,6 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .app .batch-d-today-grid>.today-choice-mobility{min-height:48px;padding-block:7px}
 .app .batch-d-today-grid>.today-choice-nutrition,.app .today-choice-screen>.today-week-summary{min-height:94px}
 .app .today-choice-screen>.today-week-summary{background:linear-gradient(135deg,#2e414f,#243440)}
-.legacy-recovery-options,.legacy-recovery-banner{display:grid;gap:8px}
-.legacy-recovery-options p,.legacy-recovery-banner p{margin:0;font-size:12px;color:#b6c6d9}
-.legacy-recovery-options button,.legacy-recovery-banner button{min-height:44px;text-align:left}
 .flex-exercise .exercise-title-actions{flex-direction:row;align-items:center;gap:4px;flex-shrink:0}
 .exercise-more-actions{display:grid;place-items:center;min-width:44px;min-height:44px;border:1px solid #53627a;border-radius:9px;background:#243249;color:#d6e3f4;font-size:24px;line-height:1;padding:0}
 .flex-exercise .exercise-title-actions .remove-exercise-x{min-width:44px;min-height:44px}
