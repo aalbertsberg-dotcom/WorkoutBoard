@@ -51,16 +51,16 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
   if(file&&(!/^image\/(?:jpeg|png|webp)$/i.test(file.type)||file.size>12*1024*1024)){setPhoto(null);setMessage('Choose a JPG, PNG or WebP photo up to 12 MB. If your camera saves HEIC, export it as JPG.');return}
   setPhoto(file||null);setMessage('')
  }
- const scan=async()=>{
+ const scan=async(enhanced=false)=>{
   if(!photo||lock.current)return
   if(draft.steps.trim()&&!await confirmWorkset('Replace the current preview with a new photo transcription? Your saved workouts will not change.',{title:'Scan another photo',confirmLabel:'Scan',danger:false}))return
-  const controller=new AbortController();scanRef.current=controller;lock.current=true;setBusy('scan');setReviewed(false);setProgress(null);setMessage('Reading photo on this device…')
+  const controller=new AbortController();scanRef.current=controller;lock.current=true;setBusy('scan');setReviewed(false);setProgress(null);setMessage(enhanced?'Enhancing contrast and reading photo on this device…':'Reading photo on this device…')
   try{
-   const result=await recognizeWhiteboard(photo,{signal:controller.signal,onProgress:n=>{if(mounted.current)setProgress(n)}})
+   const result=await recognizeWhiteboard(photo,{signal:controller.signal,enhanced,onProgress:n=>{if(mounted.current)setProgress(n)}})
    if(!mounted.current||controller.signal.aborted)return
-   if(!result.text.trim()){setMessage('No readable text found. Crop the board, use better lighting, or type the workout below.');return}
+   if(!result.text.trim()){setMessage('No readable text found. Try Enhanced scan, crop the board, use better lighting, or type the workout below.');return}
    setDraft(draftFromBoardText(result.text))
-   setMessage(result.confidence<70?'Some text may be incomplete or incorrect. Correct every instruction, weight and repetition before continuing.':'Photo transcribed. Compare it against the image and correct every instruction before continuing.')
+   setMessage(result.confidence<70?'Some text may be incomplete or incorrect. Try Enhanced scan for faint writing, or correct every instruction, weight and repetition before continuing.':'Photo transcribed. Compare it against the image and correct every instruction before continuing.')
   }catch(error){if(mounted.current)setMessage(controller.signal.aborted?'Scan cancelled. Your preview is unchanged.':(error?.message||'Photo could not be read.')+' Try another photo or type the workout.')}
   finally{scanRef.current=null;lock.current=false;if(mounted.current){setBusy('');setProgress(null)}}
  }
@@ -125,13 +125,14 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
     <label>Take photo<input type="file" accept="image/*" capture="environment" aria-label="Take whiteboard photo" disabled={Boolean(busy)} onChange={e=>selectPhoto(e.target.files?.[0])}/></label>
    </div>
    {photoUrl&&<img className="wod-photo-preview" src={photoUrl} alt="Selected whiteboard photo"/>}
-   {photo&&<div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={scan}>{busy==='scan'?'Scanning…':'Scan photo'}</button>{busy==='scan'?<button type="button" className="secondary-action" onClick={()=>scanRef.current?.abort()}>Cancel scan</button>:<button type="button" className="secondary-action" onClick={()=>selectPhoto(null)}>Remove photo</button>}</div>}
+   {photo&&<div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>scan(false)}>{busy==='scan'?'Scanning…':'Scan photo'}</button><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>scan(true)}>Enhanced scan</button>{busy==='scan'?<button type="button" className="secondary-action" onClick={()=>scanRef.current?.abort()}>Cancel scan</button>:<button type="button" className="secondary-action" onClick={()=>selectPhoto(null)}>Remove photo</button>}</div>}
+   {photo&&<p className="helper-text">Enhanced scan increases contrast and tries scattered text. Compare against the original photo; it may change the reading order.</p>}
    {progress!=null&&<progress aria-label="Photo text recognition" value={progress} max="100"/>}
    <h3>Editable workout preview</h3>
    <label>Workout name<input aria-label="Workout name" maxLength={100} disabled={Boolean(busy)} value={draft.title} onChange={e=>change('title',e.target.value)} placeholder="Name your workout"/></label>
    <div className="builder-two"><label>Workout format<select aria-label="Workout format" value={draft.format} disabled={Boolean(busy)} onChange={e=>change('format',e.target.value)}>{WOD_FORMATS.map(format=><option key={format}>{format}</option>)}</select></label><label>Duration (minutes, optional)<input type="number" min="1" max="240" aria-label="Workout duration" disabled={Boolean(busy)} value={draft.minutes} onChange={e=>change('minutes',e.target.value)}/></label></div>
    <label>Workout instructions (one per line)<textarea aria-label="Workout instructions" rows={8} maxLength={8000} disabled={Boolean(busy)} value={draft.steps} onChange={e=>change('steps',e.target.value)} placeholder={'12 min AMRAP\n10 air squats\n8 push-ups'}/></label>
-   <p className="helper-text">Check movements, loads, time caps, distances and repetitions. The scanner may misread handwriting. Results are logged through the existing workout timer and Conditioning result fields.</p>
+   <p className="helper-text">Check movements, loads, time caps, distances and repetitions. Format and duration are suggestions; ambiguous values may be left blank. The scanner may misread handwriting. Results are logged through the existing workout timer and Conditioning result fields.</p>
    {validation.value&&<div className="wod-confirm-preview" aria-label="Workout preview"><WorkoutSummary row={validation.value}/></div>}
    <label className="wod-review-check"><input type="checkbox" checked={reviewed} disabled={Boolean(busy)||!validation.value} onChange={e=>setReviewed(e.target.checked)}/> I checked the workout and corrected the instructions.</label>
    <div className="wod-studio-actions"><button type="button" className="primary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('start')}>Start reviewed workout</button><button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('private')}>Save privately</button>{canShare&&<button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('pending')}>Submit for public review</button>}</div>
