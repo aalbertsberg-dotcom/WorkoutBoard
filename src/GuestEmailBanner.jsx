@@ -58,7 +58,7 @@ export default function GuestEmailBanner({session,appUrl}){
   setPassword('');setFinished(true)
  })
  return <section className="simple-card guest-email-banner" aria-label="Finish account setup">
-  <div className="section-heading"><div><span className="card-label">ACCOUNT SETUP</span><h3>{guest?'Verify your email':'Set your password'}</h3></div>{guest&&<button type="button" className="secondary-action" onClick={()=>setExpanded(v=>!v)}>{expanded?'Later':'Verify'}</button>}</div>
+  <div className="section-heading"><div><span className="card-label">ACCOUNT SETUP</span><h3>{guest?'Add email to save your workouts':'Set your password'}</h3></div>{guest&&<button type="button" className="secondary-action" onClick={()=>setExpanded(v=>!v)}>{expanded?'Later':'Verify'}</button>}</div>
   <p className="helper-text">{guest?'Keep training. Verify your email to unlock community features and protect access to your saved workouts.':'Your workouts stay with this account. Set a password so you can sign in again.'}</p>
   {guest&&expanded&&<form className="guest-email-form" onSubmit={e=>{e.preventDefault();void link()}}>
    <label>Email<input type="email" autoComplete="email" required value={email} disabled={busy} onChange={e=>setEmail(e.target.value)}/></label>
