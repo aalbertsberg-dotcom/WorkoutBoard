@@ -39,27 +39,42 @@ export default function LiveSessionRecaps({session}){
     return()=>clearInterval(timer)
   },[userId,open,refresh])
 
+  const finishedFor=row=>new Set(results.filter(result=>result.session_id===row.id&&result.completed_at).map(result=>result.user_id))
+  const ended=row=>row.status==='completed'||Boolean(row.completed_at)||['cancelled','ended','closed'].includes(row.status)
+  const archived=row=>ended(row)&&people.some(person=>person.session_id===row.id&&!finishedFor(row).has(person.user_id))||
+    (ended(row)&&!finishedFor(row).size)
+  const activeRecaps=sessions.filter(row=>!archived(row))
+  const archivedRecaps=sessions.filter(archived)
+  const renderRecap=row=>{
+    const participants=people.filter(person=>person.session_id===row.id)
+    const finished=results.filter(result=>result.session_id===row.id&&result.completed_at&&participants.some(person=>person.user_id===result.user_id))
+    const finishedCount=finishedFor(row).size
+    const status=archived(row)?'Ended · unfinished':ended(row)?'Completed':'Session open'
+    return <article key={row.id} className="program-group-post">
+      <div className="program-group-post-head"><strong>{row.program} · Week {row.week} · {row.lift}</strong><small>{status}</small></div>
+      <div className="program-group-progress"><span>{finishedCount} of {participants.length} finished</span><div><i style={{width:((participants.length?Math.min(1,finishedCount/participants.length):0)*100)+'%'}}/></div></div>
+      <div className="program-group-finishers">
+        {participants.map(person=>{
+          const result=finished.find(item=>item.user_id===person.user_id)
+          return <div key={person.user_id}><span>{result?'✓':'○'} {person.display_name}</span>
+            <small>{result?Number(result.total_volume||0).toLocaleString()+' lb volume':'Not finished'}</small></div>
+        })}
+      </div>
+    </article>
+  }
+
   return <details className="today-collapsible program-live-recaps" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary><span><b>Your Live workout recaps</b><small>One updating recap per shared session, only visible to participants</small></span></summary>
     <div className="program-live-recaps-inner">
       {loading&&!sessions.length&&<p className="helper-text">Loading sessions…</p>}
       {error&&<p className="status-message" role="alert">{error}</p>}
       {!loading&&!error&&!sessions.length&&<p className="helper-text">Join a workout under Together → Live to see its shared results here.</p>}
-      {sessions.map(row=>{
-        const participants=people.filter(person=>person.session_id===row.id)
-        const finished=results.filter(result=>result.session_id===row.id&&result.completed_at)
-        return <article key={row.id} className="program-group-post">
-          <div className="program-group-post-head"><strong>{row.program} · Week {row.week} · {row.lift}</strong><small>{row.status==='completed'?'Session ended':'Session open'}</small></div>
-          <div className="program-group-progress"><span>{finished.length} of {participants.length} finished</span><div><i style={{width:((participants.length?finished.length/participants.length:0)*100)+'%'}}/></div></div>
-          <div className="program-group-finishers">
-            {participants.map(person=>{
-              const result=finished.find(item=>item.user_id===person.user_id)
-              return <div key={person.user_id}><span>{result?'✓':'○'} {person.display_name}</span>
-                <small>{result?Number(result.total_volume||0).toLocaleString()+' lb volume':'Not finished'}</small></div>
-            })}
-          </div>
-        </article>
-      })}
+      {activeRecaps.map(renderRecap)}
+      {archivedRecaps.length>0&&<details className="program-live-recaps-archive">
+        <summary>Ended / unfinished sessions ({archivedRecaps.length})</summary>
+        <p className="helper-text">Past unfinished sessions are retained here without cluttering your current recaps.</p>
+        {archivedRecaps.map(renderRecap)}
+      </details>}
     </div>
   </details>
 }
