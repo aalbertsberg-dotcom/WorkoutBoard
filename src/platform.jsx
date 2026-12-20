@@ -166,7 +166,7 @@ export function PlatformProgress({
   trackedProgramInfo=null,
   trackedProgramsInfo=[],
   initialSection='Overview',
-  communitySharing,onCommunitySharingChange,friends=[],incomingFriendRequests=[],outgoingFriendRequests=[],onAddCommunityFriend,onRemoveCommunityFriend,
+  communitySharing,communityShareResult=null,onCommunitySharingChange,friends=[],incomingFriendRequests=[],outgoingFriendRequests=[],onAddCommunityFriend,onRemoveCommunityFriend,
 }) {
   const [mode,setMode] = useState('mine')
   const effectiveMode=view || mode
@@ -268,11 +268,14 @@ export function PlatformProgress({
       clearTimeout(timer)
       timer=setTimeout(loadData,250)
     }
+    const shared=e=>{if(e.detail?.userId===session.user.id&&e.detail?.outcome==='shared')refresh()}
+    window.addEventListener('workset:community-share-result',shared)
     window.addEventListener('focus',refresh)
     window.addEventListener('pageshow',refresh)
     document.addEventListener('visibilitychange',refresh)
     return ()=>{
       clearTimeout(timer)
+      window.removeEventListener('workset:community-share-result',shared)
       window.removeEventListener('focus',refresh)
       window.removeEventListener('pageshow',refresh)
       document.removeEventListener('visibilitychange',refresh)
@@ -864,6 +867,7 @@ export function PlatformProgress({
       </>}    </>:<>
       {ready===false?<div className="setup-needed"><span className="card-label">PLATFORM UPDATE NEEDED</span><h2>Community is ready in the app</h2><p>Run the platform-foundation SQL migration once to enable it.</p></div>:<>
         <CommunitySharingControl compact profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>
+        {communityShareResult?.outcome==='unconfirmed'&&profile?.community_opt_in&&<p className="helper-text" role="status">Your workout was saved, but its Community post could not be confirmed.</p>}
         {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>Off unless you explicitly enable it.</span></div><input type="checkbox" checked={profile?.community_share_bodyweight===true} disabled={bodyweightSave.owner===session?.user?.id&&bodyweightSave.busy} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
         {message&&<div className="status-message">{message}</div>}
         <div className="community-feed">{community.filter(item=>profile?.community_opt_in||item.user_id!==session?.user?.id).map(item=><article className="community-card" key={item.id}>
