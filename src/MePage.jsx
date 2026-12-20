@@ -1,4 +1,5 @@
-import {isGuestAccount} from './guestOnboarding.js'
+import GuestEmailBanner from './GuestEmailBanner.jsx'
+import {isGuestAccount,guestDisplayLabel} from './guestOnboarding.js'
 import PrivacyPolicyLink from './PrivacyPolicyLink.jsx'
 import CommunitySharingControl from './CommunitySharingControl.jsx'
 import WorkoutConflictRecovery from './WorkoutConflictRecovery.jsx'
@@ -35,6 +36,7 @@ export default function MePage({
   friends=[],inboxRequest={id:0,view:'notifications',chatId:null,groupId:null},
   onInboxOpen,onInboxOpenTogether,onInboxAcceptLive,homeRequest=0,
 }){
+  if(isGuestAccount(session?.user))displayName=guestDisplayLabel(session.user.id)
   const savedNav=()=>window.history.state?.tab==='me'?window.history.state:null
   const [meView,setMeView]=useState(()=>savedNav()?.meView||'home')
   const handledHomeRequest=useRef(homeRequest)
@@ -350,8 +352,9 @@ export default function MePage({
       <h3 className="me-section-group-label">Account &amp; data</h3>
       <MeSection id="security" title="Account & Security"
         description="Email confirmation and password access" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
-        {!isGuestAccount(session.user)&&<AccountSecurityPanel session={session} appUrl={appUrl}/>}
+        {isGuestAccount(session.user)?<GuestEmailBanner key={session.user.id} session={session} appUrl={appUrl}/>:<AccountSecurityPanel session={session} appUrl={appUrl}/>}
         <div className="me-inner-card"><h4>Privacy &amp; your data</h4><p>Review how WorkSet handles your information and your account choices.</p><PrivacyPolicyLink/>{!isGuestAccount(session.user)&&<CommunitySharingControl profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>}</div>
+        {!deletionPreviewEnabled&&<div className="me-inner-card"><h4>Delete account</h4><p>Account deletion fulfillment is currently restricted to staging.</p></div>}
         {!isGuestAccount(session.user)&&deletionPreviewEnabled&&accountAccess&&<AccountDeletionPanel key={session.user.id} request={accountAccess.request} onStatusChange={accountAccess.onStatusChange}/>}
         {!isGuestAccount(session.user)&&<BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/>}
       </MeSection>
