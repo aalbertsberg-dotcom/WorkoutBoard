@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import BeatTimer from './BeatTimer.jsx'
-import {canSwitchTimerMode,timerIsActive,resolveRestSeconds} from './timerPolicies'
+import {keepTimerPanelVisible,canSwitchTimerMode,timerIsActive,resolveRestSeconds} from './timerPolicies'
 import {buildPersonalRecords} from './personalRecords'
 import { readOfflineState, writeOfflineState, upsertOfflineFirst } from './offline'
 
@@ -39,7 +39,7 @@ export function TrainingTimer({activeTab='today'}) {
   const onBeatsActive=useCallback(active=>{
     beatsActiveRef.current=active
     setBeatsRunning(active)
-    if(active)setExpanded(false)
+    if(active)setExpanded(keepTimerPanelVisible('Beats'))
   },[])
   const [running,setRunning]=useState(false)
   const [elapsed,setElapsed]=useState(0)
@@ -170,7 +170,7 @@ export function TrainingTimer({activeTab='today'}) {
     startAt.current=Date.now()
     baseElapsed.current=elapsed
     setRunning(true)
-    setExpanded(false)
+    setExpanded(keepTimerPanelVisible(mode))
   }
   const pause=()=>{
     if(!running)return
@@ -192,7 +192,7 @@ export function TrainingTimer({activeTab='today'}) {
     const state=restGuardRef.current
     if(beatsActiveRef.current||(state?.mode!=='Rest'&&(state?.running||state?.elapsed>0)))return
     setMode('Rest');setRestSeconds(seconds);localStorage.setItem('wb-rest-seconds',String(seconds))
-    setElapsed(0);baseElapsed.current=0;startAt.current=Date.now();endBeeped.current=false;setRunning(true);setExpanded(false)
+    setElapsed(0);baseElapsed.current=0;startAt.current=Date.now();endBeeped.current=false;setRunning(true);setExpanded(keepTimerPanelVisible('Rest'))
   }
 
   useEffect(()=>{

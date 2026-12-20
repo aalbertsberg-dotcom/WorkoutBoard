@@ -725,6 +725,9 @@ test('Intervals mobile countdown and inputs never extend past the phone width',a
     }
   }
   await timer.getByRole('button',{name:'Start',exact:true}).click()
+  await expect(timer).not.toHaveAttribute('open','')
+  await expect(timer.locator('.header-timer-live')).toBeVisible()
+  await timer.locator('summary').click()
   await expect(timer.locator('.timer-phase')).toContainText('WORK')
   await expect(timer.locator('.timer-round')).toContainText('Round 1 /')
   await expect(timer.locator('.timer-display strong')).toBeVisible()

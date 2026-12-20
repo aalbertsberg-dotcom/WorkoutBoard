@@ -876,7 +876,6 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
     // the observed revision, and conflicts remain available for review.
     void clearWorkoutDraft(planned.user_id,planned.id).catch(()=>{})
     clearWorkoutFocus(planned.user_id,planned.id)
-    window.dispatchEvent(new Event('workoutboard:stop-rest-timer'))
     setSaveState('Cancellation saved locally')
     setCancelConfirm(false)
     setCancelling(false)

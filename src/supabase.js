@@ -26,7 +26,7 @@ const sessionKey=erasureEnabled?'sb-'+new URL(supabaseUrl).hostname.split('.')[0
 const guardedStorage=erasureEnabled?createErasureAwareAuthStorage(androidAuthStorage||globalThis.localStorage,{sessionKey}):null
 const origin=supabaseUrl?new URL(supabaseUrl).origin:''
 const timedFetch=boundedRestFetch(globalThis.fetch.bind(globalThis),origin)
-const gatedFetch=erasureEnabled?boundedRestFetch(createAccountGatedFetch({origin}),origin):timedFetch
+const gatedFetch=erasureEnabled?createAccountGatedFetch({origin,fetchImpl:timedFetch}):timedFetch
 export const supabase=createClient(supabaseUrl||'',supabaseKey||'',{
   ...(guardedStorage?{auth:{storage:guardedStorage,storageKey:sessionKey}}:androidAuthStorage?{auth:{storage:androidAuthStorage}}:{}),
   global:{fetch:gatedFetch}

@@ -2001,7 +2001,7 @@ function App() {
       window.removeEventListener('focus',onVisible)
       document.removeEventListener('visibilitychange',onVisible)
     }
-  },[session?.user?.id,localOnly])
+  },[session?.user?.id,Boolean(session?.access_token),localOnly])
 
   useEffect(() => {
     if(!session?.user||!isAdmin||localOnly)return
@@ -2296,7 +2296,7 @@ function App() {
   const updateBlocked=Boolean(
     !offlineStatus.ready||!offlineStatus.online||offlineStatus.syncing||offlineStatus.pending>0||
     (plannedToday&&(plannedToday.status==='started'||plannedWorkoutHasProgress(plannedToday)))||
-    (sharedWorkoutActive&&!log.complete)
+    (sharedWorkoutActive&&activeSession&&!log.complete)
   )
   const refreshWorkset=()=>{
     if(updateBlocked)return
@@ -2930,7 +2930,7 @@ function App() {
     [history,workoutProgram.dbName]
   )
 
-  const classicKey=session?.user?.id&&sharedWorkoutActive&&!plannedToday?`wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`:null
+  const classicKey=session?.user?.id&&sharedWorkoutActive&&activeSession&&!plannedToday?`wb-draft-${session.user.id}-${workoutProgramId}-${week}-${lift}`:null
   useEffect(() => {
     if (!classicKey || dataLoading) return
     const found=workoutRows.find(row=>row.week===week&&row.lift===lift)
@@ -4265,8 +4265,10 @@ function App() {
               partnerOneRms={sharedWorkoutActive ? {...sessionOneRms,...sharedManagedPartnerOneRms} : {}}
               cancelRequestToken={plannedBackCancelRequest}
               onCancelled={async({planned}={}) => {
-                if(!planned?.id||workoutReadOwnerRef.current!==planned.user_id||plannedTodayRef.current?.id!==planned.id)return
+                if(!planned?.id)return
                 rememberWorkoutCancellation(planned.user_id,planned.id)
+                if(workoutReadOwnerRef.current!==planned.user_id||plannedTodayRef.current?.id!==planned.id)return
+                window.dispatchEvent(new Event('workoutboard:stop-rest-timer'))
                 plannedTodayRef.current=null
                 setPlannedToday(null)
                 setResumeStandalonePlan(null)
@@ -4342,7 +4344,7 @@ function App() {
                 }
               }}
             />
-          ) : trackedProgramsInfo.length && !sharedWorkoutActive ? (
+          ) : trackedProgramsInfo.length && !(sharedWorkoutActive&&activeSession) ? (
             <section className="page-section tracked-today-state">
 
 
@@ -4478,7 +4480,7 @@ function App() {
 
               {workoutStartError&&<div className="status-message">{workoutStartError}</div>}
             </section>
-          ) : !trackedProgramsInfo.length && !sharedWorkoutActive ? (
+          ) : !trackedProgramsInfo.length && !(sharedWorkoutActive&&activeSession) ? (
             <section className="page-section no-program-today">
               <section className="today-choice-screen">
                 <div className="today-choice-heading">
@@ -4543,27 +4545,7 @@ function App() {
                 <p>Week {week} · {plan.phase} · {dayNames[lift]}</p>
                 {plan.rule && <p className="rule-text">{plan.rule}</p>}
               </div>
-              {!sharedWorkoutActive && <div className="progress-badge">{completedByWeek[week]?.size || 0}/4 done</div>}
             </section>
-
-            {!sharedWorkoutActive && (
-              <details className="change-workout">
-                <summary>Change workout</summary>
-                <div className="selectors">
-                  <label><span>Week</span>
-                    <select value={week} onChange={e => changeWeek(Number(e.target.value))}>
-                      {Array.from({length:personalProgram.weeksCount},(_,i) => i+1).map(w => <option key={w} value={w}>Week {w}</option>)}
-                    </select>
-                  </label>
-                  <label><span>Workout</span>
-                    <select value={lift} onChange={e => setLift(e.target.value)}>
-                      {lifts.map(x => <option key={x}>{x}</option>)}
-                    </select>
-                  </label>
-                  <button type="button" className="program-library-link" onClick={() => navigateTo('program')}>Choose / track programs in Plan</button>
-                </div>
-              </details>
-            )}
 
             {!tm && <div className="hint"><strong>No {lift} 1RM yet.</strong><span>Add it under Me → 1 Rep Maxes, or type working weights directly.</span></div>}
 

@@ -2,10 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {keepTimerPanelVisible,canSwitchTimerMode,timerIsActive,resolveRestSeconds} from '../src/timerPolicies.js'
 
-test('AMRAP, EMOM, Metcon, Intervals and Stopwatch keep controls visible',()=>{
-  for(const mode of ['AMRAP','EMOM','Metcon','Intervals','Stopwatch','Beats'])
-    assert.equal(keepTimerPanelVisible(mode),true,mode)
-  assert.equal(keepTimerPanelVisible('Rest'),false)
+test('every header timer mode minimizes on Start',()=>{
+  for(const mode of ['AMRAP','EMOM','Metcon','Intervals','Stopwatch','Beats','Rest'])
+    assert.equal(keepTimerPanelVisible(mode),false,mode)
 })
 test('running or paused nonzero timer cannot be accidentally cleared by mode switching',()=>{
   assert.equal(canSwitchTimerMode({running:true,elapsed:10}),false)
