@@ -22,3 +22,9 @@ export function guestConfirmationError(error){
  if(['over_email_send_rate_limit','over_request_rate_limit'].includes(error?.code)||error?.status===429)return 'Too many requests. Wait a minute before trying again, and check your junk folder.'
  return 'Could not send confirmation. Try again in a moment. Your guest workouts are still saved.'
 }
+
+// Display-only namespace, never an account lookup or claim credential.
+export function guestDisplayLabel(id){return 'Guest-'+String(id||'').replaceAll('-','').slice(0,8).toUpperCase()}
+export const adminGuestRow = row => row?.is_anonymous === true
+export const visibleAdminUsers = (rows,showGuests) => rows.filter(row=>showGuests||!adminGuestRow(row)||Number(row.workout_count)!==0)
+export const workoutCountLabel = count => {const n=Number(count||0);return n+' workout'+(n===1?'':'s')}

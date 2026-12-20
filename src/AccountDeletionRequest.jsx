@@ -39,7 +39,7 @@ export function AccountDeletionRequest({userId}){
  return <section className="simple-card" aria-label="Account deletion">
   <h3>Delete account</h3>
   {!open?<button type="button" className="danger-lite" onClick={()=>setOpen(true)}>Request account deletion</button>:<>
-   <p>Request permanent deletion of your WorkSet account and associated personal data. This is a request for processing, not an immediate deletion. Export anything you wish to keep before submitting.</p>
+   <p>Request permanent deletion of your WorkSet account, workouts, drafts, history, profile, and associated personal data. This is a request for processing, not an immediate deletion. Export anything you wish to keep before submitting.</p>
    {request?<p role="status">Deletion request {request.status==='processing'?'being processed':'received'} on {new Date(request.requested_at).toLocaleDateString()}. Your account has not yet been deleted.</p>:ready?<><label>Type DELETE to confirm<input autoComplete="off" value={confirmation} onChange={e=>setConfirmation(e.target.value)} disabled={busy}/></label><button type="button" className="danger-action" disabled={busy||confirmation!=='DELETE'} onClick={submit}>{busy?'Submitting…':'Submit deletion request'}</button></>:!message?<p role="status">Checking request status…</p>:null}
    {message&&<p role="status">{message}</p>}
    <button type="button" className="secondary-action" disabled={busy} onClick={()=>setOpen(false)}>Close deletion request</button>
