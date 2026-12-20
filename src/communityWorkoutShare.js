@@ -39,7 +39,8 @@ export async function publishConfirmedCommunityWorkout(client,{row,plan,consent,
  try{
   const {data:identity,error:identityError}=await client.auth.getUser()
   const user=identity?.user
-  if(identityError||!canWrite()||user?.id!==row.user_id||user.is_anonymous!==false||!user.email||!user.email_confirmed_at)return 'skipped'
+  if(identityError)return 'unconfirmed'
+  if(!canWrite()||user?.id!==row.user_id||user.is_anonymous!==false||!user.email||!user.email_confirmed_at)return 'skipped'
   const {data:profile,error}=await client.from('profiles')
    .select('id,display_name,community_opt_in,community_display_name,community_share_bodyweight')
    .eq('id',row.user_id).maybeSingle()
