@@ -24,3 +24,39 @@ test('invalid or unreadable drafts cannot be converted',()=>{
  }
  assert.equal(validateWod(draftFromBoardText('')).error,'Enter 1–40 readable instructions, at most 200 characters per line and 6,000 total.')
 })
+
+test('board metadata follows title/date and recognizes explicit workout notation',()=>{
+ const cases=[
+  ['MONDAY WOD\n12-20\n20 MIN A M R A P\n10 DB SNATCHES','AMRAP','20'],
+  ["WOD\nAMRAP 12′\n8 pushups",'AMRAP','12'],
+  ['WOD\nE2MOM\nEvery 2 minutes for 20 minutes\n15 wallballs','EMOM','20'],
+  ['Partner workout\n4 rounds for time\n400 m run\nTime cap: 25 min','For time','25'],
+  ['WOD\nFOR TIME\n21-15-9\nCap 15:00','For time','15'],
+  ['WOD\nEMOM: 12:00\n8 burpees','EMOM','12'],
+  ['WOD\nStrength\n5 × 5 squat','Strength',''],
+ ]
+ for(const [text,format,minutes] of cases){
+  const draft=draftFromBoardText(text)
+  assert.equal(draft.format,format,text)
+  assert.equal(draft.minutes,minutes,text)
+  assert.equal(draft.steps,text)
+ }
+})
+test('uncertain numbers, distances, rounds, multiple blocks and rest times are not converted to total minutes',()=>{
+ const cases=[
+  ['WOD\nAMRAP 12 m\n400 m run','AMRAP',''],
+  ['4 rounds: 3 min AMRAP\nRest 1 min\n7O lb?','AMRAP',''],
+  ['EMOM\nEvery 2 min\n100 m carry','EMOM',''],
+  ['AMRAP 10 min\nEMOM 12 min','Other',''],
+  ['WOD\nFor time\nTime cap 12 min\nTime cap 15 min','For time',''],
+  ['WOD\nAMRAP 1O min\n1O pushups','AMRAP',''],
+  ['WOD\nEMOM 12:30\n6 squats','EMOM',''],
+  ['WOD\n21-15-9\n200 m run\n65 lb','Other',''],
+ ]
+ for(const [text,format,minutes] of cases){
+  const draft=draftFromBoardText(text)
+  assert.equal(draft.format,format,text)
+  assert.equal(draft.minutes,minutes,text)
+  assert.equal(draft.steps,text)
+ }
+})

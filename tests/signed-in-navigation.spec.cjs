@@ -2892,6 +2892,33 @@ test('Batch F real printed photo OCR stays editable and does not write raw outpu
  expect(writes).toHaveLength(0)
 })
 
+test('Whiteboard enhanced scan reads a faint photo with a title above the workout',async({page,browserName})=>{
+ test.skip(browserName!=='chromium'||page.viewportSize().width<700,'Run actual local OCR on desktop Chromium; review controls are covered on other browsers.')
+ test.setTimeout(110000)
+ await signedIn(page)
+ const writes=[]
+ page.on('request',req=>{if(/\/rest\/v1\/(?:workset_wod_templates|planned_workouts)(?:\?|$)/.test(req.url())&&['POST','PATCH'].includes(req.method()))writes.push(req.url())})
+ await page.getByRole('button',{name:'Board',exact:true}).click()
+ await page.getByRole('button',{name:'Workouts',exact:true}).click()
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ const image=await page.evaluate(()=>{
+  const c=document.createElement('canvas');c.width=1100;c.height=620
+  const ctx=c.getContext('2d');ctx.fillStyle='#e5e5e5';ctx.fillRect(0,0,c.width,c.height)
+  ctx.fillStyle='#bcbcbc';ctx.font='bold 68px Arial'
+  ;['MONDAY WOD','12 MIN AMRAP','10 AIR SQUATS','8 PUSH UPS'].forEach((s,i)=>ctx.fillText(s,40+(i%2)*25,100+140*i))
+  return c.toDataURL('image/jpeg',.86).split(',')[1]
+ })
+ await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'synthetic-faint-board.jpg',mimeType:'image/jpeg',buffer:Buffer.from(image,'base64')})
+ await studio.getByRole('button',{name:'Enhanced scan',exact:true}).click()
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue(/AIR SQUATS/i,{timeout:95000})
+ await expect(studio.getByLabel('Workout format',{exact:true})).toHaveValue('AMRAP')
+ await expect(studio.getByLabel('Workout duration',{exact:true})).toHaveValue('12')
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+ await expect(studio.getByRole('button',{name:'Start reviewed workout'})).toBeDisabled()
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toBeEditable()
+ expect(writes).toHaveLength(0)
+})
+
 test('Batch F guest may create privately, not submit or browse public workouts',async({page})=>{
  await signedIn(page,{withGuest:true})
  await page.getByRole('button',{name:'Board',exact:true}).click()

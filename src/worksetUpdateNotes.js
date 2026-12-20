@@ -2,6 +2,7 @@
 // Technical and administrator history stays in repository commits and checkpoints.
 // Only include features shipped in this build; label upcoming work separately if approved.
 export const WORKSET_UPDATE_NOTES=[
+  {id:'2.16.34',date:'2026-12-20',version:'2.16.34',title:'Clearer whiteboard scans',items:[['Improved','Whiteboard workout scans recognize more common format and time-cap notation, even when a title comes first.'],['New','Try Enhanced scan for faint or scattered writing. Review the editable instructions against your photo before saving or starting.']]},
   {id:'2.16.33',date:'2026-12-20',version:'2.16.33',title:'Build security maintenance',items:[['Improved','Updated the build tools to address security advisories. Existing workout and account features are unchanged.']]},
   {id:'2.16.32',date:'2026-12-20',version:'2.16.32',title:'Connect by username',items:[['New','Choose a unique username in Friends & Live, then find other verified members by their exact username without needing their email address.'],['Improved','Friend requests remain pending until accepted; existing friends and email invitations still work.']]},
   {id:'2.16.31',date:'2026-12-20',version:'2.16.31',title:'More reliable timer controls',items:[['Fix','Close the timer panel reliably without interrupting an active countdown.']]},
