@@ -45,3 +45,7 @@ Status: review and plan complete; implementation and acceptance pending. The cat
 ## Schema reconciliation update — December 21
 
 See [read-only reconciliation findings and exact candidate deltas](priority-1-schema-reconciliation.md). Confirmed production migration history and catalog lack both feature migrations from PRs #159 and #166. All 18 public deletion RPC and five private-helper definitions match their dormant manifest, with no effective execution privileges for PUBLIC/anon/authenticated/service_role. New-table grant review and existing friendship non-row ACL finding documented. Diagnosis complete, no production changes; parity and isolated acceptance remain pending separate approval. Do not proceed to guest deletion logic until this reconciliation decision is resolved.
+
+## Hardened migration validation — December 21
+
+See [validation, exact migration inputs and deletion caller matrix](priority-1-schema-validation.md). Both feature candidates hardened; combined disposable PostgreSQL test and existing username suite passed. Real local Supabase validation still required; initial local stack boot succeeded but fixture migration owner lacked Storage table ownership, so runner-only fixture owner preparation was added. No production changes, deletion grants, or activation. Approval remains held until local validation and final review.
