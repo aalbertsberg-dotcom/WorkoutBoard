@@ -89,7 +89,7 @@ jobs:
           test -n "$key"
           echo "::add-mask::$key"
           cd "$GITHUB_WORKSPACE"
-          WORKSET_SYNTHETIC_GUEST_TEST=true WORKSET_LOCAL_ANON_KEY="$key" node scripts/test-local-guest-deletion.mjs
+          WORKSET_SYNTHETIC_GUEST_TEST=true WORKSET_LOCAL_ANON_KEY="$key" node scripts/local-guest-deletion-acceptance.mjs
       - name: Stop disposable local stack
         if: always()
         run: |
