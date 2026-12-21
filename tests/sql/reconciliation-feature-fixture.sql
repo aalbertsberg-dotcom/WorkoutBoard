@@ -66,7 +66,7 @@ create policy fixture_profile_owner on public.profiles for select to authenticat
 create table public.admin_users(user_id uuid primary key references auth.users(id) on delete cascade);
 alter table public.admin_users enable row level security;
 revoke all on public.admin_users from public,anon,authenticated,service_role;
-create function public.is_workout_admin() returns boolean language sql stable security definer set search_path='' as $select exists(select 1 from public.admin_users where user_id=auth.uid())$;
+create function public.is_workout_admin() returns boolean language sql stable security definer set search_path='' as $$select exists(select 1 from public.admin_users where user_id=auth.uid())$$;
 revoke all on function public.is_workout_admin() from public,anon,authenticated,service_role;
 grant execute on function public.is_workout_admin() to authenticated;
 create table public.nutrition_device_daily(user_id uuid primary key);
