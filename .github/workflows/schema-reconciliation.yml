@@ -9,6 +9,9 @@ on:
       - '.github/workflows/schema-reconciliation.yml'
 permissions:
   contents: read
+concurrency:
+  group: schema-reconciliation-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   isolated-postgres:
     runs-on: ubuntu-24.04
@@ -44,6 +47,16 @@ jobs:
           supabase init
           sed -i 's/^major_version = .*/major_version = 17/' supabase/config.toml
           supabase start
+      - name: Prepare local fixture migration owner
+        run: |
+          set -euo pipefail
+          # Local CLI's postgres is not the owner of Storage/Auth tables.
+          # The historical fixture installs existing production policies; give
+          # the disposable migration owner membership only inside this container.
+          # No runtime role, hosted connection or deletion function is enabled.
+          db="$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -n 1)"
+          test "$db" = supabase_db_workset-local-supabase
+          docker exec "$db" psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -c 'GRANT supabase_storage_admin, supabase_auth_admin TO postgres;'
       - name: Apply exact candidates to local Supabase database
         env:
           PGPASSWORD: postgres
