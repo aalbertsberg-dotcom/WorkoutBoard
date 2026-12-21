@@ -3075,52 +3075,70 @@ test('Batch G history opens trends directly and keeps history back navigation',a
  await expect(page.locator('.app-header h1')).toHaveText('History')
 })
 
-test('Verified member chooses a username, searches exact handle and sends a pending request',async({page})=>{
+test('Verified member changes a seeded username, rejects conflicts and searches exact handle',async({page})=>{
  await signedIn(page)
- let mine=null,pending=false
- const calls=[]
+ let mine='member-1234567890abcdef',pending=false
+ const calls=[],changes=[]
  await page.route(/\/rest\/v1\/rpc\/workset_username_friend(?:\?|$)/,async route=>{
    const req=route.request()
    if(req.method()==='OPTIONS')return route.fallback()
    const {p_action,p_username}=req.postDataJSON()
    calls.push([p_action,p_username])
    let body
-   if(p_action==='mine')body={status:'ok',username:mine}
-   else if(p_action==='claim'){mine=p_username;body={status:'claimed',username:mine}}
+   if(p_action==='ensure'||p_action==='mine')body={status:'ok',username:mine}
    else if(p_username===mine)body={status:'self'}
    else if(p_username!=='training-partner')body={status:'unavailable'}
    else if(p_action==='send'){pending=true;body={status:'outgoing',username:p_username}}
    else body={status:pending?'outgoing':'found',username:p_username}
    await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(body)})
  })
+ await page.route(/\/rest\/v1\/rpc\/workset_username_change(?:\?|$)/,async route=>{
+   if(route.request().method()==='OPTIONS')return route.fallback()
+   const args=route.request().postDataJSON();changes.push(args)
+   let body
+   if(args.p_username==='taken-name')body={status:'conflict'}
+   else if(args.p_username==='test3')body={status:'changed',username:'test5'}
+   else {mine=args.p_username;body={status:'changed',username:mine}}
+   await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(body)})
+ })
  await page.getByRole('button',{name:'Together',exact:true}).first().click()
  await page.getByRole('button',{name:'Friends & Live',exact:true}).click()
  await page.getByRole('button',{name:'+ Friend',exact:true}).click()
  const panel=page.getByRole('region',{name:'Find friends by username'})
- const own=panel.getByLabel('Your username',{exact:true})
- await expect(own).toBeVisible()
- await own.fill('Guest-0208080A')
- await expect(panel.getByRole('button',{name:'Choose username'})).toBeDisabled()
- await own.fill('My-Handle')
- await panel.getByRole('button',{name:'Choose username'}).click()
- await expect(panel.getByText('@my-handle',{exact:true})).toBeVisible()
- const input=panel.getByLabel("Friend's exact username")
- await input.fill('@my-handle')
- await panel.getByRole('button',{name:'Find username'}).click()
- await expect(panel.getByRole('status')).toHaveText('You cannot add yourself.')
- await input.fill('@Training-Partner')
- await panel.getByRole('button',{name:'Find username'}).click()
- await expect(panel.getByText('@training-partner',{exact:true})).toBeVisible()
- await panel.getByRole('button',{name:'Send friend request'}).click()
- await expect(panel.getByRole('status')).toHaveText('Friend request pending.')
- await expect(panel.getByRole('button',{name:'Send friend request'})).toHaveCount(0)
+ const own=panel.getByRole('region',{name:'Your username'})
+ const search=panel.getByRole('region',{name:'Search by exact username'})
+ await expect(own.getByText('@member-1234567890abcdef',{exact:true})).toBeVisible()
+ await own.getByRole('button',{name:'Change',exact:true}).click()
+ const input=own.getByLabel('New username')
+ await input.fill('Guest-0208080A')
+ await own.getByRole('button',{name:'Save username'}).click()
+ await expect(own.getByRole('status')).toHaveText('That username is invalid or reserved.')
+ expect(changes).toHaveLength(0)
+ await input.fill('taken-name')
+ await own.getByRole('button',{name:'Save username'}).click()
+ await expect(own.getByRole('status')).toContainText('current username is unchanged')
+ await expect(own.getByText('@member-1234567890abcdef',{exact:true})).toBeVisible()
+ await input.fill('test3')
+ await own.getByRole('button',{name:'Save username'}).click()
+ await expect(own.getByRole('status')).toContainText('different username')
+ await expect(own.getByText('@member-1234567890abcdef',{exact:true})).toBeVisible()
+ await input.fill('My-Handle')
+ await own.getByRole('button',{name:'Save username'}).click()
+ await expect(own.getByText('@my-handle',{exact:true})).toBeVisible()
+ expect(changes.map(x=>x.p_username)).toEqual(['taken-name','test3','my-handle'])
+ expect(changes.every(x=>x.p_expected_username==='member-1234567890abcdef'&&typeof x.p_expected_user==='string')).toBe(true)
+ const lookup=search.getByLabel("Friend's exact username")
+ await lookup.fill('@my-handle')
+ await search.getByRole('button',{name:'Find username'}).click()
+ await expect(search.getByRole('status')).toHaveText('You cannot add yourself.')
+ await lookup.fill('@Training-Partner')
+ await search.getByRole('button',{name:'Find username'}).click()
+ await expect(search.getByText('@training-partner',{exact:true})).toBeVisible()
+ await search.getByRole('button',{name:'Send friend request'}).click()
+ await expect(search.getByRole('status')).toHaveText('Friend request pending.')
+ await expect(search.getByRole('button',{name:'Send friend request'})).toHaveCount(0)
  await expect(page.getByLabel("Friend's email")).toBeVisible()
- // React development StrictMode can mount the read-only initialization twice.
- // Keep the exact sequence and count of user-initiated operations, especially send.
- const reads=calls.filter(([action])=>action==='mine')
- expect(reads.length).toBeGreaterThanOrEqual(1)
- expect(reads.every(([,name])=>name===null)).toBe(true)
- expect(calls.filter(([action])=>action!=='mine')).toEqual([['claim','my-handle'],['lookup','my-handle'],['lookup','training-partner'],['send','training-partner']])
+ expect(calls.filter(([action])=>['lookup','send'].includes(action))).toEqual([['lookup','my-handle'],['lookup','training-partner'],['send','training-partner']])
 })
 
 test('Account deletion preview guest confirmation requires typed consent and never claims erasure',async({page})=>{

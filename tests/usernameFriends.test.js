@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {normalizeFriendUsername,validFriendUsername,usernameFriendMessage} from '../src/usernameFriends.js'
+import {normalizeFriendUsername,validFriendUsername,usernameFriendMessage,confirmedUsernameChange} from '../src/usernameFriends.js'
 test('usernames are exact case-insensitive handles, not email addresses or guest labels',()=>{
  assert.equal(normalizeFriendUsername(' @Fit-Member '),'fit-member')
  for(const value of ['fit-member','member_2','alpha123'])assert.equal(validFriendUsername(value),true)
@@ -12,4 +12,13 @@ test('friend result states do not imply acceptance for pending or declined reque
  assert.match(usernameFriendMessage('accepted','lookup','friend'),/Already friends/)
  assert.match(usernameFriendMessage('declined','send','friend'),/declined/)
  assert.match(usernameFriendMessage('unavailable','lookup','friend'),/No available member/)
+})
+
+test('exact rename success never accepts a different or invalid server handle',()=>{
+ assert.equal(confirmedUsernameChange({status:'changed',username:'test3'},'test3'),true)
+ assert.equal(confirmedUsernameChange({status:'changed',username:'test5'},'test3'),false)
+ assert.equal(confirmedUsernameChange({status:'conflict',username:'test3'},'test3'),false)
+ assert.equal(confirmedUsernameChange({status:'changed',username:'guest'},'guest'),false)
+ assert.match(usernameFriendMessage('conflict','change','test3'),/unchanged/)
+ assert.match(usernameFriendMessage('stale','change','test3'),/another session/)
 })
