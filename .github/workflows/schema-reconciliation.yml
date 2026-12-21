@@ -1,0 +1,76 @@
+name: WorkSet isolated schema reconciliation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/sql/reconciliation-feature-*.sql'
+      - 'docs/username-friend-requests.sql'
+      - 'supabase/batch-f/wod_approval.sql'
+      - '.github/workflows/schema-reconciliation.yml'
+permissions:
+  contents: read
+concurrency:
+  group: schema-reconciliation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Start disposable PostgreSQL
+        run: bash tests/sql/start-ci-postgres.sh
+      - name: Apply exact candidates and test role boundaries
+        env:
+          PGPASSWORD: test-only
+        run: |
+          psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -v local_stack=false -f tests/sql/reconciliation-feature-fixture.sql
+          psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/reconciliation-feature-acceptance.sql
+  isolated-supabase:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.75.0
+      - name: Start unlinked local Supabase (no hosted credentials)
+        run: |
+          set -euo pipefail
+          supabase --version
+          mkdir -p "$RUNNER_TEMP/workset-local-supabase"
+          cd "$RUNNER_TEMP/workset-local-supabase"
+          supabase init
+          sed -i 's/^major_version = .*/major_version = 17/' supabase/config.toml
+          supabase start
+      - name: Prepare local fixture migration owner
+        run: |
+          set -euo pipefail
+          # Local CLI's postgres is not the owner of Storage/Auth tables.
+          # The historical fixture installs existing production policies; give
+          # the disposable migration owner membership only inside this container.
+          # No runtime role, hosted connection or deletion function is enabled.
+          db="$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -n 1)"
+          test "$db" = supabase_db_workset-local-supabase
+          # The local database uses password authentication even on its Unix
+          # socket. Read the ephemeral container password without printing it.
+          docker exec "$db" sh -ec 'test -n "$POSTGRES_PASSWORD"; export PGPASSWORD="$POSTGRES_PASSWORD"; exec psql -X -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -c "GRANT supabase_storage_admin, supabase_auth_admin TO postgres;"'
+          # Fail early if the migration login cannot inherit owner privileges.
+          PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select case when pg_has_role(current_user,'supabase_storage_admin','USAGE') and pg_has_role(current_user,'supabase_auth_admin','USAGE') then 'Local migration owner ready' else 'Missing owner role membership' end;"
+          PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "do \$\$begin if not pg_has_role(current_user,'supabase_storage_admin','USAGE') or not pg_has_role(current_user,'supabase_auth_admin','USAGE') then raise exception 'Local fixture owner membership unavailable'; end if; end\$\$;"
+      - name: Apply exact candidates to local Supabase database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -v local_stack=true -f tests/sql/reconciliation-feature-fixture.sql
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/reconciliation-feature-acceptance.sql
+      - name: Stop disposable local stack
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/workset-local-supabase"
+          supabase stop --no-backup

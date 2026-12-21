@@ -1,5 +1,8 @@
 -- Additive production migration. Apply with Supabase migration tool after CI.
 -- No photos or raw OCR uploads; only explicitly reviewed reusable text.
+begin;
+set local lock_timeout='5s';
+set local statement_timeout='60s';
 create table public.workset_wod_templates (
  id uuid primary key default gen_random_uuid(),
  user_id uuid not null references auth.users(id) on delete cascade,
@@ -14,7 +17,7 @@ create table public.workset_wod_templates (
 create index workset_wod_owner_idx on public.workset_wod_templates(user_id,created_at desc);
 create index workset_wod_status_idx on public.workset_wod_templates(status,created_at desc);
 alter table public.workset_wod_templates enable row level security;
-revoke all on public.workset_wod_templates from public,anon,authenticated;
+revoke all on public.workset_wod_templates from public,anon,authenticated,service_role;
 grant select,delete on public.workset_wod_templates to authenticated;
 grant insert(user_id,title,format,minutes,steps,status) on public.workset_wod_templates to authenticated;
 grant update(status) on public.workset_wod_templates to authenticated;
@@ -30,7 +33,7 @@ as $$
  and not workset_block_private.pair_blocked(auth.uid(),w.user_id)
  and not exists(select 1 from workset_deletion_private.requests d where d.account_id=w.user_id and d.status<>'active'))
 $$;
-revoke all on function workset_moderation_private.wod_visible(uuid) from public,anon,authenticated;
+revoke all on function workset_moderation_private.wod_visible(uuid) from public,anon,authenticated,service_role;
 grant execute on function workset_moderation_private.wod_visible(uuid) to authenticated;
 
 create function workset_moderation_private.guard_wod_template()
@@ -62,7 +65,7 @@ begin
  end if;
  return new;
 end $$;
-revoke all on function workset_moderation_private.guard_wod_template() from public,anon,authenticated;
+revoke all on function workset_moderation_private.guard_wod_template() from public,anon,authenticated,service_role;
 create trigger workset_guard_wod_template before insert or update on public.workset_wod_templates
  for each row execute function workset_moderation_private.guard_wod_template();
 
@@ -89,7 +92,7 @@ create table public.workset_wod_reports (
 );
 create index workset_wod_reports_owner_idx on public.workset_wod_reports(reporter_user_id);
 alter table public.workset_wod_reports enable row level security;
-revoke all on public.workset_wod_reports from public,anon,authenticated;
+revoke all on public.workset_wod_reports from public,anon,authenticated,service_role;
 grant select on public.workset_wod_reports to authenticated;
 grant insert(template_id,reporter_user_id,reason) on public.workset_wod_reports to authenticated;
 create policy workset_wod_reports_gate on public.workset_wod_reports as restrictive for all to authenticated
@@ -101,3 +104,5 @@ create policy workset_wod_report_insert on public.workset_wod_reports for insert
  with check (reporter_user_id=(select auth.uid()) and workset_moderation_private.wod_visible(template_id)
  and exists(select 1 from public.workset_wod_templates w where w.id=template_id and w.user_id<>(select auth.uid())));
 notify pgrst, 'reload schema';
+
+commit;
