@@ -5,11 +5,11 @@ set local lock_timeout='5s';
 set local statement_timeout='60s';
 -- Remove inherited non-row privileges only; preserve existing owner SELECT/RLS.
 revoke truncate,references,trigger on public.workset_friendships from public,anon,authenticated,service_role;
-do $begin
+do $$begin
  if current_setting('server_version_num')::int>=170000 then
   execute 'revoke maintain on public.workset_friendships from public,anon,authenticated,service_role';
  end if;
-end$;
+end$$;
 create schema workset_username_private;
 revoke all on schema workset_username_private from public,anon,authenticated,service_role;
 grant usage on schema workset_username_private to authenticated;
