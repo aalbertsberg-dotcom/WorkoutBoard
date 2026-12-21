@@ -41,3 +41,7 @@ Review date: December 21, 2026. Baseline: 2.16.34, main fa9e34252de0da81db31c636
 Apple guidance: https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion/
 
 Status: review and plan complete; implementation and acceptance pending. The catalog discrepancy and actual isolated Auth/Storage acceptance are explicit blockers. No production mutations, application changes, or feature activation made by this plan.
+
+## Schema reconciliation update — December 21
+
+See [read-only reconciliation findings and exact candidate deltas](priority-1-schema-reconciliation.md). Confirmed production migration history and catalog lack both feature migrations from PRs #159 and #166. All 18 public deletion RPC and five private-helper definitions match their dormant manifest, with no effective execution privileges for PUBLIC/anon/authenticated/service_role. New-table grant review and existing friendship non-row ACL finding documented. Diagnosis complete, no production changes; parity and isolated acceptance remain pending separate approval. Do not proceed to guest deletion logic until this reconciliation decision is resolved.
