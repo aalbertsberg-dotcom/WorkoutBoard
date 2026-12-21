@@ -1,4 +1,5 @@
 import UsernameFriendPanel from './UsernameFriendPanel.jsx'
+import {useInitialUsername} from './useInitialUsername.js'
 import {clearLocalAccess,revokeRemoteAccess} from './localAccountAccess.js'
 import PrivacyPolicyLink from './PrivacyPolicyLink.jsx'
 import {erasedOnDevice} from './deviceErasure.js'
@@ -1227,6 +1228,7 @@ function App() {
   const accountAccess=useAccountAccess(rawSession)
   const localOnly=accountAccess.route==='local-only'
   const session=accountAccess.route==='active'||localOnly?rawSession:null
+  useInitialUsername(session,{enabled:accountAccess.route==='active',client:supabase})
   // Local draft recovery has an owner even offline; remote replay does not.
   const verifiedTokenRef=useRef(null)
   useLayoutEffect(()=>{

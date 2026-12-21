@@ -1,77 +1,95 @@
 import {useEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {isVerifiedEmail} from './guestOnboarding.js'
-import {normalizeFriendUsername,validFriendUsername,usernameFriendMessage} from './usernameFriends.js'
+import {normalizeFriendUsername,validFriendUsername,usernameFriendMessage,confirmedUsernameChange} from './usernameFriends.js'
 
 export default function UsernameFriendPanel({session,onChanged}){
- const user=session?.user
- const [mine,setMine]=useState(null)
- const [loaded,setLoaded]=useState(false)
- const [claim,setClaim]=useState('')
- const [search,setSearch]=useState('')
- const [result,setResult]=useState(null)
- const [message,setMessage]=useState('')
- const [busy,setBusy]=useState(false)
+ const user=session?.user,owner=user?.id
+ const verified=isVerifiedEmail(user)&&!session?.offline&&Boolean(session?.access_token)
+ const [mine,setMine]=useState(null),[loaded,setLoaded]=useState(false),[editing,setEditing]=useState(false)
+ const [name,setName]=useState(''),[search,setSearch]=useState(''),[result,setResult]=useState(null)
+ const [message,setMessage]=useState(''),[ownMessage,setOwnMessage]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0)
  const generation=useRef(0),lock=useRef(false)
- const verified=isVerifiedEmail(user)&&!session?.offline
- const owner=user?.id
+ const activeOwner=useRef(owner);activeOwner.current=owner
  useEffect(()=>{
   const revision=++generation.current
-  lock.current=false
-  setMine(null);setLoaded(false);setResult(null);setClaim('');setSearch('');setMessage('');setBusy(false)
+  lock.current=false;setMine(null);setLoaded(false);setEditing(false);setName('');setSearch('');setResult(null);setMessage('');setOwnMessage('');setBusy(false)
   if(!verified)return
-  if(navigator.onLine===false){setMessage('Reconnect to manage usernames and friend requests.');return}
+  if(navigator.onLine===false){setOwnMessage('Reconnect to manage usernames.');return}
   const load=async()=>{
    try{
-    const {data,error}=await supabase.rpc('workset_username_friend',{p_action:'mine',p_username:null})
-    if(revision!==generation.current)return
-    if(error||data?.status!=='ok'){setMessage('Username lookup is not available right now. Reopen Friends to try again.');return}
-    setMine(data.username||null);setLoaded(true)
-   }catch{if(revision===generation.current)setMessage('Username lookup is unavailable. Reconnect and try again.')}
+    const {data,error}=await supabase.rpc('workset_username_friend',{p_action:'ensure',p_username:null})
+    if(revision!==generation.current||activeOwner.current!==owner)return
+    if(error||data?.status!=='ok'||!validFriendUsername(data.username)){setOwnMessage('Your username is not available yet. Retry when connected.');return}
+    setMine(data.username);setLoaded(true)
+   }catch{if(revision===generation.current&&activeOwner.current===owner)setOwnMessage('Your username is unavailable. Reconnect and retry.')}
   }
   void load()
   return()=>{generation.current++}
- },[owner,verified])
+ },[owner,verified,retry])
+ const change=async()=>{
+  if(!verified||!loaded||!mine||lock.current)return
+  const requested=normalizeFriendUsername(name)
+  if(!validFriendUsername(requested)){setOwnMessage('That username is invalid or reserved.');return}
+  if(navigator.onLine===false){setOwnMessage('Reconnect to change your username.');return}
+  lock.current=true;setBusy(true);setOwnMessage('')
+  const revision=generation.current
+  try{
+   const {data,error}=await supabase.rpc('workset_username_change',{p_username:requested,p_expected_username:mine,p_expected_user:owner})
+   if(revision!==generation.current||activeOwner.current!==owner)return
+   if(error||!data?.status){setOwnMessage('Could not confirm the change. Refresh your username before trying again.');return}
+   if(data.status==='changed'){
+    if(!confirmedUsernameChange(data,requested)){setOwnMessage('The server returned a different username. Refresh before trying again.');return}
+    setMine(requested);setEditing(false);setName('');setResult(null);setOwnMessage('Username changed to @'+requested+'.')
+   }else setOwnMessage(usernameFriendMessage(data.status,'change',requested))
+  }catch{if(revision===generation.current&&activeOwner.current===owner)setOwnMessage('Could not confirm the change. Refresh before trying again.')}
+  finally{if(revision===generation.current&&activeOwner.current===owner){lock.current=false;setBusy(false)}}
+ }
  const run=async(action,value)=>{
   if(!verified||!loaded||lock.current)return
-  const name=normalizeFriendUsername(value)
-  if(!validFriendUsername(name)){setMessage('Use 3–24 characters: start with a letter, then letters, numbers, hyphens or underscores. Guest names are reserved.');return}
-  if(navigator.onLine===false){setMessage('Reconnect to manage usernames and friend requests.');return}
-  lock.current=true;setBusy(true);setMessage('')
-  const revision=generation.current
+  const exact=normalizeFriendUsername(value)
+  if(!validFriendUsername(exact)){setMessage('Use a valid exact username, not an email address.');return}
+  if(navigator.onLine===false){setMessage('Reconnect to manage friend requests.');return}
+  lock.current=true;setBusy(true);setMessage('');const revision=generation.current
   if(action==='lookup')setResult(null)
   try{
-   const {data,error}=await supabase.rpc('workset_username_friend',{p_action:action,p_username:name})
-   if(revision!==generation.current)return
+   const {data,error}=await supabase.rpc('workset_username_friend',{p_action:action,p_username:exact})
+   if(revision!==generation.current||activeOwner.current!==owner)return
    if(error||!data?.status){setMessage('Could not confirm the request. Reopen Friends and try again.');return}
-   if(action==='claim'&&data.status==='claimed'&&validFriendUsername(data.username)){
-    setMine(data.username);setClaim('');setMessage('Your username is @'+data.username+'. Share it with friends.');return
-   }
-   if(action!=='claim'){
-    const status=data.status
-    setResult(data.username===name&&['found','outgoing','incoming','accepted','declined'].includes(status)?{username:name,status}:null)
-    if(action==='send'||['outgoing','incoming','accepted'].includes(status))await onChanged?.()
-    if(revision!==generation.current)return
-   }
-   setMessage(usernameFriendMessage(data.status,action,name))
-  }catch{if(revision===generation.current)setMessage('Could not confirm the request. Reconnect and try again.')}
-  finally{if(revision===generation.current){lock.current=false;setBusy(false)}}
+   const status=data.status,matched=['found','outgoing','incoming','accepted','declined'].includes(status)
+   if(matched&&data.username!==exact){setResult(null);setMessage('Lookup returned a different username. Search again.');return}
+   setResult(matched?{username:exact,status}:null)
+   if(action==='send'||['outgoing','incoming','accepted'].includes(status))await onChanged?.()
+   if(revision===generation.current&&activeOwner.current===owner)setMessage(usernameFriendMessage(status,action,exact))
+  }catch{if(revision===generation.current&&activeOwner.current===owner)setMessage('Could not confirm the request. Reconnect and try again.')}
+  finally{if(revision===generation.current&&activeOwner.current===owner){lock.current=false;setBusy(false)}}
  }
+ const copy=async()=>{try{await navigator.clipboard.writeText('@'+mine);setOwnMessage('Username copied.')}catch{setOwnMessage('Copy your displayed username to share it.')}}
  if(!verified)return <p className="helper-text">Verify your email and reconnect to use usernames.</p>
  return <section className="username-friend-panel" aria-label="Find friends by username">
-  <h4>Find by username</h4>
-  {!loaded?<p className="helper-text">{message||'Loading your username…'}</p>:<>
-   {!mine?<><p className="helper-text">Choose your unique username first. It is separate from your display name and sign-in email. Other verified members can find you by this exact username. It cannot be changed here.</p>
-    <label><span>Your username</span><input value={claim} onChange={e=>setClaim(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={25} placeholder="your-name" disabled={busy}/></label>
-    <button type="button" className="primary-action" disabled={busy||!validFriendUsername(normalizeFriendUsername(claim))} onClick={()=>run('claim',claim)}>Choose username</button>
-   </>:<><p className="helper-text">Your username: <strong>@{mine}</strong></p>
-    <label><span>Friend's exact username</span><input value={search} onChange={e=>{setSearch(e.target.value);setResult(null);setMessage('')}} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={25} placeholder="@friend-name" disabled={busy}/></label>
-    <button type="button" className="secondary-action" disabled={busy||!validFriendUsername(normalizeFriendUsername(search))} onClick={()=>run('lookup',search)}>Find username</button>
-    {result&&<div className="username-friend-result"><strong>@{result.username}</strong>
-     {result.status==='found'?<button type="button" className="primary-action" disabled={busy} onClick={()=>run('send',result.username)}>Send friend request</button>:<span>{usernameFriendMessage(result.status,'lookup',result.username)}</span>}
-    </div>}
+  <section aria-label="Your username">
+   <h4>Your username</h4>
+   {!loaded?<><p className="helper-text">{ownMessage||'Setting up your username…'}</p><button type="button" className="secondary-action" onClick={()=>setRetry(v=>v+1)}>Retry username</button></>:<>
+    <p className="helper-text"><strong>@{mine}</strong></p>
+    <p className="helper-text">Share this handle, not your sign-in email. Changing it keeps your friends and workout history.</p>
+    {!editing?<><button type="button" className="secondary-action" disabled={busy} onClick={copy}>Copy username</button><button type="button" className="secondary-action" disabled={busy} onClick={()=>{setName(mine);setEditing(true);setOwnMessage('')}}>Change</button></>:<>
+     <label><span>New username</span><input value={name} onChange={e=>{setName(e.target.value);setOwnMessage('')}} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={25} disabled={busy}/></label>
+     <p className="helper-text">3–24 characters; letters, numbers, hyphens or underscores. Your old username stops resolving to you.</p>
+     <button type="button" className="primary-action" disabled={busy} onClick={change}>Save username</button>
+     <button type="button" className="secondary-action" disabled={busy} onClick={()=>{setEditing(false);setName('');setOwnMessage('')}}>Cancel change</button>
+    </>}
+    {ownMessage&&<p role="status" className="helper-text">{ownMessage}</p>}
+    {ownMessage&&<button type="button" className="secondary-action" disabled={busy} onClick={()=>setRetry(v=>v+1)}>Refresh username</button>}
    </>}
+  </section>
+  <section aria-label="Search by exact username">
+   <h4>Search by exact username</h4>
+   <label><span>Friend's exact username</span><input value={search} onChange={e=>{setSearch(e.target.value);setResult(null);setMessage('')}} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={25} placeholder="@friend-name" disabled={busy||!loaded}/></label>
+   <button type="button" className="secondary-action" disabled={busy||!loaded||!validFriendUsername(normalizeFriendUsername(search))} onClick={()=>run('lookup',search)}>Find username</button>
+   {result&&<div className="username-friend-result"><strong>@{result.username}</strong>
+    {result.status==='found'?<button type="button" className="primary-action" disabled={busy} onClick={()=>run('send',result.username)}>Send friend request</button>:<span>{usernameFriendMessage(result.status,'lookup',result.username)}</span>}
+   </div>}
    {message&&<p className="helper-text" role="status">{message}</p>}
-  </>}
+  </section>
  </section>
 }
