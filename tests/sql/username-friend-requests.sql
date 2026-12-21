@@ -2,6 +2,7 @@
 -- Isolated PostgreSQL only; no hosted users or email.
 create role anon nologin;
 create role authenticated nologin;
+create role service_role nologin bypassrls;
 create schema auth;
 grant usage on schema auth to authenticated;
 create table auth.users(id uuid primary key,email text,is_anonymous boolean not null,email_confirmed_at timestamptz,banned_until timestamptz,deleted_at timestamptz);
