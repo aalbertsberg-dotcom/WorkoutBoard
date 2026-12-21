@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {communityCompletionConsent,communityCompletionPost,publishConfirmedCommunityWorkout} from '../src/communityWorkoutShare.js'
+import {communityCompletionConsent,communityCompletionPost,publishConfirmedCommunityWorkout,communityErrorDiagnostic,communityDiagnosticMessage} from '../src/communityWorkoutShare.js'
 import {queueUpserts,syncOfflineQueue,setOfflineSyncOwner,readOwnedRecoveryQueue} from '../src/offline.js'
 const owner='00000000-0000-4000-8000-000000000111',id='00000000-0000-4000-8000-000000000112'
 const user={id:owner,is_anonymous:false,email:'member@example.test',email_confirmed_at:'2026-12-01T00:00:00Z'}
@@ -78,4 +78,15 @@ test('offline completion only publishes after confirmed cloud receipt, not for o
  await queueUpserts([{...operations[0],completionGroup:oldId,payload:{...plan,id:oldId}},{...operations[1],completionGroup:oldId,payload:{...row,id:oldId,planned_workout_id:oldId},communityConsent:null}])
  await syncOfflineQueue(client,owner)
  assert.equal(writes.length,1)
+})
+
+test('policy failure is surfaced with sanitized stage/code without changing private completion outcome',async()=>{
+ const seen=[],writes=[]
+ const args={row,consent,canWrite:()=>true,onDiagnostic:d=>seen.push(d)}
+ assert.equal(await publishConfirmedCommunityWorkout(mockClient({writes,postError:{code:'42501',message:'private title / email / token'}}),args),'unconfirmed')
+ assert.deepEqual(seen,[{stage:'publish',code:'42501',category:'access'}])
+ assert.match(communityDiagnosticMessage(seen[0]),/publish \/ 42501/)
+ assert.doesNotMatch(JSON.stringify(seen),/private title|email|token/)
+ assert.deepEqual(communityErrorDiagnostic('feed',{code:'PGRST301',message:'secret'}),{stage:'feed',code:'PGRST301',category:'session'})
+ assert.equal(communityErrorDiagnostic('bad',{code:'sensitive'}).code,'UNKNOWN')
 })

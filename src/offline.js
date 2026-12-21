@@ -377,8 +377,9 @@ export function syncOfflineQueue(supabase,userId){
           })
           synced+=batch.rows.length
           if(batch.session?.communityConsent){
-            const outcome=await publishConfirmedCommunityWorkout(supabase,{row:batch.session.payload,plan:batch.plan.payload,consent:batch.session.communityConsent,canWrite:()=>maySyncOwner(userId)&&isOnline()})
-            try{window.dispatchEvent(new CustomEvent('workset:community-share-result',{detail:{userId,sessionId:batch.session.payload.id,outcome}}))}catch{}
+            let diagnostic=null
+            const outcome=await publishConfirmedCommunityWorkout(supabase,{row:batch.session.payload,plan:batch.plan.payload,consent:batch.session.communityConsent,canWrite:()=>maySyncOwner(userId)&&isOnline(),onDiagnostic:value=>{diagnostic=value}})
+            try{window.dispatchEvent(new CustomEvent('workset:community-share-result',{detail:{userId,sessionId:batch.session.payload.id,outcome,diagnostic}}))}catch{}
           }
           continue
         }
