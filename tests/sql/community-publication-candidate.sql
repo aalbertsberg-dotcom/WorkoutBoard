@@ -59,7 +59,8 @@ do $$begin
  if not exists(select 1 from public.community_activity where training_session_id='70000000-0000-4000-8000-000000000001') then raise exception 'B cannot see post';end if;
  if not public.workset_set_user_block('50000000-0000-4000-8000-000000000001',true,auth.uid(),'Fixture peer') then raise exception 'Block failed';end if;
  if exists(select 1 from public.community_activity where training_session_id='70000000-0000-4000-8000-000000000001') then raise exception 'Blocked post exposed';end if;
- if not public.workset_set_user_block('50000000-0000-4000-8000-000000000001',false,auth.uid(),'Fixture peer') then raise exception 'Unblock failed';end if;
+ if public.workset_set_user_block('50000000-0000-4000-8000-000000000001',false,auth.uid(),'Fixture peer') is distinct from false then raise exception 'Unblock state incorrect';end if;
+ if not exists(select 1 from public.community_activity where training_session_id='70000000-0000-4000-8000-000000000001') then raise exception 'Unblocked post not restored';end if;
 end$$;
 select public.fixture_community_login(3,true);
 do $$begin
