@@ -11,8 +11,16 @@ export function usernameFriendMessage(status,action,name){
   case 'self':return 'You cannot add yourself.'
   case 'choose_username':return 'Choose your username first.'
   case 'rate_limited':return 'Too many username lookups. Try again in a minute.'
+  case 'conflict':return 'That username is taken or temporarily reserved. Your current username is unchanged.'
+  case 'stale':return 'Your username changed in another session. Refresh and try again.'
+  case 'already_claimed':return 'You already have a username. Refresh to view it.'
+  case 'not_ready':return 'Your username is not ready. Refresh and try again.'
+  case 'change_rate_limited':return 'Wait five minutes between username changes.'
   case 'invalid':return 'This username is invalid or reserved.'
-  case 'unavailable':return action==='claim'?'That username is unavailable. Choose another.':'No available member found for that exact username.'
+  case 'unavailable':return ['claim','change'].includes(action)?'That username is unavailable. Choose another.':'No available member found for that exact username.'
   default:return 'Could not confirm the request.'
  }
 }
+
+// Never accept an apparently successful claim/rename with a different name.
+export const confirmedUsernameChange=(data,requested)=>data?.status==='changed'&&validFriendUsername(requested)&&data.username===requested
