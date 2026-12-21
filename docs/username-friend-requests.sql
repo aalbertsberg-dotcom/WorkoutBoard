@@ -1,8 +1,17 @@
 -- Additive username directory, deliberately not exposed to PostgREST.
 -- No automatic claims from email/display name and no changes to Auth identities.
 begin;
+set local lock_timeout='5s';
+set local statement_timeout='60s';
+-- Remove inherited non-row privileges only; preserve existing owner SELECT/RLS.
+revoke truncate,references,trigger on public.workset_friendships from public,anon,authenticated,service_role;
+do $begin
+ if current_setting('server_version_num')::int>=170000 then
+  execute 'revoke maintain on public.workset_friendships from public,anon,authenticated,service_role';
+ end if;
+end$;
 create schema workset_username_private;
-revoke all on schema workset_username_private from public,anon,authenticated;
+revoke all on schema workset_username_private from public,anon,authenticated,service_role;
 grant usage on schema workset_username_private to authenticated;
 create table workset_username_private.handles(
  user_id uuid primary key references auth.users(id) on delete cascade,
@@ -12,7 +21,7 @@ create table workset_username_private.handles(
  lookup_count integer not null default 0 check(lookup_count>=0)
 );
 alter table workset_username_private.handles enable row level security;
-revoke all on table workset_username_private.handles from public,anon,authenticated;
+revoke all on table workset_username_private.handles from public,anon,authenticated,service_role;
 
 create function workset_username_private.eligible(p_user uuid) returns boolean
 language sql stable security definer set search_path='' as $$
@@ -22,7 +31,7 @@ language sql stable security definer set search_path='' as $$
  and not exists(select 1 from workset_deletion_private.requests d where d.account_id=p_user and d.status<>'active')
  and not exists(select 1 from workset_moderation_private.social_restrictions r where r.user_id=p_user and r.expires_at>statement_timestamp())
 $$;
-revoke all on function workset_username_private.eligible(uuid) from public,anon,authenticated;
+revoke all on function workset_username_private.eligible(uuid) from public,anon,authenticated,service_role;
 
 create function workset_username_private.manage(p_action text,p_username text) returns jsonb
 language plpgsql security definer set search_path='' as $$
@@ -90,13 +99,13 @@ begin
   when f.requester_user_id=actor then 'outgoing' else 'incoming' end;
  return jsonb_build_object('status',state,'username',normalized);
 end $$;
-revoke all on function workset_username_private.manage(text,text) from public,anon,authenticated;
+revoke all on function workset_username_private.manage(text,text) from public,anon,authenticated,service_role;
 grant execute on function workset_username_private.manage(text,text) to authenticated;
 create function public.workset_username_friend(p_action text,p_username text default null) returns jsonb
 language sql security invoker set search_path='' as $$
  select workset_username_private.manage(p_action,p_username)
 $$;
-revoke all on function public.workset_username_friend(text,text) from public,anon,authenticated;
+revoke all on function public.workset_username_friend(text,text) from public,anon,authenticated,service_role;
 grant execute on function public.workset_username_friend(text,text) to authenticated;
 
 -- Reuse existing response RPC, including old email friendships. Gate privileged
@@ -122,13 +131,13 @@ begin
  if not found then raise exception 'Friend request not found' using errcode='42501';end if;
  return p_response;
 end $$;
-revoke all on function workset_username_private.respond(uuid,text) from public,anon,authenticated;
+revoke all on function workset_username_private.respond(uuid,text) from public,anon,authenticated,service_role;
 grant execute on function workset_username_private.respond(uuid,text) to authenticated;
 create or replace function public.respond_workset_friend_request(target_friendship uuid,response text) returns text
 language sql security invoker set search_path='' as $$
  select workset_username_private.respond(target_friendship,response)
 $$;
-revoke all on function public.respond_workset_friend_request(uuid,text) from public,anon,authenticated;
+revoke all on function public.respond_workset_friend_request(uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.respond_workset_friend_request(uuid,text) to authenticated;
 notify pgrst,'reload schema';
 commit;
