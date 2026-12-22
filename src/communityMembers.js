@@ -16,9 +16,11 @@ export const communityRelationshipActions=status=>({
 }[status]||{primary:[],menu:[]})
 export function joinCommunityMembers(posts,members){
  const byPost=new Map((Array.isArray(members)?members:[]).filter(x=>x?.post_id&&x?.user_id).map(x=>[x.post_id,x]))
- return (posts||[]).map(post=>{
+ return (posts||[]).flatMap(post=>{
   const member=byPost.get(post.id)
-  return {...post,member:member?.user_id===post.user_id?member:null}
+  // Visibility can change between the two reads. Do not keep a post whose
+  // author identity was not confirmed by the second RLS-protected request.
+  return member?.user_id===post.user_id?[{...post,member}]:[]
  })
 }
 export const communityActionMessage=(action,result,label)=>{

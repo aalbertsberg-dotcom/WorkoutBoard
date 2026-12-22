@@ -122,7 +122,7 @@ function AnalyticsLineChart({series=[],unit='lb',emptyText='Not enough data to d
   </div>
 }
 
-function CommunityMemberProfile({item,userId,onClose,onRelationshipChanged,onRefresh}){
+function CommunityMemberProfile({item,userId,onClose,onRelationshipChanged}){
   const [menu,setMenu]=useState(false)
   const [action,setAction]=useState(null)
   const [member,setMember]=useState(item.member)
@@ -161,10 +161,10 @@ function CommunityMemberProfile({item,userId,onClose,onRelationshipChanged,onRef
     try{
       const {data,error}=await supabase.rpc('workset_community_friend',{p_post:item.id,p_peer:item.user_id,p_action:kind})
       if(n!==revision.current)return
-      if(error){setMessage('Request could not be confirmed. Refresh member details before retrying.');return}
+      if(error){setMember(null);setMessage('Request could not be confirmed. Refresh member details before retrying.');return}
       if(data?.user_id===item.user_id&&data?.post_id===item.id){setMember(data);onRelationshipChanged?.(data);setMessage(communityActionMessage(kind,data,communityMemberLabel(item,data)))}
       else{setMessage(communityActionMessage(kind,data,label));if(data?.status!=='rate_limited')setMember(null)}
-    }catch{if(n===revision.current)setMessage('Request could not be confirmed. Refresh member details before retrying.')}
+    }catch{if(n===revision.current){setMember(null);setMessage('Request could not be confirmed. Refresh member details before retrying.')}}
     finally{mutation.current=false;if(n===revision.current)setBusy(false)}
   }
   const names={send:'Add Friend',pending:'Request Pending',cancel:'Cancel Request',accept:'Accept',decline:'Decline',friends:'Friends',remove:'Remove Friend',report:'Report',block:'Block'}

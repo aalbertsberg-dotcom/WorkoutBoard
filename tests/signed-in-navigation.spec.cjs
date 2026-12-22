@@ -358,7 +358,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     if(withCommunity&&url.includes('/rest/v1/community_activity')){
       if(method==='DELETE'){communityWrites.push('delete');await route.fulfill({status:204,headers});return}
       if(communityDelay)await new Promise(resolve=>setTimeout(resolve,communityDelay))
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:'@community-teammate',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:'Member',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
     }
     if(withCommunity&&url.includes('/rpc/workset_report_content')){
       const body=req.postDataJSON();expect(body.p_target).toBe('community-test-post');expect(body.p_expected_user).toBe(userId)
@@ -2650,7 +2650,7 @@ test('Batch A Community privacy syncs across settings and feed and moderation is
  await expect(feed.getByRole('button',{name:'Block member'})).toHaveCount(0)
  await feed.getByRole('button',{name:'@community-teammate'}).click()
  const profile=page.getByRole('dialog',{name:'@community-teammate'})
- await expect(profile.getByRole('button',{name:'Add Friend'})).toBeVisible()
+ await expect(profile.getByRole('button',{name:'Add Friend'})).toBeEnabled()
  await profile.getByRole('button',{name:'More member actions'}).click()
  await expect(profile.getByRole('button',{name:'Remove Friend'})).toHaveCount(0)
  await profile.getByRole('button',{name:'Report',exact:true}).click()

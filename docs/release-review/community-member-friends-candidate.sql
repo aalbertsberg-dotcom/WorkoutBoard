@@ -7,11 +7,16 @@ create function workset_username_private.community_member(p_post uuid,p_peer uui
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid(); target uuid; own_name text; target_name text; f public.workset_friendships%rowtype; state text; calls integer;
 begin
- if actor is null or not workset_deletion_gate.current_account_active() or not workset_deletion_gate.current_email_verified()
- or not workset_username_private.eligible(actor) then raise exception 'Verified active account required' using errcode='42501';end if;
+ if actor is null or not workset_deletion_gate.current_account_active() or not workset_deletion_gate.current_email_verified() then raise exception 'Verified active account required' using errcode='42501';end if;
  if p_action is null or p_action not in ('status','send','cancel','accept','decline','remove') then raise exception 'Invalid action' using errcode='22023';end if;
  select a.user_id into target from public.community_activity a where a.id=p_post and a.user_id=p_peer;
- if target is null or not workset_moderation_private.community_post_visible(p_post) or not workset_username_private.eligible(target) then return jsonb_build_object('status','unavailable');end if;
+ if target is null or not workset_moderation_private.community_post_visible(p_post) then return jsonb_build_object('status','unavailable');end if;
+ -- A visible post can still be reported or blocked when contact is restricted.
+ -- Do not reveal the directory entry or permit friendship changes in this case.
+ if not workset_username_private.eligible(actor) or not workset_username_private.eligible(target) then
+  if p_action='status' then return jsonb_build_object('post_id',p_post,'user_id',target,'username',null,'status','unavailable');end if;
+  return jsonb_build_object('status','unavailable');
+ end if;
  if target=actor and p_action<>'status' then return jsonb_build_object('status','self');end if;
  -- The existing username sender locks its own handle row before the pair.
  -- Use the same order to avoid deadlocks. Never claim a handle for a peer.

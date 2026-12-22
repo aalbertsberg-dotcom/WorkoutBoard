@@ -16,6 +16,7 @@ test('safe exact post/author join, current handle and no invented username',()=>
  assert.equal(communityMemberLabel({display_name:'private@example.test'},null),'Username not set')
  assert.equal(communityMemberLabel({display_name:'Published athlete'},null),'Published athlete')
  assert.deepEqual(joinCommunityMembers([row],[member])[0].member,member)
- assert.equal(joinCommunityMembers([row],[{...member,user_id:'other'}])[0].member,null)
+ assert.deepEqual(joinCommunityMembers([row],[{...member,user_id:'other'}]),[])
+ assert.deepEqual(joinCommunityMembers([row],[]),[])
  assert.equal(communityActionMessage('send',{status:'outgoing'},'@fit-a'),'Request sent to @fit-a.')
 })
