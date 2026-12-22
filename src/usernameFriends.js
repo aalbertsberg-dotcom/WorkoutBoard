@@ -1,6 +1,11 @@
 // A username is a public friend handle, never a login or account claim credential.
 export const normalizeFriendUsername=value=>String(value??'').trim().replace(/^@/,'').toLowerCase()
-export const validFriendUsername=value=>typeof value==='string'&&/^[a-z][a-z0-9_-]{2,23}$/.test(value)&&!/^guest($|[-_])/.test(value)&&!['admin','support','workset'].includes(value)
+export function friendUsernameValidation(value){
+ if(typeof value!=='string'||!/^[a-z][a-z0-9_-]{2,23}$/.test(value))return 'Use 3–24 characters, starting with a letter. Only letters, numbers, hyphens and underscores are allowed; no dots or spaces.'
+ if(/^guest($|[-_])/.test(value)||['admin','support','workset'].includes(value))return 'This username is reserved. Choose a different username.'
+ return ''
+}
+export const validFriendUsername=value=>!friendUsernameValidation(value)
 export function usernameFriendMessage(status,action,name){
  switch(status){
   case 'found':return 'Member found. Send a request to connect.'
@@ -16,8 +21,8 @@ export function usernameFriendMessage(status,action,name){
   case 'already_claimed':return 'You already have a username. Refresh to view it.'
   case 'not_ready':return 'Your username is not ready. Refresh and try again.'
   case 'change_rate_limited':return 'Wait five minutes between username changes.'
-  case 'invalid':return 'This username is invalid or reserved.'
-  case 'unavailable':return ['claim','change'].includes(action)?'That username is unavailable. Choose another.':'No available member found for that exact username.'
+  case 'invalid':return friendUsernameValidation(name)||'The server rejected this username. Choose another.'
+  case 'unavailable':return ['claim','change'].includes(action)?'That username is unavailable. Choose another.':'No available member found for that exact username. Ask your friend for the handle shown under Your username, not their display name or email.'
   default:return 'Could not confirm the request.'
  }
 }

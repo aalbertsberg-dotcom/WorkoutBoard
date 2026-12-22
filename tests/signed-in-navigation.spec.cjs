@@ -8,7 +8,7 @@ async function expandTodayCompleted(page){
  if(!await sheet.isVisible())await pill.click()
  await expect(sheet).toBeVisible()
 }
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0}={}){
   await page.addInitScript(({user,newSignup,tourCompleted,withGuest,seedAuthOnce})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -342,6 +342,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     }
     if(withCommunity&&url.includes('/rest/v1/community_activity')){
       if(method==='DELETE'){communityWrites.push('delete');await route.fulfill({status:204,headers});return}
+      if(communityDelay)await new Promise(resolve=>setTimeout(resolve,communityDelay))
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:'Community Teammate',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
     }
     if(withCommunity&&url.includes('/rpc/workset_report_content')){
@@ -377,7 +378,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     // Fail immediately if a worker ever takes control of this fixture.
     expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
   }
-  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites}
+  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites,setRemoteBodyweight:value=>{communityBodyweight=value}}
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -2584,7 +2585,7 @@ test('Community keeps ended unfinished recaps collapsed without hiding completed
 })
  
 test('Batch A Community privacy syncs across settings and feed and moderation is behind the profile',async({page})=>{
- const {communityWrites}=await signedIn(page,{withCommunity:true})
+ const {communityWrites,setRemoteBodyweight}=await signedIn(page,{withCommunity:true,communityDelay:650})
  await page.getByRole('button',{name:'Me',exact:true}).click()
  await page.getByRole('button',{name:/Settings & Account/}).click()
  await page.locator('[data-me-section="security"] .me-section-toggle').click()
@@ -2596,6 +2597,10 @@ test('Batch A Community privacy syncs across settings and feed and moderation is
  await page.getByRole('button',{name:'Community',exact:true}).click()
  await expect(sharing).toHaveAttribute('aria-checked','true')
  const bodyweight=page.getByRole('checkbox',{name:/Share bodyweight/})
+ await expect(page.getByText('No community workouts yet.',{exact:false})).toHaveCount(0)
+ await expect(page.locator('.community-feed')).toHaveAttribute('aria-busy','true')
+ await expect(page.locator('.community-feed .community-card')).toHaveCount(1)
+ await expect(bodyweight).toBeEnabled()
  await expect(bodyweight).not.toBeChecked()
  // Controlled checkbox changes only after the server confirms the preference.
  await bodyweight.click()
@@ -2605,6 +2610,16 @@ test('Batch A Community privacy syncs across settings and feed and moderation is
  await page.getByRole('button',{name:'My Team',exact:true}).click()
  await page.getByRole('button',{name:'Community',exact:true}).click()
  await expect(bodyweight).toBeChecked()
+ await expect(bodyweight).toBeEnabled()
+ // Simulate another client saving the preference, then foreground this view.
+ setRemoteBodyweight(false)
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect(bodyweight).not.toBeChecked()
+ await expect(bodyweight).toBeEnabled()
+ setRemoteBodyweight(true)
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect(bodyweight).toBeChecked()
+ await expect(bodyweight).toBeEnabled()
  await bodyweight.click()
  await expect(bodyweight).not.toBeChecked()
  await expect(bodyweight).toBeEnabled()
@@ -3097,6 +3112,7 @@ test('Verified member changes a seeded username, rejects conflicts and searches 
    const args=route.request().postDataJSON();changes.push(args)
    let body
    if(args.p_username==='taken-name')body={status:'conflict'}
+   else if(args.p_username==='cooldown-name')body={status:'change_rate_limited'}
    else if(args.p_username==='test3')body={status:'changed',username:'test5'}
    else {mine=args.p_username;body={status:'changed',username:mine}}
    await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(body)})
@@ -3112,12 +3128,18 @@ test('Verified member changes a seeded username, rejects conflicts and searches 
  const input=own.getByLabel('New username')
  await input.fill('Guest-0208080A')
  await own.getByRole('button',{name:'Save username'}).click()
- await expect(own.getByRole('status')).toHaveText('That username is invalid or reserved.')
+ await expect(own.getByRole('status')).toContainText('reserved')
+ await input.fill('test3.0')
+ await own.getByRole('button',{name:'Save username'}).click()
+ await expect(own.getByRole('status')).toContainText('no dots')
  expect(changes).toHaveLength(0)
  await input.fill('taken-name')
  await own.getByRole('button',{name:'Save username'}).click()
  await expect(own.getByRole('status')).toContainText('current username is unchanged')
  await expect(own.getByText('@member-1234567890abcdef',{exact:true})).toBeVisible()
+ await input.fill('cooldown-name')
+ await own.getByRole('button',{name:'Save username'}).click()
+ await expect(own.getByRole('status')).toContainText('five minutes')
  await input.fill('test3')
  await own.getByRole('button',{name:'Save username'}).click()
  await expect(own.getByRole('status')).toContainText('different username')
@@ -3125,12 +3147,15 @@ test('Verified member changes a seeded username, rejects conflicts and searches 
  await input.fill('My-Handle')
  await own.getByRole('button',{name:'Save username'}).click()
  await expect(own.getByText('@my-handle',{exact:true})).toBeVisible()
- expect(changes.map(x=>x.p_username)).toEqual(['taken-name','test3','my-handle'])
+ expect(changes.map(x=>x.p_username)).toEqual(['taken-name','cooldown-name','test3','my-handle'])
  expect(changes.every(x=>x.p_expected_username==='member-1234567890abcdef'&&typeof x.p_expected_user==='string')).toBe(true)
  const lookup=search.getByLabel("Friend's exact username")
  await lookup.fill('@my-handle')
  await search.getByRole('button',{name:'Find username'}).click()
  await expect(search.getByRole('status')).toHaveText('You cannot add yourself.')
+ await lookup.fill('andy')
+ await search.getByRole('button',{name:'Find username'}).click()
+ await expect(search.getByRole('status')).toContainText('not their display name or email')
  await lookup.fill('@Training-Partner')
  await search.getByRole('button',{name:'Find username'}).click()
  await expect(search.getByText('@training-partner',{exact:true})).toBeVisible()
@@ -3138,7 +3163,7 @@ test('Verified member changes a seeded username, rejects conflicts and searches 
  await expect(search.getByRole('status')).toHaveText('Friend request pending.')
  await expect(search.getByRole('button',{name:'Send friend request'})).toHaveCount(0)
  await expect(page.getByLabel("Friend's email")).toBeVisible()
- expect(calls.filter(([action])=>['lookup','send'].includes(action))).toEqual([['lookup','my-handle'],['lookup','training-partner'],['send','training-partner']])
+ expect(calls.filter(([action])=>['lookup','send'].includes(action))).toEqual([['lookup','my-handle'],['lookup','andy'],['lookup','training-partner'],['send','training-partner']])
 })
 
 test('Account deletion preview guest confirmation requires typed consent and never claims erasure',async({page})=>{

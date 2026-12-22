@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {isVerifiedEmail} from './guestOnboarding.js'
-import {normalizeFriendUsername,validFriendUsername,usernameFriendMessage,confirmedUsernameChange} from './usernameFriends.js'
+import {normalizeFriendUsername,validFriendUsername,friendUsernameValidation,usernameFriendMessage,confirmedUsernameChange} from './usernameFriends.js'
 
 export default function UsernameFriendPanel({session,onChanged}){
  const user=session?.user,owner=user?.id
@@ -30,7 +30,7 @@ export default function UsernameFriendPanel({session,onChanged}){
  const change=async()=>{
   if(!verified||!loaded||!mine||lock.current)return
   const requested=normalizeFriendUsername(name)
-  if(!validFriendUsername(requested)){setOwnMessage('That username is invalid or reserved.');return}
+  if(!validFriendUsername(requested)){setOwnMessage(friendUsernameValidation(requested));return}
   if(navigator.onLine===false){setOwnMessage('Reconnect to change your username.');return}
   lock.current=true;setBusy(true);setOwnMessage('')
   const revision=generation.current
@@ -48,7 +48,7 @@ export default function UsernameFriendPanel({session,onChanged}){
  const run=async(action,value)=>{
   if(!verified||!loaded||lock.current)return
   const exact=normalizeFriendUsername(value)
-  if(!validFriendUsername(exact)){setMessage('Use a valid exact username, not an email address.');return}
+  if(!validFriendUsername(exact)){setMessage(friendUsernameValidation(exact));return}
   if(navigator.onLine===false){setMessage('Reconnect to manage friend requests.');return}
   lock.current=true;setBusy(true);setMessage('');const revision=generation.current
   if(action==='lookup')setResult(null)
@@ -72,20 +72,20 @@ export default function UsernameFriendPanel({session,onChanged}){
    {!loaded?<><p className="helper-text">{ownMessage||'Setting up your username…'}</p><button type="button" className="secondary-action" onClick={()=>setRetry(v=>v+1)}>Retry username</button></>:<>
     <p className="helper-text"><strong>@{mine}</strong></p>
     <p className="helper-text">Share this handle, not your sign-in email. Changing it keeps your friends and workout history.</p>
-    {!editing?<><button type="button" className="secondary-action" disabled={busy} onClick={copy}>Copy username</button><button type="button" className="secondary-action" disabled={busy} onClick={()=>{setName(mine);setEditing(true);setOwnMessage('')}}>Change</button></>:<>
-     <label><span>New username</span><input value={name} onChange={e=>{setName(e.target.value);setOwnMessage('')}} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={25} disabled={busy}/></label>
-     <p className="helper-text">3–24 characters; letters, numbers, hyphens or underscores. Your old username stops resolving to you.</p>
-     <button type="button" className="primary-action" disabled={busy} onClick={change}>Save username</button>
-     <button type="button" className="secondary-action" disabled={busy} onClick={()=>{setEditing(false);setName('');setOwnMessage('')}}>Cancel change</button>
+    {!editing?<div className="username-compact-actions"><button type="button" className="secondary-action" disabled={busy} onClick={copy}>Copy username</button><button type="button" className="secondary-action" disabled={busy} onClick={()=>{setName(mine);setEditing(true);setOwnMessage('')}}>Change</button></div>:<>
+     <label><span>New username</span><input value={name} onChange={e=>{setName(e.target.value);setOwnMessage('')}} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={80} disabled={busy}/></label>
+     <p className="helper-text">3–24 characters, starts with a letter. Letters, numbers, hyphens or underscores only. No dots.</p>
+     <div className="username-compact-actions"><button type="button" className="primary-action" disabled={busy} onClick={change}>Save username</button><button type="button" className="secondary-action" disabled={busy} onClick={()=>{setEditing(false);setName('');setOwnMessage('')}}>Cancel change</button></div>
     </>}
     {ownMessage&&<p role="status" className="helper-text">{ownMessage}</p>}
-    {ownMessage&&<button type="button" className="secondary-action" disabled={busy} onClick={()=>setRetry(v=>v+1)}>Refresh username</button>}
+    {ownMessage&&/refresh|different username|could not confirm/i.test(ownMessage)&&<button type="button" className="secondary-action" disabled={busy} onClick={()=>setRetry(v=>v+1)}>Refresh username</button>}
    </>}
   </section>
   <section aria-label="Search by exact username">
    <h4>Search by exact username</h4>
-   <label><span>Friend's exact username</span><input value={search} onChange={e=>{setSearch(e.target.value);setResult(null);setMessage('')}} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={25} placeholder="@friend-name" disabled={busy||!loaded}/></label>
-   <button type="button" className="secondary-action" disabled={busy||!loaded||!validFriendUsername(normalizeFriendUsername(search))} onClick={()=>run('lookup',search)}>Find username</button>
+   <p className="helper-text">Use your friend’s shared handle, not their display name.</p>
+   <label><span>Friend's exact username</span><input value={search} onChange={e=>{setSearch(e.target.value);setResult(null);setMessage('')}} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={80} placeholder="@friend-name" disabled={busy||!loaded}/></label>
+   <button type="button" className="secondary-action" disabled={busy||!loaded||!search.trim()} onClick={()=>run('lookup',search)}>Find username</button>
    {result&&<div className="username-friend-result"><strong>@{result.username}</strong>
     {result.status==='found'?<button type="button" className="primary-action" disabled={busy} onClick={()=>run('send',result.username)}>Send friend request</button>:<span>{usernameFriendMessage(result.status,'lookup',result.username)}</span>}
    </div>}

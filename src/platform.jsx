@@ -200,11 +200,21 @@ export function PlatformProgress({
   const [bodyweightSave,setBodyweightSave]=useState({owner:null,busy:false})
   const [communityLoadError,setCommunityLoadError]=useState(null)
   const communityLoadVersion=useRef(0)
+  const [communityFeedState,setCommunityFeedState]=useState({owner:null,status:'loading'})
+  const bodyweightReadVersion=useRef(0)
+  const [bodyweightPreference,setBodyweightPreference]=useState({owner:null,value:null,status:'loading'})
+  const feedStatus=communityFeedState.owner===session?.user?.id?communityFeedState.status:'loading'
+  const visibleCommunity=feedStatus==='ready'?community.filter(item=>profile?.community_opt_in||item.user_id!==session?.user?.id):[]
+  const currentBodyweight=bodyweightPreference.owner===session?.user?.id?bodyweightPreference:{value:null,status:'loading'}
+  const bodyweightConfirmed=currentBodyweight.status==='ready'&&typeof currentBodyweight.value==='boolean'
   const loadData = async () => {
     if (!session?.user) return
     const version=++communityLoadVersion.current
+    const owner=session.user.id
     setCommunityLoadError(null)
+    setCommunityFeedState({owner,status:'loading'})
     if(navigator.onLine===false){
+      setCommunityFeedState({owner,status:'offline'})
       setCommunity([])
       const cached=readOfflineState(session.user.id,'progress-data',null)
       setPersonalDataError('Offline: showing saved history on this device. Reconnect for current trends.')
@@ -226,7 +236,8 @@ export function PlatformProgress({
       supabase.from('one_rep_max_history').select('id,lift,old_value,new_value,changed_by,change_source,recorded_at')
         .eq('user_id',session.user.id).order('recorded_at',{ascending:false}).limit(400),
     ])
-    if(version!==communityLoadVersion.current)return
+    if(version!==communityLoadVersion.current||bodyweightOwner.current!==owner)return
+    setCommunityFeedState({owner,status:communityError?'error':'ready'})
     setCommunityLoadError(communityError?communityErrorDiagnostic('feed',communityError):null)
     setReady(true)
     const cached=readOfflineState(session.user.id,'progress-data',null)
@@ -298,11 +309,44 @@ export function PlatformProgress({
     setMessage('Shared post removed. Your private workout history is unchanged.')
   }
 
+  // A device may resume with a cached profile. Read the server's current
+  // preference before allowing changes; ignore late reads during a write.
+  const refreshBodyweightPreference=async()=>{
+    const owner=session?.user?.id
+    if(!owner||bodyweightOwner.current!==owner||bodyweightSaveLock.current)return
+    const revision=++bodyweightReadVersion.current
+    setBodyweightPreference(v=>({owner,value:v.owner===owner?v.value:null,status:'loading'}))
+    if(navigator.onLine===false){setBodyweightPreference(v=>({...v,status:'offline'}));return}
+    try{
+      const {data,error}=await supabase.from('profiles').select('id,community_share_bodyweight').eq('id',owner).maybeSingle()
+      if(revision!==bodyweightReadVersion.current||bodyweightOwner.current!==owner||bodyweightSaveLock.current)return
+      if(error||data?.id!==owner||typeof data.community_share_bodyweight!=='boolean'){setBodyweightPreference(v=>({...v,status:'error'}));return}
+      setBodyweightPreference({owner,value:data.community_share_bodyweight,status:'ready'})
+      setProfile(v=>v?.id===owner?{...v,community_share_bodyweight:data.community_share_bodyweight}:v)
+    }catch{if(revision===bodyweightReadVersion.current&&bodyweightOwner.current===owner)setBodyweightPreference(v=>({...v,status:'error'}))}
+  }
+  useEffect(()=>{
+    if(effectiveMode!=='community'||!session?.user?.id)return
+    const refresh=()=>{if(document.visibilityState!=='hidden')void refreshBodyweightPreference()}
+    refresh()
+    window.addEventListener('focus',refresh)
+    window.addEventListener('pageshow',refresh)
+    window.addEventListener('online',refresh)
+    document.addEventListener('visibilitychange',refresh)
+    return()=>{
+      ++bodyweightReadVersion.current
+      window.removeEventListener('focus',refresh)
+      window.removeEventListener('pageshow',refresh)
+      window.removeEventListener('online',refresh)
+      document.removeEventListener('visibilitychange',refresh)
+    }
+  },[session?.user?.id,effectiveMode,profile?.community_opt_in])
   const toggleBodyweight = async enabled => {
     const owner=session?.user?.id
-    if(!owner||session.user.is_anonymous!==false||profile?.id!==owner||profile.community_opt_in!==true||bodyweightSaveLock.current||typeof enabled!=='boolean')return
+    if(!owner||session.user.is_anonymous!==false||profile?.id!==owner||profile.community_opt_in!==true||bodyweightSaveLock.current||!bodyweightConfirmed||typeof enabled!=='boolean')return
     const token={owner}
     bodyweightSaveLock.current=token
+    ++bodyweightReadVersion.current
     setBodyweightSave({owner,busy:true})
     setMessage('')
     try{
@@ -310,10 +354,11 @@ export function PlatformProgress({
         .eq('id',owner).select('id,community_share_bodyweight').maybeSingle()
       if(bodyweightOwner.current!==owner)return
       if(error||data?.id!==owner||data.community_share_bodyweight!==enabled)throw Error('Preference not confirmed')
+      setBodyweightPreference({owner,value:enabled,status:'ready'})
       setProfile(v=>v?.id===owner?{...v,community_share_bodyweight:enabled}:v)
       setMessage(enabled?'Bodyweight sharing is on for future workout summaries.':'Bodyweight sharing is off for future workout summaries.')
     }catch{
-      if(bodyweightOwner.current===owner)setMessage('Bodyweight preference could not be confirmed. Reopen Community to verify before sharing.')
+      if(bodyweightOwner.current===owner){setBodyweightPreference(v=>({...v,status:'error'}));setMessage('Bodyweight preference could not be confirmed. Retry preference to verify before sharing.')}
     }finally{
       if(bodyweightSaveLock.current===token){bodyweightSaveLock.current=null;setBodyweightSave({owner,busy:false})}
     }
@@ -872,16 +917,19 @@ export function PlatformProgress({
       {ready===false?<div className="setup-needed"><span className="card-label">PLATFORM UPDATE NEEDED</span><h2>Community is ready in the app</h2><p>Run the platform-foundation SQL migration once to enable it.</p></div>:<>
         <CommunitySharingControl compact profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>
         {communityShareResult?.outcome==='unconfirmed'&&profile?.community_opt_in&&<p className="helper-text" role="status">Your workout was saved, but its Community post could not be confirmed. {communityDiagnosticMessage(communityShareResult.diagnostic)}</p>}
-        {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>Off unless you explicitly enable it.</span></div><input type="checkbox" checked={profile?.community_share_bodyweight===true} disabled={bodyweightSave.owner===session?.user?.id&&bodyweightSave.busy} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
+        {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>{bodyweightConfirmed?(currentBodyweight.value?'On · future summaries only':'Off · future summaries only'):currentBodyweight.status==='offline'?'Reconnect to verify preference.':currentBodyweight.status==='error'?'Could not verify preference.':'Checking saved preference…'}</span></div><input type="checkbox" checked={currentBodyweight.value===true} disabled={!bodyweightConfirmed||(bodyweightSave.owner===session?.user?.id&&bodyweightSave.busy)} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
+        {profile?.community_opt_in&&['offline','error'].includes(currentBodyweight.status)&&<button type="button" className="secondary-action compact-action" onClick={()=>void refreshBodyweightPreference()}>Retry preference</button>}
         {message&&<div className="status-message">{message}</div>}
         {communityLoadError&&<div role="alert" className="helper-text">Community could not be loaded. {communityDiagnosticMessage(communityLoadError)} <button type="button" className="secondary-action" onClick={()=>void loadData()}>Retry feed</button></div>}
-        <div className="community-feed">{community.filter(item=>profile?.community_opt_in||item.user_id!==session?.user?.id).map(item=><article className="community-card" key={item.id}>
+        <div className="community-feed" aria-busy={feedStatus==='loading'}>{visibleCommunity.map(item=><article className="community-card" key={item.id}>
           <div className="community-card-head">{item.user_id!==session?.user?.id?<button type="button" className="community-profile-link" onClick={()=>setCommunityMember(item)}>{item.display_name||'WorkSet member'}</button>:<strong>{item.display_name}</strong>}<span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
           <h3>{item.title}</h3>
           {item.user_id===session?.user?.id&&<button type="button" className="community-remove-post" onClick={()=>setCommunityDeleteId(item.id)}>Remove this post</button>}
           <div className="community-stats"><span>{item.summary?.distance_miles>0?Number(item.summary.distance_miles).toFixed(2)+' mi'+(item.summary.distance_source==='manual'?' · manual':item.summary.distance_source==='estimate'?' · estimated':''):item.summary?.volume?Number(item.summary.volume).toLocaleString()+' lb volume':'Workout complete'}</span>{item.summary?.duration_seconds>0?<span>{formatOutdoorDuration(item.summary.duration_seconds)}</span>:null}{item.summary?.estimated_1rm?<span>e1RM {Math.round(item.summary.estimated_1rm)} lb</span>:null}{item.summary?.bodyweight?<span>BW {item.summary.bodyweight} lb</span>:null}</div>
         </article>)}
-        {!community.length&&!communityLoadError&&<div className="empty-state">{navigator.onLine===false?'Reconnect to view current community posts.':'No community workouts yet. Opt in above if you want to share completed workout summaries.'}</div>}</div>
+        {feedStatus==='loading'&&<div className="history-loading-state" role="status">Loading Community…</div>}
+        {feedStatus==='offline'&&<div className="empty-state">Reconnect to view current community posts.</div>}
+        {feedStatus==='ready'&&!visibleCommunity.length&&<div className="empty-state">No community workouts yet. Opt in above if you want to share completed workout summaries.</div>}</div>
         {communityMember&&<CommunityMemberProfile key={session.user.id+':'+communityMember.id} item={communityMember} userId={session.user.id} friend={friends.find(row=>row.user_id===communityMember.user_id)} incoming={incomingFriendRequests.find(row=>row.user_id===communityMember.user_id)} outgoing={outgoingFriendRequests.find(row=>row.user_id===communityMember.user_id)} onClose={()=>setCommunityMember(null)} onAdd={onAddCommunityFriend} onRemove={onRemoveCommunityFriend}/>}
         {communityDeleteId&&<DialogPortal label="Remove shared post?" onDismiss={()=>{if(!communityDeleteBusy)setCommunityDeleteId(null)}}><div className="simple-card community-delete-confirm">
           <h3>Remove this shared post?</h3>
