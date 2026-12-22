@@ -10304,3 +10304,27 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .username-friend-panel .helper-text{margin:0;overflow-wrap:break-word}
 .username-friend-result{display:grid;gap:8px;padding:10px;border:1px solid #43596e;border-radius:9px;overflow-wrap:anywhere}
 .username-friend-result>span{font-size:13px}
+
+/* Dec 21 mobile acceptance: keep identity, feed cards and friend controls readable. */
+.me-identity-text h2,.me-identity-text p{overflow-wrap:normal;word-break:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media(max-width:600px){
+ .me-identity-main{grid-template-columns:36px minmax(0,1fr);align-items:center}
+ .me-identity-main .me-identity-avatar{display:grid}
+ .me-identity-actions{grid-column:1/-1;justify-content:flex-end}
+ .me-identity-text h2{font-size:clamp(15px,4.5vw,20px)}
+}
+.community-feed,.community-card{min-width:0}
+.community-card-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.community-card-head>strong,.community-card-head>.community-profile-link{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal;line-height:1.3}
+.community-card-head>span{white-space:nowrap;align-self:center}
+.community-card h3{overflow-wrap:anywhere;line-height:1.35}
+.community-stats{min-width:0}
+.username-friend-panel>section{display:grid;gap:5px;min-width:0}
+.username-friend-panel .username-compact-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.username-friend-panel button,.friend-add-panel>div>button{min-height:44px;padding:6px 9px;font-size:12px;line-height:1.25;min-width:0;white-space:normal}
+.username-friend-panel input{min-width:0;font-size:16px;scroll-margin-block:70px 120px}
+@media(max-width:700px){
+ html:has(.friend-add-panel input:focus) .app-level-mobile-nav{display:none!important}
+ html:has(.friend-add-panel input:focus) .app{padding-bottom:20px!important}
+ html:has(.friend-add-panel input:focus){scroll-padding-bottom:20px}
+}

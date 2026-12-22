@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {normalizeFriendUsername,validFriendUsername,usernameFriendMessage,confirmedUsernameChange} from '../src/usernameFriends.js'
+import {normalizeFriendUsername,validFriendUsername,friendUsernameValidation,usernameFriendMessage,confirmedUsernameChange} from '../src/usernameFriends.js'
 test('usernames are exact case-insensitive handles, not email addresses or guest labels',()=>{
  assert.equal(normalizeFriendUsername(' @Fit-Member '),'fit-member')
  for(const value of ['fit-member','member_2','alpha123'])assert.equal(validFriendUsername(value),true)
@@ -21,4 +21,13 @@ test('exact rename success never accepts a different or invalid server handle',(
  assert.equal(confirmedUsernameChange({status:'changed',username:'guest'},'guest'),false)
  assert.match(usernameFriendMessage('conflict','change','test3'),/unchanged/)
  assert.match(usernameFriendMessage('stale','change','test3'),/another session/)
+})
+
+test('format, reserved name, conflict and cooldown errors are distinct',()=>{
+ assert.match(friendUsernameValidation('test3.0'),/no dots/)
+ assert.match(friendUsernameValidation('admin'),/reserved/)
+ assert.equal(friendUsernameValidation('test3-0'),'')
+ assert.match(usernameFriendMessage('change_rate_limited','change','test3-0'),/five minutes/)
+ assert.match(usernameFriendMessage('conflict','change','test3-0'),/taken or temporarily reserved/)
+ assert.match(usernameFriendMessage('unavailable','lookup','andy'),/not their display name or email/)
 })

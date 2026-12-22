@@ -64,8 +64,8 @@ export function MeDisplayNameEditor({name,email,onSave,onSignOut}){
       <div className="me-identity-avatar" aria-hidden="true">{String(name||'You').trim().split(/\s+/).filter(Boolean).slice(0,2).map(part=>Array.from(part)[0]).join('').toUpperCase()||'U'}</div>
       <div className="me-identity-text">
         <span className="card-label">YOUR PROFILE</span>
-        <h2>{name||'You'}</h2>
-        <p>{email||''}</p>
+        <h2 title={name||'You'}>{name||'You'}</h2>
+        <p title={email||''}>{email||''}</p>
       </div>
       {!editing&&<div className="me-identity-actions"><button type="button" className="me-edit-name" onClick={()=>{setStatus('');setEditing(true)}}>Edit name</button>{onSignOut&&<button type="button" className="me-edit-name me-profile-signout" onClick={onSignOut}>Sign out</button>}</div>}
     </div>
