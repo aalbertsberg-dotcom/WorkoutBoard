@@ -53,6 +53,14 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
   if(file&&(!/^image\/(?:jpeg|png|webp)$/i.test(file.type)||file.size>12*1024*1024)){setPhoto(null);setMessage('Choose a JPG, PNG or WebP photo up to 12 MB. If your camera saves HEIC, export it as JPG.');return}
   setPhoto(file||null);setMessage('')
  }
+ // File inputs are transient pickers; the selected File is the source of truth.
+ // Reset after consuming the selection so switching sources, removing a photo
+ // or choosing the same file again never leaves a stale native filename.
+ const pickPhoto=event=>{
+  const input=event.currentTarget,file=input.files?.[0]
+  input.value=''
+  if(file)selectPhoto(file)
+ }
  const scan=async(enhanced=false)=>{
   if(!photo||lock.current)return
   lock.current=true
@@ -147,9 +155,10 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
   {section==='create'?<>
    <p className="helper-text">Take or choose a photo of the whiteboard, or create a workout manually. Photo text recognition runs on your device. Only reviewed text is saved.</p>
    <div className="wod-photo-inputs">
-    <label>Choose photo<input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose whiteboard photo" disabled={Boolean(busy)} onChange={e=>selectPhoto(e.target.files?.[0])}/></label>
-    <label>Take photo<input type="file" accept="image/*" capture="environment" aria-label="Take whiteboard photo" disabled={Boolean(busy)} onChange={e=>selectPhoto(e.target.files?.[0])}/></label>
+    <label>Choose photo<input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
+    <label>Take photo<input type="file" accept="image/*" capture="environment" aria-label="Take whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
    </div>
+   {photo&&<p className="helper-text" aria-label="Selected photo filename">Selected photo: {photo.name}</p>}
    {photoUrl&&<img className="wod-photo-preview" src={photoUrl} alt="Selected whiteboard photo"/>}
    {photo&&<div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>scan(false)}>{busy==='scan'?'Scanning…':'Scan photo'}</button><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>scan(true)}>Enhanced scan</button>{busy==='scan'?<button type="button" className="secondary-action" onClick={()=>scanRef.current?.abort()}>Cancel scan</button>:<button type="button" className="secondary-action" onClick={()=>selectPhoto(null)}>Remove photo</button>}</div>}
    {photo&&<p className="helper-text">Enhanced scan increases contrast and tries scattered text. Compare against the original photo; it may change the reading order.</p>}
