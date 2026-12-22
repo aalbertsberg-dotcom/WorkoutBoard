@@ -2174,7 +2174,7 @@ test('Today opens immediately even when tracking refresh is slow',async({page})=
 })
 
 
-test('Startup stalled read restores last known workout snapshot within a bounded interval',async({page})=>{
+test('Startup stalled read restores last known workout snapshot within a bounded interval without blocking first paint',async({page})=>{
  test.setTimeout(45000)
  await signedIn(page,{withStrengthSession:true})
  await expect(page.locator('.app-header h1')).toHaveText('Today')
@@ -2188,9 +2188,12 @@ test('Startup stalled read restores last known workout snapshot within a bounded
  })
  try{
   await page.reload()
-  await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:12000})
+  await expect(page.getByRole('region',{name:'Saved Today preview'})).toBeVisible({timeout:5000})
+  await expect(page.locator('.app-header h1')).toHaveText('Today')
+  await expect(page.getByText('Loading your workouts…',{exact:true})).toHaveCount(0)
   await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
  }finally{release()}
+ await expect(page.getByRole('region',{name:'Saved Today preview'})).toHaveCount(0,{timeout:15000})
 })
 
 test('Free Workout hub opens from real signed-in Today and returns without creating a workout',async({page})=>{
@@ -2911,12 +2914,13 @@ test('Batch F real printed photo OCR stays editable and does not write raw outpu
  const image=await page.evaluate(()=>{
   const c=document.createElement('canvas');c.width=1200;c.height=480
   const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='black';ctx.font='bold 64px Arial'
-  ;['12 MIN AMRAP','10 AIR SQUATS','8 PUSH UPS'].forEach((s,i)=>ctx.fillText(s,40,100+130*i))
+  ;['17 MIN EMOM','13 WALL BALLS','6 BOX JUMPS'].forEach((s,i)=>ctx.fillText(s,40,100+130*i))
   return c.toDataURL('image/png').split(',')[1]
  })
  await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'board.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})
  await studio.getByRole('button',{name:'Scan photo'}).click()
- await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue(/AIR SQUATS/i,{timeout:95000})
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue(/WALL BALLS/i,{timeout:95000})
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).not.toHaveValue(/AIR SQUATS|PUSH UPS/i)
  await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
  await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toBeEditable()
  expect(writes).toHaveLength(0)
@@ -2935,14 +2939,14 @@ test('Whiteboard enhanced scan reads a faint photo with a title above the workou
   const c=document.createElement('canvas');c.width=1100;c.height=620
   const ctx=c.getContext('2d');ctx.fillStyle='#e5e5e5';ctx.fillRect(0,0,c.width,c.height)
   ctx.fillStyle='#bcbcbc';ctx.font='bold 68px Arial'
-  ;['MONDAY WOD','12 MIN AMRAP','10 AIR SQUATS','8 PUSH UPS'].forEach((s,i)=>ctx.fillText(s,40+(i%2)*25,100+140*i))
+  ;['MONDAY WOD','19 MIN AMRAP','14 WALL BALLS','7 BOX JUMPS'].forEach((s,i)=>ctx.fillText(s,40+(i%2)*25,100+140*i))
   return c.toDataURL('image/jpeg',.86).split(',')[1]
  })
  await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'synthetic-faint-board.jpg',mimeType:'image/jpeg',buffer:Buffer.from(image,'base64')})
  await studio.getByRole('button',{name:'Enhanced scan',exact:true}).click()
- await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue(/AIR SQUATS/i,{timeout:95000})
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue(/WALL BALLS/i,{timeout:95000})
  await expect(studio.getByLabel('Workout format',{exact:true})).toHaveValue('AMRAP')
- await expect(studio.getByLabel('Workout duration',{exact:true})).toHaveValue('12')
+ await expect(studio.getByLabel('Workout duration',{exact:true})).toHaveValue('19')
  await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
  await expect(studio.getByRole('button',{name:'Start reviewed workout'})).toBeDisabled()
  await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toBeEditable()
@@ -3228,4 +3232,35 @@ test('Community modal sends directly and reflects four relationship states witho
  await modal.getByRole('button',{name:'More member actions'}).click()
  await expect(modal.getByRole('button',{name:'Remove Friend'})).toBeEnabled()
  expect(communityActions.filter(x=>x!=='status')).toEqual(['send','cancel','accept'])
+})
+
+test('Whiteboard manual typing survives late OCR, parent renders and failed scans without example text',async({page})=>{
+ await page.goto('/tests/fixtures/whiteboard-scan-race.html')
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ const instructions=studio.getByRole('textbox',{name:'Workout instructions'})
+ await expect(instructions).toHaveValue('')
+ await expect(instructions).toHaveAttribute('placeholder','Type your workout instructions here')
+ const photo=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=64;c.height=64;return c.toDataURL('image/png').split(',')[1]})
+ await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')})
+ await studio.getByRole('button',{name:'Scan photo',exact:true}).click()
+ await expect(instructions).toBeEditable()
+ await instructions.pressSequentially('23 step ups')
+ await page.getByRole('button',{name:'Parent re-render'}).click()
+ await expect(instructions).toHaveValue('23 step ups')
+ await page.getByRole('button',{name:'Resolve OCR'}).click()
+ await expect(studio.getByRole('region',{name:'Separate scan transcription'})).toContainText('13 WALL BALLS')
+ await expect(instructions).toHaveValue('23 step ups')
+ await studio.getByRole('button',{name:'Keep manual instructions'}).click()
+ await studio.getByRole('button',{name:'Enhanced scan',exact:true}).click()
+ await page.getByRole('alertdialog',{name:'Scan another photo'}).getByRole('button',{name:'Scan',exact:true}).click()
+ await instructions.pressSequentially(' and 9 rows')
+ await page.getByRole('button',{name:'Reject OCR'}).click()
+ await expect(studio.getByRole('status')).toContainText('Your instructions are unchanged')
+ await expect(instructions).toHaveValue('23 step ups and 9 rows')
+ await studio.getByRole('button',{name:'Scan photo',exact:true}).click()
+ await page.getByRole('alertdialog',{name:'Scan another photo'}).getByRole('button',{name:'Scan',exact:true}).click()
+ await page.getByRole('button',{name:'Empty OCR'}).click()
+ await expect(studio.getByRole('status')).toContainText('No readable text found')
+ await expect(instructions).toHaveValue('23 step ups and 9 rows')
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
 })
