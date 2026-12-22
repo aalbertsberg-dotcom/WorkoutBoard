@@ -202,10 +202,11 @@ export function PlatformProgress({
   const communityLoadVersion=useRef(0)
   const [communityFeedState,setCommunityFeedState]=useState({owner:null,status:'loading'})
   const bodyweightReadVersion=useRef(0)
-  const [bodyweightPreference,setBodyweightPreference]=useState({owner:null,value:null})
+  const [bodyweightPreference,setBodyweightPreference]=useState({owner:null,value:null,status:'loading'})
   const feedStatus=communityFeedState.owner===session?.user?.id?communityFeedState.status:'loading'
   const visibleCommunity=feedStatus==='ready'?community.filter(item=>profile?.community_opt_in||item.user_id!==session?.user?.id):[]
-  const bodyweightConfirmed=bodyweightPreference.owner===session?.user?.id&&typeof bodyweightPreference.value==='boolean'
+  const currentBodyweight=bodyweightPreference.owner===session?.user?.id?bodyweightPreference:{value:null,status:'loading'}
+  const bodyweightConfirmed=currentBodyweight.status==='ready'&&typeof currentBodyweight.value==='boolean'
   const loadData = async () => {
     if (!session?.user) return
     const version=++communityLoadVersion.current
@@ -314,15 +315,15 @@ export function PlatformProgress({
     const owner=session?.user?.id
     if(!owner||bodyweightOwner.current!==owner||bodyweightSaveLock.current)return
     const revision=++bodyweightReadVersion.current
-    setBodyweightPreference({owner,value:null})
-    if(navigator.onLine===false)return
+    setBodyweightPreference(v=>({owner,value:v.owner===owner?v.value:null,status:'loading'}))
+    if(navigator.onLine===false){setBodyweightPreference(v=>({...v,status:'offline'}));return}
     try{
       const {data,error}=await supabase.from('profiles').select('id,community_share_bodyweight').eq('id',owner).maybeSingle()
       if(revision!==bodyweightReadVersion.current||bodyweightOwner.current!==owner||bodyweightSaveLock.current)return
-      if(error||data?.id!==owner||typeof data.community_share_bodyweight!=='boolean')return
-      setBodyweightPreference({owner,value:data.community_share_bodyweight})
+      if(error||data?.id!==owner||typeof data.community_share_bodyweight!=='boolean'){setBodyweightPreference(v=>({...v,status:'error'}));return}
+      setBodyweightPreference({owner,value:data.community_share_bodyweight,status:'ready'})
       setProfile(v=>v?.id===owner?{...v,community_share_bodyweight:data.community_share_bodyweight}:v)
-    }catch{}
+    }catch{if(revision===bodyweightReadVersion.current&&bodyweightOwner.current===owner)setBodyweightPreference(v=>({...v,status:'error'}))}
   }
   useEffect(()=>{
     if(effectiveMode!=='community'||!session?.user?.id)return
@@ -353,11 +354,11 @@ export function PlatformProgress({
         .eq('id',owner).select('id,community_share_bodyweight').maybeSingle()
       if(bodyweightOwner.current!==owner)return
       if(error||data?.id!==owner||data.community_share_bodyweight!==enabled)throw Error('Preference not confirmed')
-      setBodyweightPreference({owner,value:enabled})
+      setBodyweightPreference({owner,value:enabled,status:'ready'})
       setProfile(v=>v?.id===owner?{...v,community_share_bodyweight:enabled}:v)
       setMessage(enabled?'Bodyweight sharing is on for future workout summaries.':'Bodyweight sharing is off for future workout summaries.')
     }catch{
-      if(bodyweightOwner.current===owner){setBodyweightPreference({owner,value:null});setMessage('Bodyweight preference could not be confirmed. Retry preference to verify before sharing.')}
+      if(bodyweightOwner.current===owner){setBodyweightPreference(v=>({...v,status:'error'}));setMessage('Bodyweight preference could not be confirmed. Retry preference to verify before sharing.')}
     }finally{
       if(bodyweightSaveLock.current===token){bodyweightSaveLock.current=null;setBodyweightSave({owner,busy:false})}
     }
@@ -916,8 +917,8 @@ export function PlatformProgress({
       {ready===false?<div className="setup-needed"><span className="card-label">PLATFORM UPDATE NEEDED</span><h2>Community is ready in the app</h2><p>Run the platform-foundation SQL migration once to enable it.</p></div>:<>
         <CommunitySharingControl compact profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>
         {communityShareResult?.outcome==='unconfirmed'&&profile?.community_opt_in&&<p className="helper-text" role="status">Your workout was saved, but its Community post could not be confirmed. {communityDiagnosticMessage(communityShareResult.diagnostic)}</p>}
-        {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>{bodyweightConfirmed?(bodyweightPreference.value?'On · future summaries only':'Off · future summaries only'):'Checking saved preference…'}</span></div><input type="checkbox" checked={bodyweightConfirmed&&bodyweightPreference.value===true} disabled={!bodyweightConfirmed||(bodyweightSave.owner===session?.user?.id&&bodyweightSave.busy)} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
-        {profile?.community_opt_in&&!bodyweightConfirmed&&<button type="button" className="secondary-action compact-action" onClick={()=>void refreshBodyweightPreference()}>Retry preference</button>}
+        {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>{bodyweightConfirmed?(currentBodyweight.value?'On · future summaries only':'Off · future summaries only'):currentBodyweight.status==='offline'?'Reconnect to verify preference.':currentBodyweight.status==='error'?'Could not verify preference.':'Checking saved preference…'}</span></div><input type="checkbox" checked={currentBodyweight.value===true} disabled={!bodyweightConfirmed||(bodyweightSave.owner===session?.user?.id&&bodyweightSave.busy)} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
+        {profile?.community_opt_in&&['offline','error'].includes(currentBodyweight.status)&&<button type="button" className="secondary-action compact-action" onClick={()=>void refreshBodyweightPreference()}>Retry preference</button>}
         {message&&<div className="status-message">{message}</div>}
         {communityLoadError&&<div role="alert" className="helper-text">Community could not be loaded. {communityDiagnosticMessage(communityLoadError)} <button type="button" className="secondary-action" onClick={()=>void loadData()}>Retry feed</button></div>}
         <div className="community-feed" aria-busy={feedStatus==='loading'}>{visibleCommunity.map(item=><article className="community-card" key={item.id}>

@@ -10326,5 +10326,6 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 @media(max-width:700px){
  html:has(.friend-add-panel input:focus) .app-level-mobile-nav{display:none!important}
  html:has(.friend-add-panel input:focus) .app{padding-bottom:20px!important}
+ .friend-add-panel:focus-within{scroll-margin-bottom:24px}
  html:has(.friend-add-panel input:focus){scroll-padding-bottom:20px}
 }
