@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'tests/sql/reconciliation-feature-*.sql'
+      - 'tests/sql/least-privilege-*.sql'
+      - 'docs/release-review/public-nonrow-privileges-candidate.sql'
+      - 'scripts/local-least-privilege-acceptance.mjs'
       - 'tests/sql/username-lifecycle-candidate.sql'
       - 'tests/sql/community-publication-candidate.sql'
       - 'docs/release-review/community-publication-visibility-candidate.sql'
@@ -36,7 +39,9 @@ jobs:
           PGPASSWORD: test-only
         run: |
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -v local_stack=false -f tests/sql/reconciliation-feature-fixture.sql
+          psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/least-privilege-fixture.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/reconciliation-feature-acceptance.sql
+          psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/least-privilege-workout.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/guest-deletion-request-candidate.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/username-lifecycle-candidate.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-publication-candidate.sql
@@ -59,6 +64,7 @@ jobs:
           supabase init
           sed -i 's/^major_version = .*/major_version = 17/' supabase/config.toml
           sed -i 's/^enable_anonymous_sign_ins = .*/enable_anonymous_sign_ins = true/' supabase/config.toml
+          sed -i 's/^enable_confirmations = .*/enable_confirmations = false/' supabase/config.toml
           supabase start
       - name: Prepare local fixture migration owner
         run: |
@@ -81,13 +87,24 @@ jobs:
         run: |
           set -euo pipefail
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -v local_stack=true -f tests/sql/reconciliation-feature-fixture.sql
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/least-privilege-fixture.sql
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/reconciliation-feature-acceptance.sql
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/least-privilege-workout.sql
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/guest-deletion-request-candidate.sql
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/username-lifecycle-candidate.sql
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/community-publication-candidate.sql
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Validate real local Auth and Data API after ACL revocations
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/workset-local-supabase"
+          key="$(supabase status -o env | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')"
+          test -n "$key"
+          echo "::add-mask::$key"
+          cd "$GITHUB_WORKSPACE"
+          WORKSET_SYNTHETIC_ACL_TEST=true WORKSET_LOCAL_ANON_KEY="$key" node scripts/local-least-privilege-acceptance.mjs
       - name: Validate real local anonymous Auth and guest request
         run: |
           set -euo pipefail
