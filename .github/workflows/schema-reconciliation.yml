@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'tests/sql/reconciliation-feature-*.sql'
+      - 'tests/sql/least-privilege-*.sql'
+      - 'docs/release-review/public-nonrow-privileges-candidate.sql'
+      - 'scripts/local-least-privilege-acceptance.mjs'
       - 'tests/sql/username-lifecycle-candidate.sql'
       - 'tests/sql/community-publication-candidate.sql'
       - 'docs/release-review/community-publication-visibility-candidate.sql'
@@ -36,7 +39,9 @@ jobs:
           PGPASSWORD: test-only
         run: |
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -v local_stack=false -f tests/sql/reconciliation-feature-fixture.sql
+          psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/least-privilege-fixture.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/reconciliation-feature-acceptance.sql
+          psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/least-privilege-workout.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/guest-deletion-request-candidate.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/username-lifecycle-candidate.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-publication-candidate.sql
@@ -81,7 +86,9 @@ jobs:
         run: |
           set -euo pipefail
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -v local_stack=true -f tests/sql/reconciliation-feature-fixture.sql
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/least-privilege-fixture.sql
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/reconciliation-feature-acceptance.sql
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/least-privilege-workout.sql
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/guest-deletion-request-candidate.sql
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/username-lifecycle-candidate.sql
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/community-publication-candidate.sql
