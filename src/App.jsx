@@ -1,3 +1,4 @@
+import {communityDiagnosticMessage} from './communityWorkoutShare.js'
 import UsernameFriendPanel from './UsernameFriendPanel.jsx'
 import {useInitialUsername} from './useInitialUsername.js'
 import {clearLocalAccess,revokeRemoteAccess} from './localAccountAccess.js'
@@ -4223,7 +4224,7 @@ function App() {
                   <div><span>Sets</span><strong>{completionSummary.sets||0}</strong></div>
                   <div><span>Volume</span><strong>{Number(completionSummary.volume||0).toLocaleString()} lb</strong></div>
                 </div>:null}
-                {communityShareResult?.userId===session.user.id&&communityShareResult?.sessionId===completionSummary.trainingSessionId&&communityShareResult.outcome==='unconfirmed'&&<p className="helper-text" role="status">Workout saved privately. The Community post could not be confirmed.</p>}
+                {communityShareResult?.userId===session.user.id&&communityShareResult?.sessionId===completionSummary.trainingSessionId&&communityShareResult.outcome==='unconfirmed'&&<p className="helper-text" role="status">Workout saved privately. The Community post could not be confirmed. {communityDiagnosticMessage(communityShareResult.diagnostic)}</p>}
                 <WorkoutExport key={completionSummary.trainingSessionId||'completed'} row={completionSummary}/>
                 <WorkoutFeeling key={session.user.id+':'+completionSummary.trainingSessionId} userId={session.user.id} sessionId={completionSummary.trainingSessionId}/>
                 <CompletionReviewDetails summary={completionSummary}/>

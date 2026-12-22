@@ -1,3 +1,4 @@
+import {communityErrorDiagnostic,communityDiagnosticMessage} from './communityWorkoutShare.js'
 import {guestDisplayLabel,adminGuestRow,visibleAdminUsers,workoutCountLabel} from './guestOnboarding.js'
 import {deletionPreviewEnabled} from './useAccountAccess.js'
 import {ContentReport,AdminContentReports} from './ContentReport.jsx'
@@ -197,11 +198,14 @@ export function PlatformProgress({
   const bodyweightOwner=useRef(session?.user?.id)
   bodyweightOwner.current=session?.user?.id
   const [bodyweightSave,setBodyweightSave]=useState({owner:null,busy:false})
+  const [communityLoadError,setCommunityLoadError]=useState(null)
   const communityLoadVersion=useRef(0)
   const loadData = async () => {
     if (!session?.user) return
     const version=++communityLoadVersion.current
+    setCommunityLoadError(null)
     if(navigator.onLine===false){
+      setCommunity([])
       const cached=readOfflineState(session.user.id,'progress-data',null)
       setPersonalDataError('Offline: showing saved history on this device. Reconnect for current trends.')
       const toolsCached=readOfflineState(session.user.id,'training-tools-data',null)
@@ -223,7 +227,7 @@ export function PlatformProgress({
         .eq('user_id',session.user.id).order('recorded_at',{ascending:false}).limit(400),
     ])
     if(version!==communityLoadVersion.current)return
-    if (communityError&&effectiveMode==='community') { setReady(false); return }
+    setCommunityLoadError(communityError?communityErrorDiagnostic('feed',communityError):null)
     setReady(true)
     const cached=readOfflineState(session.user.id,'progress-data',null)
     setPersonalDataError(sessionError||measurementError?'Some personal history could not be loaded. Showing available records; reconnect and reopen Progress for complete trends.':'')
@@ -867,16 +871,17 @@ export function PlatformProgress({
       </>}    </>:<>
       {ready===false?<div className="setup-needed"><span className="card-label">PLATFORM UPDATE NEEDED</span><h2>Community is ready in the app</h2><p>Run the platform-foundation SQL migration once to enable it.</p></div>:<>
         <CommunitySharingControl compact profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>
-        {communityShareResult?.outcome==='unconfirmed'&&profile?.community_opt_in&&<p className="helper-text" role="status">Your workout was saved, but its Community post could not be confirmed.</p>}
+        {communityShareResult?.outcome==='unconfirmed'&&profile?.community_opt_in&&<p className="helper-text" role="status">Your workout was saved, but its Community post could not be confirmed. {communityDiagnosticMessage(communityShareResult.diagnostic)}</p>}
         {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>Off unless you explicitly enable it.</span></div><input type="checkbox" checked={profile?.community_share_bodyweight===true} disabled={bodyweightSave.owner===session?.user?.id&&bodyweightSave.busy} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
         {message&&<div className="status-message">{message}</div>}
+        {communityLoadError&&<div role="alert" className="helper-text">Community could not be loaded. {communityDiagnosticMessage(communityLoadError)} <button type="button" className="secondary-action" onClick={()=>void loadData()}>Retry feed</button></div>}
         <div className="community-feed">{community.filter(item=>profile?.community_opt_in||item.user_id!==session?.user?.id).map(item=><article className="community-card" key={item.id}>
           <div className="community-card-head">{item.user_id!==session?.user?.id?<button type="button" className="community-profile-link" onClick={()=>setCommunityMember(item)}>{item.display_name||'WorkSet member'}</button>:<strong>{item.display_name}</strong>}<span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
           <h3>{item.title}</h3>
           {item.user_id===session?.user?.id&&<button type="button" className="community-remove-post" onClick={()=>setCommunityDeleteId(item.id)}>Remove this post</button>}
           <div className="community-stats"><span>{item.summary?.distance_miles>0?Number(item.summary.distance_miles).toFixed(2)+' mi'+(item.summary.distance_source==='manual'?' · manual':item.summary.distance_source==='estimate'?' · estimated':''):item.summary?.volume?Number(item.summary.volume).toLocaleString()+' lb volume':'Workout complete'}</span>{item.summary?.duration_seconds>0?<span>{formatOutdoorDuration(item.summary.duration_seconds)}</span>:null}{item.summary?.estimated_1rm?<span>e1RM {Math.round(item.summary.estimated_1rm)} lb</span>:null}{item.summary?.bodyweight?<span>BW {item.summary.bodyweight} lb</span>:null}</div>
         </article>)}
-        {!community.length&&<div className="empty-state">{navigator.onLine===false?'Reconnect to view current community posts.':'No community workouts yet. Opt in above if you want to share completed workout summaries.'}</div>}</div>
+        {!community.length&&!communityLoadError&&<div className="empty-state">{navigator.onLine===false?'Reconnect to view current community posts.':'No community workouts yet. Opt in above if you want to share completed workout summaries.'}</div>}</div>
         {communityMember&&<CommunityMemberProfile key={session.user.id+':'+communityMember.id} item={communityMember} userId={session.user.id} friend={friends.find(row=>row.user_id===communityMember.user_id)} incoming={incomingFriendRequests.find(row=>row.user_id===communityMember.user_id)} outgoing={outgoingFriendRequests.find(row=>row.user_id===communityMember.user_id)} onClose={()=>setCommunityMember(null)} onAdd={onAddCommunityFriend} onRemove={onRemoveCommunityFriend}/>}
         {communityDeleteId&&<DialogPortal label="Remove shared post?" onDismiss={()=>{if(!communityDeleteBusy)setCommunityDeleteId(null)}}><div className="simple-card community-delete-confirm">
           <h3>Remove this shared post?</h3>

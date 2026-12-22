@@ -34,20 +34,37 @@ export function communityCompletionPost(row,profile,consent,plan){
 
 // Community publication is optional. It must never change completion success
 // or replay an already removed post after the private completion queue clears.
-export async function publishConfirmedCommunityWorkout(client,{row,plan,consent,canWrite}){
+// Only allowlisted diagnostic categories/codes leave this helper. No backend
+// error text, titles, identifiers, tokens, or private workout content.
+export function communityErrorDiagnostic(stage,error){
+ const code=typeof error?.code==='string'&&/^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/.test(error.code)?error.code:'UNKNOWN'
+ const category=code==='42501'?'access':code==='22023'||code==='23514'?'validation':code==='23503'?'reference':code==='23505'?'conflict':code==='PGRST301'||code==='PGRST302'?'session':'unconfirmed'
+ return {stage:['identity','profile','publish','feed'].includes(stage)?stage:'publish',code,category}
+}
+export function communityDiagnosticMessage(diagnostic){
+ if(!diagnostic)return ''
+ const d=communityErrorDiagnostic(diagnostic.stage,{code:diagnostic.code})
+ const explanation=d.category==='access'?'Community access or sharing policy rejected the request.':d.category==='session'?'Your session could not be verified. Reconnect and sign in if necessary.':d.category==='validation'?'Community content validation rejected the request.':d.category==='reference'?'The saved workout reference was not confirmed.':'The Community request could not be confirmed.'
+ return explanation+' ('+d.stage+' / '+d.code+')'
+}
+export async function publishConfirmedCommunityWorkout(client,{row,plan,consent,canWrite,onDiagnostic=()=>{}}){
  if(!consent||!canWrite())return 'skipped'
+ let stage='identity'
+ const fail=error=>{try{onDiagnostic(communityErrorDiagnostic(stage,error))}catch{};return 'unconfirmed'}
  try{
   const {data:identity,error:identityError}=await client.auth.getUser()
   const user=identity?.user
-  if(identityError)return 'unconfirmed'
+  if(identityError)return fail(identityError)
   if(!canWrite()||user?.id!==row.user_id||user.is_anonymous!==false||!user.email||!user.email_confirmed_at)return 'skipped'
+  stage='profile'
   const {data:profile,error}=await client.from('profiles')
    .select('id,display_name,community_opt_in,community_display_name,community_share_bodyweight')
    .eq('id',row.user_id).maybeSingle()
-  if(error)return 'unconfirmed'
+  if(error)return fail(error)
   const post=communityCompletionPost(row,profile,consent,plan)
   if(!post||!canWrite())return 'skipped'
+  stage='publish'
   const {error:postError}=await client.from('community_activity').upsert(post,{onConflict:'training_session_id',ignoreDuplicates:true})
-  return postError?'unconfirmed':'shared'
- }catch{return 'unconfirmed'}
+  return postError?fail(postError):'shared'
+ }catch(error){return fail(error)}
 }
