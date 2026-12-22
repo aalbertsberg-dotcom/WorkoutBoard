@@ -52,7 +52,8 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let chatRead=false
   const chatId='00000000-0000-4000-8000-000000000301'
   const peerId='00000000-0000-4000-8000-000000000302'
-  let communityOptIn=false,communityBlocked=false,communityBodyweight=false
+  let communityOptIn=false,communityBlocked=false,communityBodyweight=false,communityRelationship='none'
+  const communityActions=[]
   const communityWrites=[]
   const chatMessages=[{id:'message-1',chat_id:chatId,sender_user_id:peerId,body:'Hello from your teammate',created_at:new Date().toISOString()}]
   // The WebKit test server uses a same-origin mock API, avoiding external DNS and CORS preflight differences. Chromium retains its existing mock endpoint.
@@ -340,10 +341,24 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         }])})
       return
     }
+    if(withCommunity&&url.includes('/rpc/workset_community_members')){
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([{post_id:'community-test-post',user_id:peerId,username:'community-teammate',status:communityRelationship}])});return
+    }
+    if(withCommunity&&url.includes('/rpc/workset_community_friend')){
+      const {p_post,p_peer,p_action}=req.postDataJSON()
+      expect(p_post).toBe('community-test-post');expect(p_peer).toBe(peerId)
+      communityActions.push(p_action)
+      if(p_action==='send'&&communityRelationship==='none')communityRelationship='outgoing'
+      if(p_action==='cancel'&&communityRelationship==='outgoing')communityRelationship='none'
+      if(p_action==='accept'&&communityRelationship==='incoming')communityRelationship='accepted'
+      if(p_action==='decline'&&communityRelationship==='incoming')communityRelationship='declined'
+      if(p_action==='remove'&&communityRelationship==='accepted')communityRelationship='none'
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({post_id:p_post,user_id:p_peer,username:'community-teammate',status:communityRelationship})});return
+    }
     if(withCommunity&&url.includes('/rest/v1/community_activity')){
       if(method==='DELETE'){communityWrites.push('delete');await route.fulfill({status:204,headers});return}
       if(communityDelay)await new Promise(resolve=>setTimeout(resolve,communityDelay))
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:'Community Teammate',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:'@community-teammate',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
     }
     if(withCommunity&&url.includes('/rpc/workset_report_content')){
       const body=req.postDataJSON();expect(body.p_target).toBe('community-test-post');expect(body.p_expected_user).toBe(userId)
@@ -378,7 +393,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     // Fail immediately if a worker ever takes control of this fixture.
     expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
   }
-  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites,setRemoteBodyweight:value=>{communityBodyweight=value}}
+  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites,setRemoteBodyweight:value=>{communityBodyweight=value},communityActions,setCommunityRelationship:value=>{communityRelationship=value}}
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -2633,11 +2648,11 @@ test('Batch A Community privacy syncs across settings and feed and moderation is
  const feed=page.locator('.community-feed')
  await expect(feed.getByRole('button',{name:'Report post'})).toHaveCount(0)
  await expect(feed.getByRole('button',{name:'Block member'})).toHaveCount(0)
- await feed.getByRole('button',{name:'Community Teammate'}).click()
- const profile=page.getByRole('dialog',{name:'Community Teammate'})
+ await feed.getByRole('button',{name:'@community-teammate'}).click()
+ const profile=page.getByRole('dialog',{name:'@community-teammate'})
  await expect(profile.getByRole('button',{name:'Add Friend'})).toBeVisible()
  await profile.getByRole('button',{name:'More member actions'}).click()
- await expect(profile.getByRole('button',{name:'Remove Friend'})).toBeDisabled()
+ await expect(profile.getByRole('button',{name:'Remove Friend'})).toHaveCount(0)
  await profile.getByRole('button',{name:'Report',exact:true}).click()
  await profile.getByLabel('Reason').selectOption('spam')
  await profile.getByRole('button',{name:'Submit report'}).click()
@@ -2647,7 +2662,7 @@ test('Batch A Community privacy syncs across settings and feed and moderation is
  await profile.getByRole('button',{name:'Block',exact:true}).click()
  await profile.getByRole('button',{name:'Confirm block'}).click()
  await expect(profile).toHaveCount(0)
- await expect(feed.getByRole('button',{name:'Community Teammate'})).toHaveCount(0)
+ await expect(feed.getByRole('button',{name:'@community-teammate'})).toHaveCount(0)
 })
 
 test('Batch B superset alternates separate cards and preserves workout history',async({page})=>{
@@ -3183,4 +3198,34 @@ test('Account deletion preview guest confirmation requires typed consent and nev
  await expect(panel.getByRole('button',{name:'Request permanent guest deletion'})).toHaveCount(0)
  await panel.getByRole('button',{name:'Check guest account status'}).click()
  await expect(panel.getByRole('status')).toContainText('No data has been erased')
+})
+
+test('Community modal sends directly and reflects four relationship states without email redirect',async({page})=>{
+ const {communityActions,setCommunityRelationship}=await signedIn(page,{withCommunity:true,communityDelay:650})
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ await expect(page.getByText('No community workouts yet.',{exact:false})).toHaveCount(0)
+ const card=page.locator('.community-feed').getByRole('button',{name:'@community-teammate'})
+ await card.click()
+ const modal=page.getByRole('dialog',{name:'@community-teammate'})
+ await modal.getByRole('button',{name:'Add Friend'}).click()
+ await expect(modal.getByText('Request sent to @community-teammate.')).toBeVisible()
+ await expect(modal.getByRole('button',{name:'Request Pending'})).toBeDisabled()
+ await expect(page.getByText('Or find by email')).toHaveCount(0)
+ await modal.getByRole('button',{name:'Cancel Request'}).click()
+ await expect(modal.getByRole('button',{name:'Add Friend'})).toBeEnabled()
+ await modal.getByRole('button',{name:'Close profile'}).click()
+ setCommunityRelationship('incoming')
+ await card.click()
+ await expect(modal.getByRole('button',{name:'Accept',exact:true})).toBeEnabled()
+ await expect(modal.getByRole('button',{name:'Decline',exact:true})).toBeEnabled()
+ await modal.getByRole('button',{name:'More member actions'}).click()
+ await expect(modal.getByRole('button',{name:'Remove Friend'})).toHaveCount(0)
+ await expect(modal.getByRole('button',{name:'Report',exact:true})).toHaveCount(0)
+ await expect(modal.getByRole('button',{name:'Block',exact:true})).toBeVisible()
+ await modal.getByRole('button',{name:'Accept',exact:true}).click()
+ await expect(modal.getByRole('button',{name:'Friends',exact:true})).toBeDisabled()
+ await modal.getByRole('button',{name:'More member actions'}).click()
+ await expect(modal.getByRole('button',{name:'Remove Friend'})).toBeEnabled()
+ expect(communityActions.filter(x=>x!=='status')).toEqual(['send','cancel','accept'])
 })

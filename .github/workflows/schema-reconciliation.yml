@@ -9,6 +9,8 @@ on:
       - 'scripts/local-least-privilege-acceptance.mjs'
       - 'tests/sql/username-lifecycle-candidate.sql'
       - 'tests/sql/community-publication-candidate.sql'
+      - 'tests/sql/community-member-friends-candidate.sql'
+      - 'docs/release-review/community-member-friends-candidate.sql'
       - 'docs/release-review/community-publication-visibility-candidate.sql'
       - 'docs/release-review/username-lifecycle-candidate.sql'
       - 'tests/sql/guest-deletion-request-candidate.sql'
@@ -45,6 +47,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/guest-deletion-request-candidate.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/username-lifecycle-candidate.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-publication-candidate.sql
+          psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-member-friends-candidate.sql
   isolated-supabase:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -93,6 +96,7 @@ jobs:
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/guest-deletion-request-candidate.sql
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/username-lifecycle-candidate.sql
           psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/community-publication-candidate.sql
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/sql/community-member-friends-candidate.sql
       - uses: actions/setup-node@v6
         with:
           node-version: 22

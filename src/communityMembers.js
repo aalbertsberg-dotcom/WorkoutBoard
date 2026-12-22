@@ -1,0 +1,33 @@
+import {validFriendUsername} from './usernameFriends.js'
+export const communityMemberLabel=(item,member)=>{
+ if(validFriendUsername(member?.username))return '@'+member.username
+ const name=String(item?.display_name||'').trim()
+ // Previously published display names only; never infer a username from an email.
+ return name&&!/^(member|workset member|community member)$/i.test(name)&&!name.includes('@')?name:'Username not set'
+}
+export const communityRelationshipActions=status=>({
+ none:{primary:['send'],menu:['report','block']},
+ outgoing:{primary:['pending','cancel'],menu:['report','block']},
+ incoming:{primary:['accept','decline'],menu:['block']},
+ accepted:{primary:['friends'],menu:['remove','report','block']},
+ declined:{primary:[],menu:['report','block']},
+ unavailable:{primary:[],menu:['report','block']},
+ self:{primary:[],menu:[]}
+}[status]||{primary:[],menu:[]})
+export function joinCommunityMembers(posts,members){
+ const byPost=new Map((Array.isArray(members)?members:[]).filter(x=>x?.post_id&&x?.user_id).map(x=>[x.post_id,x]))
+ return (posts||[]).map(post=>{
+  const member=byPost.get(post.id)
+  return {...post,member:member?.user_id===post.user_id?member:null}
+ })
+}
+export const communityActionMessage=(action,result,label)=>{
+ if(result?.status==='rate_limited')return 'Too many requests. Try again in a minute.'
+ if(result?.status==='unavailable'||!result?.status)return 'Member unavailable. Refresh Community and try again.'
+ if(action==='send'&&result.status==='outgoing')return 'Request sent to '+label+'.'
+ if(action==='cancel'&&result.status==='none')return 'Request canceled.'
+ if(action==='accept'&&result.status==='accepted')return 'Friend request accepted.'
+ if(action==='decline'&&result.status==='declined')return 'Friend request declined.'
+ if(action==='remove'&&result.status==='none')return 'Friend removed.'
+ return 'Relationship refreshed.'
+}

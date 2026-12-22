@@ -1,3 +1,4 @@
+import {communityMemberLabel,communityRelationshipActions,joinCommunityMembers,communityActionMessage} from './communityMembers.js'
 import {communityErrorDiagnostic,communityDiagnosticMessage} from './communityWorkoutShare.js'
 import {guestDisplayLabel,adminGuestRow,visibleAdminUsers,workoutCountLabel} from './guestOnboarding.js'
 import {deletionPreviewEnabled} from './useAccountAccess.js'
@@ -121,24 +122,68 @@ function AnalyticsLineChart({series=[],unit='lb',emptyText='Not enough data to d
   </div>
 }
 
-function CommunityMemberProfile({item,userId,friend,incoming,outgoing,onClose,onAdd,onRemove}){
+function CommunityMemberProfile({item,userId,onClose,onRelationshipChanged,onRefresh}){
   const [menu,setMenu]=useState(false)
   const [action,setAction]=useState(null)
-  return <DialogPortal label={item.display_name||'Community member'} role="dialog" onDismiss={onClose}>
+  const [member,setMember]=useState(item.member)
+  const [busy,setBusy]=useState(true)
+  const [message,setMessage]=useState('')
+  const revision=useRef(0)
+  const mutation=useRef(false)
+  const label=communityMemberLabel(item,member)
+  const actions=communityRelationshipActions(member?.status)
+  const refresh=async()=>{
+    if(mutation.current)return
+    const n=++revision.current
+    setBusy(true)
+    try{
+      const {data,error}=await supabase.rpc('workset_community_friend',{p_post:item.id,p_peer:item.user_id,p_action:'status'})
+      if(n!==revision.current)return
+      if(error||data?.user_id!==item.user_id||data?.post_id!==item.id){setMember(null);setMessage('Member details could not be confirmed.');return}
+      setMember(data)
+    }catch{if(n===revision.current){setMember(null);setMessage('Member details could not be confirmed.')}}
+    finally{if(n===revision.current)setBusy(false)}
+  }
+  useEffect(()=>{
+    void refresh()
+    const focus=()=>{if(document.visibilityState!=='hidden')void refresh()}
+    window.addEventListener('focus',focus)
+    document.addEventListener('visibilitychange',focus)
+    return()=>{++revision.current;window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',focus)}
+  },[item.id,userId])
+  const run=async kind=>{
+    if(busy||mutation.current||!member||navigator.onLine===false)return
+    if(kind==='remove'&&!await confirmWorkset('Remove '+label+' from your friends?'))return
+    if(mutation.current)return
+    mutation.current=true
+    const n=++revision.current
+    setBusy(true);setMessage('');setMenu(false)
+    try{
+      const {data,error}=await supabase.rpc('workset_community_friend',{p_post:item.id,p_peer:item.user_id,p_action:kind})
+      if(n!==revision.current)return
+      if(error){setMessage('Request could not be confirmed. Refresh member details before retrying.');return}
+      if(data?.user_id===item.user_id&&data?.post_id===item.id){setMember(data);onRelationshipChanged?.(data);setMessage(communityActionMessage(kind,data,communityMemberLabel(item,data)))}
+      else{setMessage(communityActionMessage(kind,data,label));if(data?.status!=='rate_limited')setMember(null)}
+    }catch{if(n===revision.current)setMessage('Request could not be confirmed. Refresh member details before retrying.')}
+    finally{mutation.current=false;if(n===revision.current)setBusy(false)}
+  }
+  const names={send:'Add Friend',pending:'Request Pending',cancel:'Cancel Request',accept:'Accept',decline:'Decline',friends:'Friends',remove:'Remove Friend',report:'Report',block:'Block'}
+  return <DialogPortal label={label} role="dialog" onDismiss={onClose}>
     <div className="community-member-profile">
-      <div className="community-profile-heading"><div><small className="card-label">COMMUNITY MEMBER</small><h3>{item.display_name||'WorkSet member'}</h3></div><button type="button" className="icon-close" aria-label="Close profile" onClick={onClose}>×</button></div>
+      <div className="community-profile-heading"><div><small className="card-label">COMMUNITY MEMBER</small><h3>{label}</h3></div><button type="button" className="icon-close" aria-label="Close profile" onClick={onClose}>×</button></div>
       {!action&&<><div className="community-profile-actions">
-        <button type="button" className="primary-action" disabled={Boolean(friend||outgoing)||!onAdd} onClick={()=>{onClose();onAdd?.()}}>{friend?'Friends':outgoing?'Request pending':incoming?'View friend request':'Add Friend'}</button>
-        <button type="button" className="secondary-action community-profile-menu" aria-label="More member actions" aria-expanded={menu} onClick={()=>setMenu(v=>!v)}>⋮</button>
+        {actions.primary.map(kind=><button key={kind} type="button" className={['cancel','decline'].includes(kind)?'secondary-action':'primary-action'} disabled={busy||['pending','friends'].includes(kind)} onClick={()=>void run(kind)}>{names[kind]}</button>)}
+        {actions.menu.length>0&&<button type="button" className="secondary-action community-profile-menu" aria-label="More member actions" aria-expanded={menu} disabled={busy} onClick={()=>setMenu(v=>!v)}>⋮</button>}
       </div>
-      {!friend&&!outgoing&&!incoming&&<small className="helper-text">Add Friend opens the existing email-based friend request.</small>}
+      {busy&&<small className="helper-text" role="status">Checking relationship…</small>}
+      {message&&<p className="helper-text" role="status">{message}</p>}
+      {!busy&&!member&&<button type="button" className="secondary-action" onClick={()=>void refresh()}>Retry member details</button>}
+      {member?.status==='declined'&&<small className="helper-text">A previous request was declined.</small>}
       {menu&&<div className="community-profile-menu-items" aria-label="Member actions">
-        <button type="button" className="secondary-action" disabled={!friend||!onRemove} onClick={()=>{onClose();requestAnimationFrame(()=>onRemove?.(friend))}}>Remove Friend</button>
-        <button type="button" className="secondary-action" onClick={()=>{setMenu(false);setAction('report')}}>Report</button>
-        <button type="button" className="secondary-action" onClick={()=>{setMenu(false);setAction('block')}}>Block</button>
+        {actions.menu.map(kind=><button key={kind} type="button" className="secondary-action" disabled={busy} onClick={()=>{setMenu(false);if(kind==='remove')void run(kind);else setAction(kind)}}>{names[kind]}</button>)}
       </div>}</>}
       {action&&<><button type="button" className="secondary-action" onClick={()=>setAction(null)}>← Member actions</button>
-        {action==='report'?<ContentReport initialOpen userId={userId} kind="community_post" contentId={item.id}/>:<BlockMember initialOpen userId={userId} peerId={item.user_id} peerName={item.display_name} onChanged={onClose}/>}
+        {action==='report'?<ContentReport initialOpen userId={userId} kind="community_post" contentId={item.id}/>:<BlockMember initialOpen userId={userId} peerId={item.user_id} peerName={label} onChanged={onClose}/>}
       </>}
     </div>
   </DialogPortal>
@@ -167,7 +212,7 @@ export function PlatformProgress({
   trackedProgramInfo=null,
   trackedProgramsInfo=[],
   initialSection='Overview',
-  communitySharing,communityShareResult=null,onCommunitySharingChange,friends=[],incomingFriendRequests=[],outgoingFriendRequests=[],onAddCommunityFriend,onRemoveCommunityFriend,
+  communitySharing,communityShareResult=null,onCommunitySharingChange,friends=[],incomingFriendRequests=[],outgoingFriendRequests=[],onCommunityRelationshipChanged,
 }) {
   const [mode,setMode] = useState('mine')
   const effectiveMode=view || mode
@@ -229,20 +274,28 @@ export function PlatformProgress({
       }else setReady(true)
       return
     }
-    const [{data:communityRows,error:communityError},{data:sessionRows,error:sessionError},{data:measurementRows,error:measurementError},{data:oneRmHistoryRows,error:oneRmHistoryLoadError}] = await Promise.all([
+    const [{data:communityRows,error:initialCommunityError},{data:sessionRows,error:sessionError},{data:measurementRows,error:measurementError},{data:oneRmHistoryRows,error:oneRmHistoryLoadError}] = await Promise.all([
       supabase.from('community_activity').select('*').order('created_at',{ascending:false}).limit(50),
       supabase.from('training_sessions').select('*').eq('user_id',session.user.id).is('legacy_log_id',null).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(250),
       supabase.from('body_measurements').select('*').eq('user_id',session.user.id).order('measured_on',{ascending:true}).limit(500),
       supabase.from('one_rep_max_history').select('id,lift,old_value,new_value,changed_by,change_source,recorded_at')
         .eq('user_id',session.user.id).order('recorded_at',{ascending:false}).limit(400),
     ])
+    let communityError=initialCommunityError,joinedCommunity=communityRows||[]
+    if(effectiveMode==='community'&&!communityError&&joinedCommunity.length){
+      try{
+        const {data,error}=await supabase.rpc('workset_community_members',{p_posts:joinedCommunity.map(row=>row.id)})
+        if(error)communityError=error
+        else joinedCommunity=joinCommunityMembers(joinedCommunity,data)
+      }catch(error){communityError=error}
+    }
     if(version!==communityLoadVersion.current||bodyweightOwner.current!==owner)return
     setCommunityFeedState({owner,status:communityError?'error':'ready'})
     setCommunityLoadError(communityError?communityErrorDiagnostic('feed',communityError):null)
     setReady(true)
     const cached=readOfflineState(session.user.id,'progress-data',null)
     setPersonalDataError(sessionError||measurementError?'Some personal history could not be loaded. Showing available records; reconnect and reopen Progress for complete trends.':'')
-    const nextCommunity=communityError?[]:(communityRows||[])
+    const nextCommunity=communityError?[]:joinedCommunity
     const nextSessions=sessionError?(cached?.flexSessions||[]):(sessionRows||[])
     const nextMeasurements=measurementError?(cached?.measurements||[]):(measurementRows||[])
     const nextOneRmHistory=oneRmHistoryLoadError?[]:(oneRmHistoryRows||[])
@@ -922,7 +975,7 @@ export function PlatformProgress({
         {message&&<div className="status-message">{message}</div>}
         {communityLoadError&&<div role="alert" className="helper-text">Community could not be loaded. {communityDiagnosticMessage(communityLoadError)} <button type="button" className="secondary-action" onClick={()=>void loadData()}>Retry feed</button></div>}
         <div className="community-feed" aria-busy={feedStatus==='loading'}>{visibleCommunity.map(item=><article className="community-card" key={item.id}>
-          <div className="community-card-head">{item.user_id!==session?.user?.id?<button type="button" className="community-profile-link" onClick={()=>setCommunityMember(item)}>{item.display_name||'WorkSet member'}</button>:<strong>{item.display_name}</strong>}<span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
+          <div className="community-card-head">{item.user_id!==session?.user?.id?<button type="button" className="community-profile-link" onClick={()=>setCommunityMember(item)}>{communityMemberLabel(item,item.member)}</button>:<strong>{communityMemberLabel(item,item.member)}</strong>}<span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
           <h3>{item.title}</h3>
           {item.user_id===session?.user?.id&&<button type="button" className="community-remove-post" onClick={()=>setCommunityDeleteId(item.id)}>Remove this post</button>}
           <div className="community-stats"><span>{item.summary?.distance_miles>0?Number(item.summary.distance_miles).toFixed(2)+' mi'+(item.summary.distance_source==='manual'?' · manual':item.summary.distance_source==='estimate'?' · estimated':''):item.summary?.volume?Number(item.summary.volume).toLocaleString()+' lb volume':'Workout complete'}</span>{item.summary?.duration_seconds>0?<span>{formatOutdoorDuration(item.summary.duration_seconds)}</span>:null}{item.summary?.estimated_1rm?<span>e1RM {Math.round(item.summary.estimated_1rm)} lb</span>:null}{item.summary?.bodyweight?<span>BW {item.summary.bodyweight} lb</span>:null}</div>
@@ -930,7 +983,7 @@ export function PlatformProgress({
         {feedStatus==='loading'&&<div className="history-loading-state" role="status">Loading Community…</div>}
         {feedStatus==='offline'&&<div className="empty-state">Reconnect to view current community posts.</div>}
         {feedStatus==='ready'&&!visibleCommunity.length&&<div className="empty-state">No community workouts yet. Opt in above if you want to share completed workout summaries.</div>}</div>
-        {communityMember&&<CommunityMemberProfile key={session.user.id+':'+communityMember.id} item={communityMember} userId={session.user.id} friend={friends.find(row=>row.user_id===communityMember.user_id)} incoming={incomingFriendRequests.find(row=>row.user_id===communityMember.user_id)} outgoing={outgoingFriendRequests.find(row=>row.user_id===communityMember.user_id)} onClose={()=>setCommunityMember(null)} onAdd={onAddCommunityFriend} onRemove={onRemoveCommunityFriend}/>}
+        {communityMember&&<CommunityMemberProfile key={session.user.id+':'+communityMember.id} item={communityMember} userId={session.user.id} onClose={()=>setCommunityMember(null)} onRelationshipChanged={data=>{setCommunity(rows=>rows.map(row=>row.user_id===data.user_id?{...row,member:{...data,post_id:row.id}}:row));void onCommunityRelationshipChanged?.()}}/>}
         {communityDeleteId&&<DialogPortal label="Remove shared post?" onDismiss={()=>{if(!communityDeleteBusy)setCommunityDeleteId(null)}}><div className="simple-card community-delete-confirm">
           <h3>Remove this shared post?</h3>
           <p>This removes it from Community, not your workout history.</p>

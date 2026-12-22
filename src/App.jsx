@@ -4760,8 +4760,7 @@ function App() {
                 friends={friends}
                 incomingFriendRequests={incomingFriendRequests}
                 outgoingFriendRequests={outgoingFriendRequests}
-                onAddCommunityFriend={()=>{setFriendEmail('');setFriendInviteAddress('');setFriendMessage('Enter the email address they use for WorkSet.');setFriendAddOpen(true);setTogetherView('live')}}
-                onRemoveCommunityFriend={removeWorksetFriend}
+                onCommunityRelationshipChanged={refreshFriends}
                 progress={progress}
                 lifts={lifts}
                 formatWeight={formatWeight}
