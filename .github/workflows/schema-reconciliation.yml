@@ -64,6 +64,7 @@ jobs:
           supabase init
           sed -i 's/^major_version = .*/major_version = 17/' supabase/config.toml
           sed -i 's/^enable_anonymous_sign_ins = .*/enable_anonymous_sign_ins = true/' supabase/config.toml
+          sed -i 's/^enable_confirmations = .*/enable_confirmations = false/' supabase/config.toml
           supabase start
       - name: Prepare local fixture migration owner
         run: |
@@ -95,6 +96,15 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Validate real local Auth and Data API after ACL revocations
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/workset-local-supabase"
+          key="$(supabase status -o env | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')"
+          test -n "$key"
+          echo "::add-mask::$key"
+          cd "$GITHUB_WORKSPACE"
+          WORKSET_SYNTHETIC_ACL_TEST=true WORKSET_LOCAL_ANON_KEY="$key" node scripts/local-least-privilege-acceptance.mjs
       - name: Validate real local anonymous Auth and guest request
         run: |
           set -euo pipefail
