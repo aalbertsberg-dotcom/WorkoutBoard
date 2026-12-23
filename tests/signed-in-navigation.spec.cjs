@@ -977,8 +977,17 @@ test('Batch H Admin filters only confirmed zero-workout guests and keeps deletio
   await expect(rows.filter({hasText:'Guest-ABCD1234'})).toBeVisible()
   await page.getByRole('checkbox',{name:/Show zero-workout guests/}).uncheck()
   await expect(rows).toHaveCount(3)
+  const queue=page.getByRole('region',{name:'Account deletion requests'})
+  await expect(queue.getByText('Not enabled in production',{exact:true})).toBeVisible()
+  await expect(queue.getByRole('button',{name:'Load deletion requests'})).toBeDisabled()
   await rows.filter({hasText:'Test Athlete'}).click()
-  await expect(page.getByRole('button',{name:'Request user deletion'})).toBeDisabled()
+  const deletion=page.getByRole('region',{name:'Delete user',exact:true})
+  await expect(deletion.getByText('Not enabled in production',{exact:true})).toBeVisible()
+  const disabled=deletion.getByRole('button',{name:'Request user deletion'})
+  await expect(disabled).toBeDisabled()
+  await expect(disabled).toHaveCSS('background-color','rgb(38, 51, 68)')
+  await expect(disabled).toHaveCSS('cursor','not-allowed')
+  await expect(disabled).toHaveAccessibleDescription(/requests and fulfillment are disabled/i)
 })
 
 test('Admin 1RM save confirms persisted weights directly under Save button',async({page})=>{
@@ -3531,4 +3540,38 @@ test('Whiteboard cancel and retry never overwrite a preexisting manual preview o
  await expect(studio.getByLabel('Workout format',{exact:true})).toHaveValue('Other')
  await expect(studio.getByLabel('Workout duration')).toHaveValue('9')
  await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+})
+
+test('Admin Back matches detail controls without overlapping header utilities or activating deletion',async({page})=>{
+ const requests=[]
+ page.on('request',request=>{if(/\/rest\/v1\/(?:rpc\/[^/?]*deletion[^/?]*|account_deletion_requests)(?:[/?]|$)/i.test(request.url()))requests.push(request.url())})
+ await signedIn(page,{withAdmin:true,withBatchH:true})
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Administration/}).click()
+ const header=page.locator('.header-admin')
+ const back=header.getByRole('button',{name:'← Back',exact:true})
+ await expect(header.getByRole('heading',{name:'Admin',exact:true})).toBeVisible()
+ await expect(back).toBeEnabled()
+ await expect(page.getByRole('button',{name:'Load deletion requests'})).toBeDisabled()
+ for(const width of [320,390,1200]){
+  await page.setViewportSize({width,height:844})
+  const geometry=await header.evaluate(el=>{
+   const bounds=node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}}
+   return {header:bounds(el),brand:bounds(el.querySelector('.brand-lockup')),actions:bounds(el.querySelector('.ws-header-actions')),back:bounds(el.querySelector('.app-history-back')),title:bounds(el.querySelector('h1')),viewport:innerWidth}
+  })
+  expect(geometry.back.height).toBeGreaterThanOrEqual(44)
+  expect(geometry.back.top).toBeGreaterThanOrEqual(geometry.actions.bottom-1)
+  expect(geometry.brand.right).toBeLessThanOrEqual(geometry.actions.left+1)
+  expect(geometry.back.right).toBeLessThanOrEqual(geometry.title.left)
+  expect(Math.abs((geometry.back.top+geometry.back.bottom)/2-(geometry.title.top+geometry.title.bottom)/2)).toBeLessThanOrEqual(2)
+  expect(geometry.actions.right).toBeLessThanOrEqual(geometry.viewport+1)
+  expect(geometry.back.left).toBeGreaterThanOrEqual(geometry.header.left)
+ }
+ await page.locator('.admin-user-row').first().click()
+ await expect(page.getByRole('button',{name:'Request user deletion'})).toBeDisabled()
+ await page.getByRole('button',{name:'← All users'}).click()
+ await expect(page.getByRole('button',{name:'Load deletion requests'})).toBeDisabled()
+ await back.click()
+ await expect(page.locator('.app-header h1')).toHaveText('Me')
+ expect(requests).toEqual([])
 })
