@@ -20,3 +20,11 @@ test('safe exact post/author join, current handle and no invented username',()=>
  assert.deepEqual(joinCommunityMembers([row],[]),[])
  assert.equal(communityActionMessage('send',{status:'outgoing'},'@fit-a'),'Request sent to @fit-a.')
 })
+
+test('generated handles do not hide a consented name or disclose an email',()=>{
+ const generated={username:'member-1ae4d9f1186844d5'}
+ assert.equal(communityMemberLabel({display_name:'Andy'},generated),'Andy')
+ assert.equal(communityMemberLabel({display_name:'private@example.test'},generated),'Username not set')
+ assert.equal(communityMemberLabel({display_name:'Member'},generated),'Username not set')
+ assert.equal(communityMemberLabel({display_name:'Andy'},{username:'andy-fitness'}),'@andy-fitness')
+})
