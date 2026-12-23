@@ -3380,9 +3380,9 @@ test('Offline cold startup uses the owned saved Today and Together recovers on r
   window.__worksetTestOffline=true
   Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>!window.__worksetTestOffline})
  })
- let offlinePlanReads=0
+ let offlinePlanReads=0,observingOffline=true
  await page.route(url=>url.pathname.endsWith('/rest/v1/planned_workouts'),async route=>{
-  if(await page.evaluate(()=>navigator.onLine===false))offlinePlanReads++
+  if(observingOffline)offlinePlanReads++
   await route.fallback()
  })
  await page.reload()
@@ -3392,6 +3392,7 @@ test('Offline cold startup uses the owned saved Today and Together recovers on r
  await nav.getByRole('button',{name:'Together',exact:true}).click()
  await expect(page.getByRole('heading',{name:'Together is offline'})).toBeVisible()
  await expect(page.getByText('Enable Workout Together',{exact:true})).toHaveCount(0)
+ observingOffline=false
  await page.evaluate(()=>{window.__worksetTestOffline=false;window.dispatchEvent(new Event('online'))})
  await expect(page.getByRole('button',{name:'Start together',exact:true})).toBeVisible({timeout:15000})
 })
