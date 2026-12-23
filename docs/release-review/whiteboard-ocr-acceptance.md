@@ -1,0 +1,25 @@
+# Priority 4: Whiteboard OCR acceptance
+
+Base: v2.16.36 / 2b9e295. Priority 3 gate passed on 33de456. PR #178 stays draft.
+
+## Source audit
+
+The previous scanner used Tesseract.js 6.0.1 and core 6.0.0 (lockfile), local assets under ocr-v6, and a direct worker URL resolved from the app base. The native build generates Capacitor 7.6.10 with Android HTTPS localhost and packaged dist assets. No cloud OCR or additional camera permission is required for recognition of an already selected file. The old implementation displayed progress only during recognition; abort/timeout could not terminate the worker until createWorker returned. These are confirmed code weaknesses, not a proven explanation of every installed-APK failure. No original device logs are available.
+
+New transport owns the actual Worker from creation. The web path loads its local worker and core directory. The Android path loads the packaged worker, non-SIMD LSTM core and English model through the document WebView, initializes a blob worker with the packaged JS and passes the compressed model bytes directly. It avoids worker-side localhost asset fetches for the packaged model, relies on the pinned core's embedded WASM, and avoids an unbounded IndexedDB model-cache wait. Both paths have phase-specific errors, a bounded timeout and cancellation. This is a candidate correction for the native asset-loading risk; the real installed-APK runtime check must pass before claiming a native fix.
+
+References for the pinned worker protocol:
+- https://github.com/naptha/tesseract.js/blob/v6.0.1/src/createWorker.js
+- https://github.com/naptha/tesseract.js/blob/v6.0.1/src/worker-script/index.js
+- https://github.com/naptha/tesseract.js/blob/v6.0.1/src/worker-script/browser/getCore.js
+
+## Separate acceptance gates
+
+- Browser smoke: actual engine normal/enhanced synthetic printed photo on both asset transports; init cancellation and retry; faint photo and corrupt photo regressions; manual edit preservation, selected file reset and same-owner reload. Synthetic fixtures test plumbing, not real handwriting.
+- Android debug validation: package byte comparison for worker/core/model, install generated APK in Android emulator, enable airplane mode, run the isolated test-only probe in the actual Android WebView (native platform required), verify normal/enhanced recognized lines, cancellation during initialization and subsequent retry. The probe is enabled only for the debug validation build; it must not ship in production web or signed APK.
+- Physical signed APK: Andy (owner/admin) verifies camera, gallery, scan normal/enhanced, failure/retry, cancellation, keyboard, refresh and rotation with actual device photos. Regular web test user verifies independently. Record timings and actual transcription. Signed production build remains held until all priorities and release gates are complete.
+- Original 178917.jpg: pending original image. Once provided, use it unchanged to assess real exercise names, reps, ordering, wrapped lines, normal/enhanced output, and manual review. Do not manufacture an expected transcription or present the synthetic printed probe as this fixture. No fabricated text.
+
+## Data and privacy
+
+Only reviewed text can be saved/submitted via the existing paths. Unsaved preview text and metadata use the existing owner-scoped offline state key; photos, scan suggestions and review confirmation are not persisted. Existing manual draft remains unchanged until explicit application of scan instructions; metadata is retained. The user can clear the local preview explicitly. No migration, historical backfill, account deletion, guest cleanup or TestFlight changes.
