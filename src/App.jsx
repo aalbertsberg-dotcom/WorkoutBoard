@@ -1032,8 +1032,9 @@ function AuthScreen() {
   const [showPassword,setShowPassword]=useState(false)
   const [confirmationEmail,setConfirmationEmail]=useState('')
   const [message,setMessage]=useState('')
-  const [busy,setBusy]=useState(false)
+  const [busy,setBusy]=useState(false),[slow,setSlow]=useState(false)
   const lock=useRef(false)
+  useEffect(()=>{if(!busy){setSlow(false);return}const timer=setTimeout(()=>setSlow(true),4000);return()=>clearTimeout(timer)},[busy])
   const changeMode=next=>{
     if(lock.current)return
     setMode(next);setMessage('');setConfirmationEmail('');setPassword('');setShowPassword(false)
@@ -1061,7 +1062,7 @@ function AuthScreen() {
         if(next==='check-email')setConfirmationEmail(cleanEmail)
       }else{
         const {error}=await supabase.auth.signInWithPassword({email:cleanEmail,password})
-        if(error)setMessage(error.message)
+        if(error)setMessage(isOfflineError(error)||error.name==='AuthRetryableFetchError'?'Sign-in could not connect. Check your connection and try again.':error.message)
       }
     })
   }
@@ -1108,12 +1109,13 @@ function AuthScreen() {
         <label htmlFor="workset-auth-password">Password</label>
         <div className="auth-password-row"><input id="workset-auth-password" type={showPassword?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} autoComplete={mode==='signin'?'current-password':'new-password'} minLength={mode==='signup'?10:undefined} aria-describedby={mode==='signup'?'auth-password-hint':undefined} disabled={busy} required/><button type="button" aria-label={showPassword?'Hide password':'Show password'} aria-pressed={showPassword} disabled={busy} onClick={()=>setShowPassword(v=>!v)}>{showPassword?'Hide':'Show'}</button></div>
         {mode==='signup'&&<small id="auth-password-hint">Use at least 10 characters. You'll confirm your email before getting started.</small>}
-        <button type="submit" className="primary" disabled={busy}>{busy?'Working…':mode==='signin'?'Sign in':'Create account'}</button>
+        <button type="submit" className="primary" disabled={busy}>{busy?(mode==='signin'?'Signing in…':'Creating account…'):mode==='signin'?'Sign in':'Create account'}</button>
       </form>
       {guestEntryEnabled&&<button type="button" className="wide-button" disabled={busy} onClick={startGuest}>Start training without verifying yet</button>}
       {mode==='signin'&&<button className="forgot-button visible-forgot" type="button" onClick={forgotPassword} disabled={busy}>Forgot password?</button>}
       <button className="forgot-button visible-forgot" type="button" onClick={resendConfirmation} disabled={busy}>Resend confirmation email</button>
     </>}
+    {busy&&slow&&<p className="helper-text" role="status">This is taking longer than expected. Check your connection. WorkSet is still waiting for the current request; do not submit again.</p>}
     {message&&<div className="auth-message" role="status">{message}</div>}
     {!Capacitor.isNativePlatform()&&<p className="auth-android-download"><a href={import.meta.env.BASE_URL+'android/'}>Download WorkSet for Android (.apk)</a><small>No WorkSet account required to download.</small></p>}
     <div className="auth-provider-attribution"><PrivacyPolicyLink/></div>
@@ -1293,6 +1295,8 @@ function App() {
   const workoutReadOwnerRef=useRef(null)
   workoutReadOwnerRef.current=session?.user?.id||null
   const [authLoading,setAuthLoading] = useState(true)
+  const [authSlow,setAuthSlow]=useState(false)
+  useEffect(()=>{if(!authLoading){setAuthSlow(false);return}const timer=setTimeout(()=>setAuthSlow(true),8000);return()=>clearTimeout(timer)},[authLoading])
   const [tourReplayFor,setTourReplayFor]=useState(null)
   const [passwordRecovery,setPasswordRecovery] = useState(false)
   const [dataLoadingState,setDataLoading] = useState(true)
@@ -1976,6 +1980,10 @@ function App() {
     })
     const {data:listener} = supabase.auth.onAuthStateChange((event,nextSession) => {
       if(!mounted)return
+      // A null initial notification can precede the result (and error) of
+      // getSession. Let that authoritative read distinguish a missing session
+      // from a failed network/storage recovery. Never ignore SIGNED_OUT.
+      if(event==='INITIAL_SESSION'&&!nextSession)return
       authRevision++
       if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true)
       if(event==='SIGNED_OUT'){
@@ -4210,7 +4218,7 @@ function App() {
 
   useTeamProgressPublisher({userId:session?.user?.id,ready:!dataLoading&&!isGuestAccount(session?.user),tracks:trackedProgramsInfo,planned:plannedToday})
   const meNavActive=['me','history','progress','admin'].includes(activeTab)||(activeTab==='nutrition'&&window.history.state?.nutritionFrom==='me')
-  if (authLoading) return <div className="loading-screen">Loading Workset…</div>
+  if (authLoading) return <div className="loading-screen"><div role="status">Restoring your WorkSet session…</div>{authSlow&&<div><p>Session recovery is taking longer than expected. Your saved workouts are unchanged.</p><button type="button" className="secondary-action" onClick={()=>window.location.reload()}>Retry session recovery</button></div>}</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
   if(rawSession&&accountAccess.route!=='active'&&!localOnly)return <AccountAccessScreen access={accountAccess} onSignOut={async()=>{const {error}=await supabase.auth.signOut({scope:'local'});if(error)throw error;clearOfflineSession();setWorksetAccountOwner(null);setSession(null)}}/>
   if (!session) return <AuthScreen />
