@@ -8,6 +8,7 @@ import {useAccountAccess,deletionPreviewEnabled} from './useAccountAccess.js'
 import AccountAccessScreen from './AccountAccessScreen.jsx'
 import {createVisiblePoll,createRefreshGuard} from './visiblePoll.js'
 import {readStartupBatch} from './startupDeadline.js'
+import {togetherReadFailure} from './togetherAvailability.js'
 import {setRecoveryOwner} from './localRecovery.js'
 import ExerciseFeedback from './ExerciseFeedback.jsx'
 import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
@@ -1200,11 +1201,11 @@ function TodayCompletionPill({rows:allRows=[],onOpen,onReview}){
   </>
 }
 
-function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms}){
+function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms,readOnly=false}){
   const track=tracks.find(info=>!info.complete&&info.upcoming?.length)
   const next=track?.upcoming?.[0]
   const [starting,setStarting]=useState(false)
-  if(!next)return <button type="button" className="today-choice-program today-choice-program-discovery today-program-hero" onClick={onPrograms}>
+  if(!next)return <button type="button" className="today-choice-program today-choice-program-discovery today-program-hero" disabled={readOnly} onClick={onPrograms}>
     <span className="quick-start-icon">▦</span><strong>Choose a program</strong><small>Start or track a training plan</small>
   </button>
   const preview=(next.exercises||[]).map(item=>item.name).filter(Boolean)
@@ -1215,9 +1216,9 @@ function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms}){
     <strong>{next.title}</strong>
     <p className="today-hero-preview" title={summary||next.title}>{summary||'View workout details'}</p>
     <div className="today-hero-actions">
-      <button type="button" className="primary-action" disabled={starting} onClick={async()=>{setStarting(true);try{await onStart(track,{selectedWorkout:next})}finally{setStarting(false)}}}>{starting?'Starting…':'Start'}</button>
-      <button type="button" className="today-hero-link" onClick={onChangeDay}>Change day</button>
-      <button type="button" className="today-hero-link" onClick={onPrograms}>Programs</button>
+      <button type="button" className="primary-action" disabled={starting||readOnly} onClick={async()=>{setStarting(true);try{await onStart(track,{selectedWorkout:next})}finally{setStarting(false)}}}>{starting?'Starting…':'Start'}</button>
+      <button type="button" className="today-hero-link" disabled={readOnly} onClick={onChangeDay}>Change day</button>
+      <button type="button" className="today-hero-link" disabled={readOnly} onClick={onPrograms}>Programs</button>
     </div>
   </section>
 }
@@ -1234,20 +1235,42 @@ function StartupTodayShell({userId}){
     const own=row=>row&&(row.user_id==null||row.user_id===userId)
     const active=own(recovered.plannedToday)?recovered.plannedToday:own(recovered.resumeStandalonePlan)?recovered.resumeStandalonePlan:null
     return {active,completed:recovered.todayCompletedWorkouts.filter(own),
-      track:cached?.trackedProgramsInfo?.[0]||null,hasCache:Boolean(cached||active||recovered.todayCompletedWorkouts.length)}
+      tracks:cached?.trackedProgramsInfo||[],hasCache:Boolean(cached||active||recovered.todayCompletedWorkouts.length)}
   })
-  return <main className="app startup-today-shell">
-    <header className="app-header compact-app-header header-today"><div><div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/><span>Work<b>set</b></span></div><h1>Today</h1></div></header>
-    <section className="page-section" aria-label="Saved Today preview">
-      <div className="today-choice-heading"><h2>What are we doing today?</h2>
-        <p role="status">{snapshot.hasCache?'Showing your last saved workouts while checking for updates.':'Checking your workouts for the first time.'}</p>
-      </div>
-      {snapshot.active&&<article className="simple-card"><span className="card-label">SAVED WORKOUT</span><h3>{snapshot.active.title||'Unfinished workout'}</h3><p>Your saved workout is kept while WorkSet checks for updates.</p></article>}
-      {snapshot.track&&<article className="simple-card"><span className="card-label">LAST SAVED PROGRAM</span><h3>{snapshot.track.name||'Training program'}</h3>{snapshot.track.nextTitle&&<p>{snapshot.track.nextTitle}</p>}</article>}
-      {snapshot.completed.length>0&&<article className="simple-card"><span className="card-label">SAVED COMPLETIONS TODAY</span>{snapshot.completed.slice(0,5).map(row=><p key={row.id}>{row.title||'Completed workout'}</p>)}</article>}
-      <p className="helper-text">Workout controls will be available after saved changes are reconciled. Your history is not being cleared.</p>
-    </section>
-  </main>
+  const [online,setOnline]=useState(()=>navigator.onLine!==false)
+  useEffect(()=>{
+    const update=()=>setOnline(navigator.onLine!==false)
+    window.addEventListener('online',update);window.addEventListener('offline',update)
+    return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}
+  },[])
+  return <>
+    <main className="app startup-today-shell">
+      <header className="app-header compact-app-header header-today"><div><div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/><span>Work<b>set</b></span></div><h1>Today</h1></div><div className="ws-header-actions startup-header-placeholder" aria-hidden="true">{['◷','▦','♧','▤'].map((icon,i)=><span key={i}>{icon}</span>)}</div></header>
+      <section className="page-section tracked-today-state" aria-label="Saved Today preview" aria-busy="true">
+        <section className="today-choice-screen">
+          <div className="today-choice-heading"><div className="today-heading-row"><h2>What are we doing today?</h2>{snapshot.completed.length>0&&<span className="today-completion-pill">✓ {snapshot.completed.length} completed</span>}</div>
+            <p role="status">{snapshot.hasCache?(online?'Checking saved workouts…':'Opening saved workouts offline…'):'Opening your workouts…'}</p>
+          </div>
+          {snapshot.hasCache&&<div className="today-choice-grid batch-c-today-grid batch-d-today-grid batch-e-today-grid startup-today-grid">
+            {snapshot.active&&<button type="button" disabled className="today-choice-resume"><span className="quick-start-icon">↻</span><strong>Resume {snapshot.active.title||'workout'}</strong><small>Saved workout</small></button>}
+            <TodayProgramHero tracks={snapshot.tracks} readOnly/>
+            {[
+              ['wod','★','Workout of the Day',"Today's shared workout"],
+              ['free','＋','Free workout','Build or add exercises yourself'],
+              ['run','🏃','Run','Easy run or any distance'],
+              ['bike','🚴','Bike','Outdoor or stationary'],
+              ['walk','🚶','Walk','Time, distance or both'],
+              ['conditioning','◇','Other cardio','Row, elliptical, sled, intervals'],
+              ['mobility','◌','Warm-up / Cool-down','Agile 8 mobility · recovery'],
+              ['nutrition','◈','Food & Water','Log meals and hydration']
+            ].map(([key,icon,title,description])=><button key={key} type="button" className={'today-choice-'+key} disabled><span className="quick-start-icon">{icon}</span><strong>{title}</strong><small>{description}</small></button>)}
+          </div>}
+        </section>
+      </section>
+      <div className="bottom-space"/>
+    </main>
+    <nav className="mobile-bottom-nav app-level-mobile-nav" aria-label="Workset mobile navigation">{[['●','Today'],['⇄','Together'],['▦','Plan'],['□','Board'],['♙','Me']].map(([icon,label])=><button key={label} type="button" disabled className={label==='Today'?'active':''} aria-current={label==='Today'?'page':undefined}><b>{icon}</b><span>{label}</span></button>)}</nav>
+  </>
 }
 function App() {
   const [rawSession,setSession] = useState(null)
@@ -1441,7 +1464,7 @@ function App() {
   useEffect(()=>{clearTogetherSwipe();togetherSuppressClick.current=false},[activeTab])
   useEffect(()=>{
     sharedRefreshGuard.current.invalidate();lobbyRefreshGuard.current.invalidate();friendsRefreshGuard.current.invalidate()
-    setActiveSession(null);setParticipants([]);setSessionResults([]);setSessionOneRms({});setFriends([]);setIncomingFriendRequests([]);setOutgoingFriendRequests([]);setSelectedFriendIds([]);setIncomingTogetherInvites([]);setRecentTogetherSessions([]);setTogetherReady(false);setSharedWorkoutActive(false)
+    setActiveSession(null);setParticipants([]);setSessionResults([]);setSessionOneRms({});setFriends([]);setIncomingFriendRequests([]);setOutgoingFriendRequests([]);setSelectedFriendIds([]);setIncomingTogetherInvites([]);setRecentTogetherSessions([]);setTogetherReady(null);setSharedWorkoutActive(false)
   },[session?.user?.id])
   const [conditioningOpen,setConditioningOpen] = useState(false)
   const [completionSummary,setCompletionSummary] = useState(null)
@@ -2011,12 +2034,12 @@ function App() {
       setOfflineStatus(v=>({...v,online:true,syncing:true,pending:getPendingOfflineCount(userId)}))
       try{
         const result=await syncOfflineQueue(supabase,userId)
-        if(!cancelled){if(result.error)recordDiagnostic('sync',result.error?.name);setOfflineStatus({online:true,syncing:false,pending:result.pending||0,error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})}
+        if(!cancelled){if(result.error)recordDiagnostic('sync',result.error?.name);setOfflineStatus({online:navigator.onLine!==false,syncing:false,pending:result.pending||0,error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})}
       }catch(error){
         if(!cancelled)setOfflineStatus(v=>({...v,syncing:false,error:error?.message||'Sync unavailable'}))
       }
     }
-    const onOnline=()=>sync()
+    const onOnline=()=>{refreshStatus();void sync()}
     const onManualRetry=()=>sync()
     const onOffline=()=>refreshStatus()
     const onQueue=()=>refreshStatus()
@@ -2057,6 +2080,7 @@ function App() {
   },[session?.user?.id,isAdmin])
 
   const loadOpenSession = async userId => {
+    if(navigator.onLine===false||localOnly||!rawSessionRef.current?.access_token||workoutReadOwnerRef.current!==userId)return
     const {data:memberships,error} = await supabase
       .from('session_participants')
       .select('session_id,joined_at')
@@ -2065,13 +2089,7 @@ function App() {
       .limit(10)
 
     if(workoutReadOwnerRef.current!==userId)return
-    if (error) {
-      setTogetherReady(false)
-      return
-    }
-
-    setTogetherReady(true)
-    if (!memberships?.length) return
+    if(error||navigator.onLine===false||!memberships?.length)return
 
     const ids = memberships.map(item => item.session_id)
     const {data:sessions} = await supabase
@@ -2083,7 +2101,7 @@ function App() {
       .limit(1)
 
     if(workoutReadOwnerRef.current!==userId)return
-    if (sessions?.[0]&&!selectedSharedSessionRef.current) setActiveSession(sessions[0])
+    if (navigator.onLine!==false&&sessions?.[0]&&!selectedSharedSessionRef.current) setActiveSession(sessions[0])
   }
 
   useEffect(() => {
@@ -2092,6 +2110,8 @@ function App() {
 
     const userId = session.user.id
     const startupController=new AbortController()
+    const onStartupOffline=()=>startupController.abort()
+    window.addEventListener('offline',onStartupOffline)
     const load = async () => {
       setDataLoading(true)
       setStartupError('')
@@ -2137,7 +2157,7 @@ function App() {
         setDataLoading(false)
         return true
       }
-      if(navigator.onLine===false){
+      if(navigator.onLine===false||!session.access_token||localOnly){
         await capturePendingWorkoutReads(userId).catch(()=>{})
         if(cancelled)return
         if(!restoreCached())setStartupError('No saved workout data is available offline. Reconnect and try again.')
@@ -2148,6 +2168,10 @@ function App() {
       const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const before=await capturePendingWorkoutReads(userId)
       if(cancelled)return
+      if(navigator.onLine===false||startupController.signal.aborted){
+        if(!restoreCached())setStartupError('No saved workout data is available offline. Reconnect and try again.')
+        return
+      }
       const [{data:profileData,error:profileError},{data:oneRmData,error:oneRmError},{data:tmData,error:tmError},{data:logsData,error:logsError},{data:todayPlans,error:plansError},{data:overnightPlans,error:overnightError},{data:trackingData,error:trackingError},{data:flexCompleted,error:historyError},{data:libraryRows,error:libraryError}] = await readStartupBatch(signal=>Promise.all([
         supabase.from('profiles').select('*').eq('id',userId).single().abortSignal(signal),
         supabase.from('one_rep_maxes').select('*').eq('user_id',userId).maybeSingle().abortSignal(signal),
@@ -2158,7 +2182,7 @@ function App() {
         supabase.from('user_program_tracking').select('*').eq('user_id',userId).eq('status','tracking').order('updated_at',{ascending:false}).abortSignal(signal),
         supabase.from('training_sessions').select('id,planned_workout_id,title,program,week,primary_lift,workout,session_date,completed_at,total_volume,estimated_1rm,legacy_log_id').eq('user_id',userId).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000).abortSignal(signal),
         supabase.from('program_library').select('id,owner_user_id,name,description,status,weeks_count,plan').eq('owner_user_id',userId).eq('status','active').abortSignal(signal),
-      ]),{signal:startupController.signal})
+      ].map(read=>Promise.resolve(read).then(result=>{if(isOfflineError(result?.error))throw result.error;return result}))),{signal:startupController.signal})
 
       // Captive portals and interrupted connections can report navigator.onLine=true.
       // Never replace a usable recovery snapshot with empty failed network reads.
@@ -2277,7 +2301,6 @@ function App() {
       if(cancelled)return
       setLoadedDataOwner(userId)
       setDataLoading(false)
-      void loadOpenSession(userId).catch(()=>{})
       void adminCheck.then(({data:adminFlag})=>{if(!cancelled&&workoutReadOwnerRef.current===userId)setIsAdmin(Boolean(adminFlag))})
       const obsolete=new Map([...emptyStandalone,...staleAutoRows].filter(row=>row.id!==resolvedTodayPlan?.id&&row.updated_at&&row.user_id===userId).map(row=>[row.id,row]))
       for(const row of obsolete.values()){
@@ -2291,7 +2314,7 @@ function App() {
     }
 
     void load().catch(()=>{if(!cancelled)setStartupError('Could not load your workouts. Try again.')})
-    return () => { cancelled = true; startupController.abort() }
+    return () => { cancelled = true; startupController.abort();window.removeEventListener('offline',onStartupOffline) }
   },[session?.user?.id,startupRetry])
 
   useEffect(()=>{
@@ -3193,7 +3216,7 @@ function App() {
   },[session?.user?.id,activeSession?.id,togetherReady,activeTab,sharedWorkoutActive])
 
   const refreshFriends = async () => {
-    if(!session?.user)return
+    if(!session?.user||!session.access_token||localOnly||navigator.onLine===false)return
     const userId=session.user.id
     if(workoutReadOwnerRef.current!==userId)return
     const current=friendsRefreshGuard.current.begin(userId,'friends')
@@ -3289,9 +3312,9 @@ function App() {
 
   const refreshTogetherLobby = async () => {
     const userId=session?.user?.id
-    if(!userId||workoutReadOwnerRef.current!==userId)return
+    if(!userId||!session.access_token||localOnly||navigator.onLine===false||workoutReadOwnerRef.current!==userId)return
     const current=lobbyRefreshGuard.current.begin(userId,'lobby')
-    const [{data:invites},{data:memberships}]=await Promise.all([
+    const [{data:invites,error:invitesError},{data:memberships,error:membershipsError}]=await Promise.all([
       supabase.from('together_invites').select('*')
         .eq('recipient_user_id',session.user.id)
         .eq('status','pending')
@@ -3303,12 +3326,15 @@ function App() {
         .limit(8),
       refreshFriends(),
     ])
-    if(!current(workoutReadOwnerRef.current,'lobby'))return
+    if(!current(workoutReadOwnerRef.current,'lobby')||navigator.onLine===false)return
+    if(invitesError||membershipsError){setTogetherReady(togetherReadFailure(invitesError||membershipsError));return}
     setIncomingTogetherInvites(invites||[])
     const ids=[...new Set((memberships||[]).map(row=>row.session_id).filter(Boolean))]
-    if(!ids.length){setRecentTogetherSessions([]);return}
-    const {data:sessions}=await supabase.from('shared_sessions').select('*').in('id',ids)
-    if(!current(workoutReadOwnerRef.current,'lobby'))return
+    if(!ids.length){setRecentTogetherSessions([]);setTogetherReady(true);return}
+    const {data:sessions,error:sessionsError}=await supabase.from('shared_sessions').select('*').in('id',ids)
+    if(!current(workoutReadOwnerRef.current,'lobby')||navigator.onLine===false)return
+    if(sessionsError){setTogetherReady(togetherReadFailure(sessionsError));return}
+    setTogetherReady(true)
     const order=new Map(ids.map((id,index)=>[id,index]))
     setRecentTogetherSessions((sessions||[])
       .filter(row=>row.id!==selectedSharedSessionRef.current?.id)
@@ -3317,9 +3343,15 @@ function App() {
   }
 
   useEffect(()=>{
-    if(!session?.user)return
-    return createVisiblePoll(refreshTogetherLobby,{intervalMs:activeTab==='together'?10000:30000})
-  },[session?.user?.id,activeTab,activeSession?.id])
+    if(!session?.user||!session.access_token||localOnly)return
+    const userId=session.user.id
+    const reconnect=()=>{void loadOpenSession(userId).catch(()=>{})}
+    window.addEventListener('online',reconnect)
+    // Also recover the open session when a tokenless offline launch reconnects.
+    reconnect()
+    const stop=createVisiblePoll(refreshTogetherLobby,{intervalMs:activeTab==='together'?10000:30000})
+    return()=>{stop();window.removeEventListener('online',reconnect);lobbyRefreshGuard.current.invalidate()}
+  },[session?.user?.id,Boolean(session?.access_token),localOnly,activeTab,activeSession?.id])
 
   const sendTogetherInvite = async () => {
     if(!activeSession?.id||activeSession.host_user_id!==session?.user?.id)return
@@ -4794,11 +4826,12 @@ function App() {
               />
               </>
             ) : <>
-            {togetherReady === false ? (
-              <div className="setup-needed">
-                <span className="card-label">ONE DATABASE UPDATE NEEDED</span>
-                <h2>Enable Workout Together</h2>
-                <p>The app code is ready. Run the new shared-workouts SQL migration in Supabase once, then refresh.</p>
+            {!offlineStatus.online||!session.access_token||localOnly||togetherReady!==true ? (
+              <div className="simple-card" role="status">
+                <h2>{!offlineStatus.online||!session.access_token||localOnly||togetherReady==='offline'?'Together is offline':togetherReady===null?'Connecting to Together…':'Together is temporarily unavailable'}</h2>
+                <p>{!offlineStatus.online||!session.access_token||localOnly||togetherReady==='offline'?'Reconnect to refresh friends, invitations and live sessions. Your saved workouts are still available in Today.':togetherReady===null?'Checking your friends and sessions.':togetherReady==='schema'?'The live workout service is unavailable. Contact WorkSet support if this continues.':'Could not refresh live workout information. Try again.'}</p>
+                {friends.length>0&&<small>{friends.length} friend{friends.length===1?'':'s'} at last refresh · not live</small>}
+                {offlineStatus.online&&session.access_token&&!localOnly&&togetherReady!==null&&<button type="button" className="secondary-action" onClick={()=>void refreshTogetherLobby()}>Retry Together</button>}
               </div>
             ) : !activeSession ? (
               <>
