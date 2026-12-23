@@ -2,7 +2,8 @@ import {confirmWorkset} from './worksetDialogs'
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabase'
 import { DrawWhiteboard } from './drawWhiteboard'
-import WhiteboardWorkoutStudio from './WhiteboardWorkoutStudio.jsx'
+import WhiteboardWorkoutStudio,{WHITEBOARD_PREVIEW_KEY} from './WhiteboardWorkoutStudio.jsx'
+import {readOfflineState} from './offline.js'
 import {draftFromBoardText} from './reviewedWod.js'
 
 const kinds=['General','Workout Idea','Cue','Goal / PR']
@@ -39,6 +40,9 @@ export function WhiteboardPage({session,isAdmin=false,onStartWorkout,startError=
   }
 
   useEffect(()=>{load()},[session?.user?.id])
+  // A card opened as a workout seeds the next editor once. Later tab switches
+  // restore the latest edited draft rather than the original card snapshot.
+  useEffect(()=>{if(view==='workouts'&&workoutDraft)setWorkoutDraft(null)},[view,workoutDraft])
 
   const visible=useMemo(()=>filter==='All'?notes:notes.filter(n=>n.kind===filter),[notes,filter])
 
@@ -116,6 +120,13 @@ export function WhiteboardPage({session,isAdmin=false,onStartWorkout,startError=
     setMessage(error?error.message:'Program draft created in Plan.')
   }
 
+  const reviewCardAsWorkout=async note=>{
+    const owner=session.user.id
+    const existing=readOfflineState(owner,WHITEBOARD_PREVIEW_KEY)
+    if((existing?.title?.trim()||existing?.steps?.trim()||existing?.minutes||existing?.format&&existing.format!=='Other')&&!await confirmWorkset('Replace the unsaved workout preview with this card? Saved workouts are unchanged.',{title:'Review card as workout',confirmLabel:'Open workout',danger:false}))return
+    setWorkoutDraft(draftFromBoardText(note.body||'',note.title||'Whiteboard workout'));setWorkoutRevision(v=>v+1);setView('workouts')
+  }
+
   // A cards refresh must not unmount the workout editor or reset typed text.
   return <section className="page-section whiteboard-page">
     <div className="segmented whiteboard-view-tabs">
@@ -191,7 +202,7 @@ export function WhiteboardPage({session,isAdmin=false,onStartWorkout,startError=
           <div className="whiteboard-note-foot">
             <small>{new Date(note.updated_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</small>
             <div>
-              {(note.kind==='Workout Idea'||note.kind==='General')&&<button onClick={()=>{setWorkoutDraft(draftFromBoardText(note.body||'',note.title||'Whiteboard workout'));setWorkoutRevision(v=>v+1);setView('workouts')}}>Review as workout</button>}
+              {(note.kind==='Workout Idea'||note.kind==='General')&&<button onClick={()=>void reviewCardAsWorkout(note)}>Review as workout</button>}
               {(note.kind==='Workout Idea'||note.kind==='General')&&<button onClick={()=>planWorkout(note)}>Plan workout</button>}
               {(note.kind==='Workout Idea'||note.kind==='General')&&<button onClick={()=>createProgramDraft(note)}>Program draft</button>}
               <button onClick={()=>setEditing({...note})}>Edit</button>
