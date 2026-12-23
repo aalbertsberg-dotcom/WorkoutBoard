@@ -21,6 +21,7 @@ on:
       - 'ocr-engine-probe.html'
       - 'tests/fixtures/ocr-engine-probe.js'
       - 'scripts/test-android-ocr-webview.sh'
+      - 'scripts/verify-android-ocr-assets.sh'
       - 'scripts/verify-android-ocr-probe.mjs'
       - 'scripts/configure-ios.sh'
       - 'scripts/install-ios-privacy.rb'
