@@ -10340,3 +10340,82 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 /* Preserve the real Today geometry while startup reconciliation holds writes. */
 .startup-today-shell .startup-today-grid button:disabled{opacity:1;cursor:default}
 .startup-header-placeholder>span{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;border:1px solid rgba(148,163,184,.22);color:rgba(203,213,225,.65);background:rgba(148,163,184,.08)}
+
+/* v2.16.37 acceptance: Today program surfaces use slate, not the full-card
+   active-workout tint. Keep other workout families and Plan library unchanged. */
+.app .batch-d-today-grid>section.today-program-hero,
+.app .today-program-continue-panel .simple-card.tracked-program-today-card.continue-program-card{
+  background:#243247;
+  border:1px solid #43536a;
+  color:#edf3fb;
+}
+.app .batch-d-today-grid>section.today-program-hero{
+  gap:8px;
+  border-inline-start:3px solid #82b446;
+}
+.app .today-program-hero .today-hero-heading .card-label{
+  color:#b9dd85;
+  letter-spacing:.07em;
+}
+.app .today-program-hero .today-hero-heading small,
+.app .today-program-hero .today-hero-preview{color:#b9c8db}
+.app .today-program-hero .today-hero-link{color:#d4dfed}
+.app .today-program-hero .today-hero-link:focus-visible,
+.app .today-program-continue-panel button:focus-visible{
+  outline:2px solid #b9dd85;outline-offset:2px
+}
+.app .today-program-continue-panel .continue-program-card{
+  gap:12px;margin:0;padding:14px;min-width:0;
+}
+.app .today-program-continue-panel .continue-program-card .section-heading{
+  align-items:flex-start;gap:10px;min-width:0
+}
+.app .today-program-continue-panel .continue-program-card .section-heading>div:first-child{min-width:0;overflow-wrap:anywhere}
+.app .today-program-continue-panel .continue-program-card .section-heading small{
+  color:#b9c8db;font-size:12px;line-height:1.4
+}
+.app .today-program-continue-panel .tracked-week-preview{margin-top:2px}
+.app .today-program-continue-panel .tracked-week-preview-head span{color:#d4dfed}
+.app .today-program-continue-panel .tracked-week-preview-head small{color:#b9c8db}
+.app .today-program-continue-panel .tracked-week-preview-days button{
+  background:#192638;border:1px solid #495b73;color:#e0e9f6;
+  min-height:66px;min-width:0
+}
+.app .today-program-continue-panel .tracked-week-preview-days button.completed{
+  background:#202b3b;border-color:#526176;color:#b5c4d6;opacity:1
+}
+.app .today-program-continue-panel .tracked-week-preview-days button.next{
+  border-color:#82b446
+}
+.app .today-program-continue-panel .tracked-week-preview-days button.selected{
+  background:#263a32;border-color:#a1cb71;
+  box-shadow:inset 0 0 0 1px #a1cb71;color:#f0f7e7
+}
+.app .today-program-continue-panel .tracked-week-preview-days button.completed em{
+  background:#35465b;color:#d4dfed
+}
+.app .today-program-continue-panel .tracked-next-workout{
+  background:#192638;border:1px solid #43536a;
+  margin-top:2px;padding:14px;gap:12px;min-width:0
+}
+.app .today-program-continue-panel .tracked-next-label b{
+  background:#365322;color:#e0f4c4;border:1px solid #799d50
+}
+.app .today-program-continue-panel .tracked-next-label b.alternate-day-badge{
+  background:#30445b!important;color:#dbe8f7;border-color:#536b87
+}
+.app .today-program-continue-panel .tracked-next-label span{color:#b9c8db}
+.app .today-program-continue-panel .tracked-next-content>strong{font-size:18px;overflow-wrap:anywhere}
+.app .today-program-continue-panel .tracked-day-summary em,
+.app .today-program-continue-panel .tracked-more-exercises>summary{color:#c5d5e8}
+.app .today-program-continue-panel .tracked-day-complete-note{
+  background:#253246;border-color:#526176;color:#d4dfed;font-size:12px
+}
+.app .today-program-continue-panel .tracked-next-start,
+.app .today-program-hero .today-hero-actions>.primary-action{
+  background:#65a30d;color:#101b0a;min-height:44px
+}
+@media(max-width:390px){
+  .app .today-program-continue-panel .continue-program-card,
+  .app .today-program-continue-panel .tracked-next-workout{padding:12px}
+}
