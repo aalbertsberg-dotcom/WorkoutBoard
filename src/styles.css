@@ -10329,3 +10329,10 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
  .friend-add-panel:focus-within{scroll-margin-bottom:24px}
  html:has(.friend-add-panel input:focus){scroll-padding-bottom:20px}
 }
+
+.community-profile-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.community-profile-actions>button:not(.community-profile-menu){flex:1 1 110px;min-width:0;min-height:44px}
+.community-profile-heading h3{overflow-wrap:anywhere}
+
+.startup-today-shell .page-section{display:grid;gap:12px}
+.wod-scan-transcription{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto;font:inherit}

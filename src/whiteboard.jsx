@@ -116,8 +116,7 @@ export function WhiteboardPage({session,isAdmin=false,onStartWorkout,startError=
     setMessage(error?error.message:'Program draft created in Plan.')
   }
 
-  if(loading)return <section className="page-section"><div className="loading-card">Loading whiteboard…</div></section>
-
+  // A cards refresh must not unmount the workout editor or reset typed text.
   return <section className="page-section whiteboard-page">
     <div className="segmented whiteboard-view-tabs">
       <button className={view==='draw'?'active':''} onClick={()=>setView('draw')}>Draw</button>
@@ -135,6 +134,7 @@ export function WhiteboardPage({session,isAdmin=false,onStartWorkout,startError=
       </section>
       <DrawWhiteboard session={session} />
     </> : <>
+    {loading&&<p className="helper-text" role="status">Loading whiteboard cards…</p>}
     <section className="whiteboard-hero">
       <div>
         <span className="card-label">CARD BOARD</span>

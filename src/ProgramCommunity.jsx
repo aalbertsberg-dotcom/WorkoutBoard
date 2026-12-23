@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from 'react'
 import {supabase} from './supabase'
+import {communityMemberLabel,joinCommunityMembers} from './communityMembers.js'
 
 export const summarizeProgramCommunity=posts=>({
   athletes:new Set((posts||[]).map(row=>row.user_id).filter(Boolean)).size,
@@ -44,10 +45,15 @@ export default function ProgramCommunity({programName='',session,sharingEnabled=
       .contains('summary',{program:programName})
       .order('created_at',{ascending:false})
       .limit(80)
-      .then(({data,error:requestError})=>{
+      .then(async({data,error:requestError})=>{
         if(cancelled)return
-        setRows(data||[])
-        setError(requestError ? 'Could not load shared workouts: '+requestError.message : '')
+        if(requestError){setError('Could not load shared workouts.');return}
+        const posts=data||[]
+        if(!posts.length){setRows([]);return}
+        const {data:members,error}=await supabase.rpc('workset_community_members',{p_posts:posts.map(row=>row.id)})
+        if(cancelled)return
+        if(error){setError('Could not load Community member details.');return}
+        setRows(joinCommunityMembers(posts,members))
       })
       .catch(err=>{if(!cancelled)setError(err?.message||'Could not load shared workouts.')})
       .finally(()=>{if(!cancelled)setLoading(false)})
@@ -72,7 +78,7 @@ export default function ProgramCommunity({programName='',session,sharingEnabled=
       <div className="community-feed">
         {rows.map(row=><article className="community-card" key={row.id}>
           <div className="community-card-head">
-            <strong>{row.display_name||'Member'}{row.user_id===session?.user?.id?' (You)':''}</strong>
+            <strong>{communityMemberLabel(row,row.member)}{row.user_id===session?.user?.id?' (You)':''}</strong>
             <span>{sharedDate(row)}</span>
           </div>
           <h3>{row.title||'Completed workout'}{row.summary?.week?' · Week '+row.summary.week:''}</h3>

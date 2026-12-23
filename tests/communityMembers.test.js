@@ -1,0 +1,22 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {communityMemberLabel,communityRelationshipActions,joinCommunityMembers,communityActionMessage} from '../src/communityMembers.js'
+test('four relationship states have only appropriate actions',()=>{
+ assert.deepEqual(communityRelationshipActions('none'),{primary:['send'],menu:['report','block']})
+ assert.deepEqual(communityRelationshipActions('outgoing'),{primary:['pending','cancel'],menu:['report','block']})
+ assert.deepEqual(communityRelationshipActions('incoming'),{primary:['accept','decline'],menu:['block']})
+ assert.deepEqual(communityRelationshipActions('accepted'),{primary:['friends'],menu:['remove','report','block']})
+ assert.deepEqual(communityRelationshipActions('self'),{primary:[],menu:[]})
+})
+test('safe exact post/author join, current handle and no invented username',()=>{
+ const row={id:'p',user_id:'u',display_name:'Member'}
+ const member={post_id:'p',user_id:'u',username:'fit-a',status:'none'}
+ assert.equal(communityMemberLabel(row,member),'@fit-a')
+ assert.equal(communityMemberLabel(row,null),'Username not set')
+ assert.equal(communityMemberLabel({display_name:'private@example.test'},null),'Username not set')
+ assert.equal(communityMemberLabel({display_name:'Published athlete'},null),'Published athlete')
+ assert.deepEqual(joinCommunityMembers([row],[member])[0].member,member)
+ assert.deepEqual(joinCommunityMembers([row],[{...member,user_id:'other'}]),[])
+ assert.deepEqual(joinCommunityMembers([row],[]),[])
+ assert.equal(communityActionMessage('send',{status:'outgoing'},'@fit-a'),'Request sent to @fit-a.')
+})

@@ -52,7 +52,8 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let chatRead=false
   const chatId='00000000-0000-4000-8000-000000000301'
   const peerId='00000000-0000-4000-8000-000000000302'
-  let communityOptIn=false,communityBlocked=false,communityBodyweight=false
+  let communityOptIn=false,communityBlocked=false,communityBodyweight=false,communityRelationship='none'
+  const communityActions=[]
   const communityWrites=[]
   const chatMessages=[{id:'message-1',chat_id:chatId,sender_user_id:peerId,body:'Hello from your teammate',created_at:new Date().toISOString()}]
   // The WebKit test server uses a same-origin mock API, avoiding external DNS and CORS preflight differences. Chromium retains its existing mock endpoint.
@@ -340,10 +341,24 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         }])})
       return
     }
+    if(withCommunity&&url.includes('/rpc/workset_community_members')){
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([{post_id:'community-test-post',user_id:peerId,username:'community-teammate',status:communityRelationship}])});return
+    }
+    if(withCommunity&&url.includes('/rpc/workset_community_friend')){
+      const {p_post,p_peer,p_action}=req.postDataJSON()
+      expect(p_post).toBe('community-test-post');expect(p_peer).toBe(peerId)
+      communityActions.push(p_action)
+      if(p_action==='send'&&communityRelationship==='none')communityRelationship='outgoing'
+      if(p_action==='cancel'&&communityRelationship==='outgoing')communityRelationship='none'
+      if(p_action==='accept'&&communityRelationship==='incoming')communityRelationship='accepted'
+      if(p_action==='decline'&&communityRelationship==='incoming')communityRelationship='declined'
+      if(p_action==='remove'&&communityRelationship==='accepted')communityRelationship='none'
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({post_id:p_post,user_id:p_peer,username:'community-teammate',status:communityRelationship})});return
+    }
     if(withCommunity&&url.includes('/rest/v1/community_activity')){
       if(method==='DELETE'){communityWrites.push('delete');await route.fulfill({status:204,headers});return}
       if(communityDelay)await new Promise(resolve=>setTimeout(resolve,communityDelay))
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:'Community Teammate',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:'Member',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
     }
     if(withCommunity&&url.includes('/rpc/workset_report_content')){
       const body=req.postDataJSON();expect(body.p_target).toBe('community-test-post');expect(body.p_expected_user).toBe(userId)
@@ -378,7 +393,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     // Fail immediately if a worker ever takes control of this fixture.
     expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
   }
-  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites,setRemoteBodyweight:value=>{communityBodyweight=value}}
+  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites,setRemoteBodyweight:value=>{communityBodyweight=value},communityActions,setCommunityRelationship:value=>{communityRelationship=value}}
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -2159,7 +2174,7 @@ test('Today opens immediately even when tracking refresh is slow',async({page})=
 })
 
 
-test('Startup stalled read restores last known workout snapshot within a bounded interval',async({page})=>{
+test('Startup stalled read restores last known workout snapshot within a bounded interval without blocking first paint',async({page})=>{
  test.setTimeout(45000)
  await signedIn(page,{withStrengthSession:true})
  await expect(page.locator('.app-header h1')).toHaveText('Today')
@@ -2173,9 +2188,12 @@ test('Startup stalled read restores last known workout snapshot within a bounded
  })
  try{
   await page.reload()
-  await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:12000})
+  await expect(page.getByRole('region',{name:'Saved Today preview'})).toBeVisible({timeout:5000})
+  await expect(page.locator('.app-header h1')).toHaveText('Today')
+  await expect(page.getByText('Loading your workouts…',{exact:true})).toHaveCount(0)
   await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
  }finally{release()}
+ await expect(page.getByRole('region',{name:'Saved Today preview'})).toHaveCount(0,{timeout:15000})
 })
 
 test('Free Workout hub opens from real signed-in Today and returns without creating a workout',async({page})=>{
@@ -2633,11 +2651,11 @@ test('Batch A Community privacy syncs across settings and feed and moderation is
  const feed=page.locator('.community-feed')
  await expect(feed.getByRole('button',{name:'Report post'})).toHaveCount(0)
  await expect(feed.getByRole('button',{name:'Block member'})).toHaveCount(0)
- await feed.getByRole('button',{name:'Community Teammate'}).click()
- const profile=page.getByRole('dialog',{name:'Community Teammate'})
- await expect(profile.getByRole('button',{name:'Add Friend'})).toBeVisible()
+ await feed.getByRole('button',{name:'@community-teammate'}).click()
+ const profile=page.getByRole('dialog',{name:'@community-teammate'})
+ await expect(profile.getByRole('button',{name:'Add Friend'})).toBeEnabled()
  await profile.getByRole('button',{name:'More member actions'}).click()
- await expect(profile.getByRole('button',{name:'Remove Friend'})).toBeDisabled()
+ await expect(profile.getByRole('button',{name:'Remove Friend'})).toHaveCount(0)
  await profile.getByRole('button',{name:'Report',exact:true}).click()
  await profile.getByLabel('Reason').selectOption('spam')
  await profile.getByRole('button',{name:'Submit report'}).click()
@@ -2647,7 +2665,7 @@ test('Batch A Community privacy syncs across settings and feed and moderation is
  await profile.getByRole('button',{name:'Block',exact:true}).click()
  await profile.getByRole('button',{name:'Confirm block'}).click()
  await expect(profile).toHaveCount(0)
- await expect(feed.getByRole('button',{name:'Community Teammate'})).toHaveCount(0)
+ await expect(feed.getByRole('button',{name:'@community-teammate'})).toHaveCount(0)
 })
 
 test('Batch B superset alternates separate cards and preserves workout history',async({page})=>{
@@ -2896,12 +2914,13 @@ test('Batch F real printed photo OCR stays editable and does not write raw outpu
  const image=await page.evaluate(()=>{
   const c=document.createElement('canvas');c.width=1200;c.height=480
   const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='black';ctx.font='bold 64px Arial'
-  ;['12 MIN AMRAP','10 AIR SQUATS','8 PUSH UPS'].forEach((s,i)=>ctx.fillText(s,40,100+130*i))
+  ;['17 MIN EMOM','13 WALL BALLS','6 BOX JUMPS'].forEach((s,i)=>ctx.fillText(s,40,100+130*i))
   return c.toDataURL('image/png').split(',')[1]
  })
  await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'board.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})
  await studio.getByRole('button',{name:'Scan photo'}).click()
- await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue(/AIR SQUATS/i,{timeout:95000})
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue(/WALL BALLS/i,{timeout:95000})
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).not.toHaveValue(/AIR SQUATS|PUSH UPS/i)
  await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
  await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toBeEditable()
  expect(writes).toHaveLength(0)
@@ -2920,14 +2939,14 @@ test('Whiteboard enhanced scan reads a faint photo with a title above the workou
   const c=document.createElement('canvas');c.width=1100;c.height=620
   const ctx=c.getContext('2d');ctx.fillStyle='#e5e5e5';ctx.fillRect(0,0,c.width,c.height)
   ctx.fillStyle='#bcbcbc';ctx.font='bold 68px Arial'
-  ;['MONDAY WOD','12 MIN AMRAP','10 AIR SQUATS','8 PUSH UPS'].forEach((s,i)=>ctx.fillText(s,40+(i%2)*25,100+140*i))
+  ;['MONDAY WOD','19 MIN AMRAP','14 WALL BALLS','7 BOX JUMPS'].forEach((s,i)=>ctx.fillText(s,40+(i%2)*25,100+140*i))
   return c.toDataURL('image/jpeg',.86).split(',')[1]
  })
  await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'synthetic-faint-board.jpg',mimeType:'image/jpeg',buffer:Buffer.from(image,'base64')})
  await studio.getByRole('button',{name:'Enhanced scan',exact:true}).click()
- await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue(/AIR SQUATS/i,{timeout:95000})
+ await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue(/WALL BALLS/i,{timeout:95000})
  await expect(studio.getByLabel('Workout format',{exact:true})).toHaveValue('AMRAP')
- await expect(studio.getByLabel('Workout duration',{exact:true})).toHaveValue('12')
+ await expect(studio.getByLabel('Workout duration',{exact:true})).toHaveValue('19')
  await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
  await expect(studio.getByRole('button',{name:'Start reviewed workout'})).toBeDisabled()
  await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toBeEditable()
@@ -3183,4 +3202,163 @@ test('Account deletion preview guest confirmation requires typed consent and nev
  await expect(panel.getByRole('button',{name:'Request permanent guest deletion'})).toHaveCount(0)
  await panel.getByRole('button',{name:'Check guest account status'}).click()
  await expect(panel.getByRole('status')).toContainText('No data has been erased')
+})
+
+test('Community modal sends directly and reflects four relationship states without email redirect',async({page})=>{
+ const {communityActions,setCommunityRelationship}=await signedIn(page,{withCommunity:true,communityDelay:650})
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ await expect(page.getByText('No community workouts yet.',{exact:false})).toHaveCount(0)
+ const card=page.locator('.community-feed').getByRole('button',{name:'@community-teammate'})
+ await card.click()
+ const modal=page.getByRole('dialog',{name:'@community-teammate'})
+ await modal.getByRole('button',{name:'Add Friend'}).click()
+ await expect(modal.getByText('Request sent to @community-teammate.')).toBeVisible()
+ await expect(modal.getByRole('button',{name:'Request Pending'})).toBeDisabled()
+ await expect(page.getByText('Or find by email')).toHaveCount(0)
+ await modal.getByRole('button',{name:'Cancel Request'}).click()
+ await expect(modal.getByRole('button',{name:'Add Friend'})).toBeEnabled()
+ await modal.getByRole('button',{name:'Close profile'}).click()
+ setCommunityRelationship('incoming')
+ await card.click()
+ await expect(modal.getByRole('button',{name:'Accept',exact:true})).toBeEnabled()
+ await expect(modal.getByRole('button',{name:'Decline',exact:true})).toBeEnabled()
+ await modal.getByRole('button',{name:'More member actions'}).click()
+ await expect(modal.getByRole('button',{name:'Remove Friend'})).toHaveCount(0)
+ await expect(modal.getByRole('button',{name:'Report',exact:true})).toHaveCount(0)
+ await expect(modal.getByRole('button',{name:'Block',exact:true})).toBeVisible()
+ await modal.getByRole('button',{name:'Accept',exact:true}).click()
+ await expect(modal.getByRole('button',{name:'Friends',exact:true})).toBeDisabled()
+ await modal.getByRole('button',{name:'More member actions'}).click()
+ await expect(modal.getByRole('button',{name:'Remove Friend'})).toBeEnabled()
+ expect(communityActions.filter(x=>x!=='status')).toEqual(['send','cancel','accept'])
+})
+
+test('Whiteboard manual typing survives late OCR, parent renders and failed scans without example text',async({page})=>{
+ await page.goto('/tests/fixtures/whiteboard-scan-race.html')
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ const instructions=studio.getByRole('textbox',{name:'Workout instructions'})
+ await expect(instructions).toHaveValue('')
+ await expect(instructions).toHaveAttribute('placeholder','Type your workout instructions here')
+ const photo=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=64;c.height=64;return c.toDataURL('image/png').split(',')[1]})
+ await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')})
+ await studio.getByRole('button',{name:'Scan photo',exact:true}).click()
+ await expect(instructions).toBeEditable()
+ await instructions.pressSequentially('23 step ups')
+ await page.getByRole('button',{name:'Parent re-render'}).click()
+ await expect(instructions).toHaveValue('23 step ups')
+ await page.getByRole('button',{name:'Resolve OCR'}).click()
+ await expect(studio.getByRole('region',{name:'Separate scan transcription'})).toContainText('13 WALL BALLS')
+ await expect(instructions).toHaveValue('23 step ups')
+ await studio.getByRole('button',{name:'Keep manual instructions'}).click()
+ await studio.getByRole('button',{name:'Enhanced scan',exact:true}).click()
+ await page.getByRole('alertdialog',{name:'Scan another photo'}).getByRole('button',{name:'Scan',exact:true}).click()
+ await instructions.pressSequentially(' and 9 rows')
+ await page.getByRole('button',{name:'Reject OCR'}).click()
+ await expect(studio.getByRole('status')).toContainText('Your instructions are unchanged')
+ await expect(instructions).toHaveValue('23 step ups and 9 rows')
+ await studio.getByRole('button',{name:'Scan photo',exact:true}).click()
+ await page.getByRole('alertdialog',{name:'Scan another photo'}).getByRole('button',{name:'Scan',exact:true}).click()
+ await page.getByRole('button',{name:'Empty OCR'}).click()
+ await expect(studio.getByRole('status')).toContainText('No readable text found')
+ await expect(instructions).toHaveValue('23 step ups and 9 rows')
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+})
+
+test('Whiteboard camera and gallery pickers reset native filenames and retain only the active photo',async({page})=>{
+ await page.goto('/tests/fixtures/whiteboard-scan-race.html')
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ const gallery=studio.getByLabel('Choose whiteboard photo'),camera=studio.getByLabel('Take whiteboard photo')
+ const filename=studio.getByLabel('Selected photo filename')
+ const instructions=studio.getByRole('textbox',{name:'Workout instructions'})
+ const bytes=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=64;c.height=64;return c.toDataURL('image/png').split(',')[1]})
+ const makePhoto=name=>({name,mimeType:'image/png',buffer:Buffer.from(bytes,'base64')})
+ await instructions.fill('Keep my instructions')
+ await gallery.setInputFiles(makePhoto('gallery.png'))
+ await expect(filename).toHaveText('Selected photo: gallery.png')
+ await expect(gallery).toHaveValue('')
+ await expect(camera).toHaveValue('')
+ await camera.setInputFiles(makePhoto('camera.png'))
+ await expect(filename).toHaveText('Selected photo: camera.png')
+ await expect(gallery).toHaveValue('')
+ await expect(camera).toHaveValue('')
+ await expect(studio.getByAltText('Selected whiteboard photo')).toBeVisible()
+ await studio.getByRole('button',{name:'Remove photo'}).click()
+ await expect(filename).toHaveCount(0)
+ await expect(studio.getByAltText('Selected whiteboard photo')).toHaveCount(0)
+ await expect(gallery).toHaveValue('')
+ await expect(camera).toHaveValue('')
+ await camera.setInputFiles(makePhoto('camera.png'))
+ await expect(filename).toHaveText('Selected photo: camera.png')
+ await gallery.setInputFiles(makePhoto('gallery.png'))
+ await gallery.setInputFiles(makePhoto('gallery.png'))
+ await expect(filename).toHaveText('Selected photo: gallery.png')
+ await expect(gallery).toHaveValue('')
+ await expect(instructions).toHaveValue('Keep my instructions')
+})
+
+test('Whiteboard mobile editor survives keyboard-like resize, blur, scroll, parent refresh and late scan completion',async({page})=>{
+ await page.setViewportSize({width:390,height:844})
+ await page.goto('/tests/fixtures/whiteboard-scan-race.html')
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ const instructions=studio.getByRole('textbox',{name:'Workout instructions'})
+ const name=studio.getByRole('textbox',{name:'Workout name'})
+ const photo=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=64;c.height=64;return c.toDataURL('image/png').split(',')[1]})
+ await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'mobile.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')})
+ await studio.getByRole('button',{name:'Scan photo',exact:true}).click()
+ await name.fill('Manual workout')
+ await studio.getByLabel('Workout format',{exact:true}).selectOption('AMRAP')
+ await studio.getByLabel('Workout duration').fill('10')
+ await instructions.focus()
+ await page.setViewportSize({width:390,height:475})
+ await instructions.pressSequentially('2 wall balls, 4 wall balls')
+ await expect(instructions).toBeFocused()
+ await instructions.evaluate(el=>el.blur())
+ await page.setViewportSize({width:390,height:844})
+ await studio.getByRole('button',{name:'Save privately'}).scrollIntoViewIfNeeded()
+ await page.getByRole('button',{name:'Parent re-render'}).click()
+ await expect(instructions).toHaveValue('2 wall balls, 4 wall balls')
+ await instructions.scrollIntoViewIfNeeded()
+ await instructions.focus()
+ await page.setViewportSize({width:390,height:475})
+ await instructions.evaluate(el=>el.setSelectionRange(el.value.length,el.value.length))
+ await instructions.pressSequentially(', 8 wall balls')
+ await instructions.evaluate(el=>el.blur())
+ await page.setViewportSize({width:390,height:844})
+ await page.getByRole('button',{name:'Resolve OCR'}).click()
+ await expect(studio.getByRole('region',{name:'Separate scan transcription'})).toContainText('13 WALL BALLS')
+ await expect(instructions).toHaveValue('2 wall balls, 4 wall balls, 8 wall balls')
+ await expect(name).toHaveValue('Manual workout')
+ await expect(studio.getByLabel('Workout format',{exact:true})).toHaveValue('AMRAP')
+ await expect(studio.getByLabel('Workout duration')).toHaveValue('10')
+ await studio.getByRole('button',{name:'Keep manual instructions'}).click()
+ await expect(instructions).toHaveValue('2 wall balls, 4 wall balls, 8 wall balls')
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+})
+
+test('Whiteboard editor stays mounted when a delayed cards read finishes',async({page})=>{
+ await signedIn(page)
+ let release,started
+ const pending=new Promise(resolve=>{release=resolve})
+ const requested=new Promise(resolve=>{started=resolve})
+ await page.route(url=>url.pathname.endsWith('/rest/v1/whiteboard_notes'),async route=>{
+  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  started()
+  await pending
+  await route.fulfill({status:200,headers,contentType:'application/json',body:'[]'})
+ })
+ try{
+  await page.getByRole('button',{name:'Board',exact:true}).click()
+  await requested
+  await page.getByRole('button',{name:'Workouts',exact:true}).click()
+  const instructions=page.getByRole('region',{name:'Whiteboard workouts'}).getByRole('textbox',{name:'Workout instructions'})
+  await instructions.fill('Keep these edits during the cards read')
+  await instructions.evaluate(el=>{el.dataset.editorInstance='original'})
+  const finished=page.waitForResponse(response=>response.url().includes('/rest/v1/whiteboard_notes')&&response.request().method()==='GET')
+  release()
+  await finished
+  await expect(instructions).toHaveValue('Keep these edits during the cards read')
+  await expect(instructions).toHaveAttribute('data-editor-instance','original')
+ }finally{release()}
 })

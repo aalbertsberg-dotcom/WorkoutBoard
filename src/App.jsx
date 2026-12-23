@@ -1222,6 +1222,33 @@ function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms}){
   </section>
 }
 
+// Same-owner, read-only startup snapshot. Do not mount a mutable runner or
+// overwrite its cache before pending edits and authoritative revisions merge.
+function StartupTodayShell({userId}){
+  const [snapshot]=useState(()=>{
+    const cached=readOfflineState(userId,'app-core',null)
+    const recovered=reconcileCachedWorkouts(userId,cached||{},localDateKey(),{
+      preferredId:getActiveWorkoutId(userId),cancelledIds:cancelledWorkoutIds(userId),
+      cancelledBefore:getWorkoutCancellationBarrier(userId)
+    })
+    const own=row=>row&&(row.user_id==null||row.user_id===userId)
+    const active=own(recovered.plannedToday)?recovered.plannedToday:own(recovered.resumeStandalonePlan)?recovered.resumeStandalonePlan:null
+    return {active,completed:recovered.todayCompletedWorkouts.filter(own),
+      track:cached?.trackedProgramsInfo?.[0]||null,hasCache:Boolean(cached||active||recovered.todayCompletedWorkouts.length)}
+  })
+  return <main className="app startup-today-shell">
+    <header className="app-header compact-app-header header-today"><div><div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/><span>Work<b>set</b></span></div><h1>Today</h1></div></header>
+    <section className="page-section" aria-label="Saved Today preview">
+      <div className="today-choice-heading"><h2>What are we doing today?</h2>
+        <p role="status">{snapshot.hasCache?'Showing your last saved workouts while checking for updates.':'Checking your workouts for the first time.'}</p>
+      </div>
+      {snapshot.active&&<article className="simple-card"><span className="card-label">SAVED WORKOUT</span><h3>{snapshot.active.title||'Unfinished workout'}</h3><p>Your saved workout is kept while WorkSet checks for updates.</p></article>}
+      {snapshot.track&&<article className="simple-card"><span className="card-label">LAST SAVED PROGRAM</span><h3>{snapshot.track.name||'Training program'}</h3>{snapshot.track.nextTitle&&<p>{snapshot.track.nextTitle}</p>}</article>}
+      {snapshot.completed.length>0&&<article className="simple-card"><span className="card-label">SAVED COMPLETIONS TODAY</span>{snapshot.completed.slice(0,5).map(row=><p key={row.id}>{row.title||'Completed workout'}</p>)}</article>}
+      <p className="helper-text">Workout controls will be available after saved changes are reconciled. Your history is not being cleared.</p>
+    </section>
+  </main>
+}
 function App() {
   const [rawSession,setSession] = useState(null)
   const rawSessionRef=useRef(rawSession)
@@ -4149,7 +4176,7 @@ function App() {
   if(rawSession&&accountAccess.route!=='active'&&!localOnly)return <AccountAccessScreen access={accountAccess} onSignOut={async()=>{const {error}=await supabase.auth.signOut({scope:'local'});if(error)throw error;clearOfflineSession();setWorksetAccountOwner(null);setSession(null)}}/>
   if (!session) return <AuthScreen />
   if(startupError&&dataLoading)return <main className="workset-crash-screen" role="alert"><h1>WorkSet couldn’t open your workouts</h1><p>{startupError}</p><button type="button" onClick={()=>{setStartupError('');setStartupRetry(v=>v+1)}}>Try again</button><small>Your saved workouts have not been deleted.</small></main>
-  if(loadedDataOwner!==session.user.id)return <div className="loading-screen" role="status">Loading your workouts…</div>
+  if(dataLoading)return <StartupTodayShell key={session.user.id+':'+startupRetry} userId={session.user.id}/>
 
   return (
     <>
@@ -4191,9 +4218,7 @@ function App() {
         {guestEntryEnabled&&<GuestEmailBanner key={session.user.id} session={session} appUrl={appUrl}/>}
 
         <Suspense fallback={<div className="loading-card" role="status">Opening screen…</div>}>
-        {dataLoading ? (
-          <div className="loading-card">Loading your workouts…</div>
-        ) : activeTab === 'today' ? (
+        {activeTab === 'today' ? (
           completionSummary ? (
             <section className="page-section completion-review-page" aria-label="Workout summary"><section className="workout-complete-summary">
                 <div className="completion-review-heading"><div className="completion-check">✓</div><span className="completion-save-badge" role="status">{completionSummary.offline?"Saved on device · waiting to sync":completionSummary.legacyOnly?"Saved to original workout log":"Workout saved"}</span></div>
@@ -4760,8 +4785,7 @@ function App() {
                 friends={friends}
                 incomingFriendRequests={incomingFriendRequests}
                 outgoingFriendRequests={outgoingFriendRequests}
-                onAddCommunityFriend={()=>{setFriendEmail('');setFriendInviteAddress('');setFriendMessage('Enter the email address they use for WorkSet.');setFriendAddOpen(true);setTogetherView('live')}}
-                onRemoveCommunityFriend={removeWorksetFriend}
+                onCommunityRelationshipChanged={refreshFriends}
                 progress={progress}
                 lifts={lifts}
                 formatWeight={formatWeight}
