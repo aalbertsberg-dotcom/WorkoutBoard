@@ -4220,11 +4220,11 @@ function App() {
   return (
     <>
       <main className={'app'+(activeTab==='together'?' app-together':'')} {...togetherSwipeHandlers}>
-        <header className={'app-header compact-app-header'+(activeTab==='today'?' header-today':'')}>
+        <header className={'app-header compact-app-header'+(activeTab==='today'?' header-today':activeTab==='admin'?' header-admin':'')}>
           <div>
             <button type="button" className="brand-lockup" aria-label="Workset home" onClick={openBrandHome}><img src={import.meta.env.BASE_URL+'icon.svg'} alt="" /><span>Work<b>set</b></span></button>
-            <h1>{activeTab === 'today' ? 'Today' : activeTab === 'together' ? 'Together' : activeTab === 'program' ? 'Plan' : activeTab === 'whiteboard' ? 'Whiteboard' : activeTab === 'progress' ? 'Progress' : activeTab === 'history' ? 'History' : activeTab === 'nutrition' ? 'Nutrition' : activeTab === 'mobility' ? 'Warm-up & Cool-down' : activeTab === 'admin' ? 'Admin' : 'Me'}</h1>
-            {appNavDepth>0&&activeTab!=='history'&&activeTab!=='me'&&activeTab!=='nutrition'&&activeTab!=='mobility'&&<button type="button" className="app-history-back workset-back-control" onClick={navigateBack}>← Back</button>}
+            {activeTab!=='admin'&&<h1>{activeTab === 'today' ? 'Today' : activeTab === 'together' ? 'Together' : activeTab === 'program' ? 'Plan' : activeTab === 'whiteboard' ? 'Whiteboard' : activeTab === 'progress' ? 'Progress' : activeTab === 'history' ? 'History' : activeTab === 'nutrition' ? 'Nutrition' : activeTab === 'mobility' ? 'Warm-up & Cool-down' : 'Me'}</h1>}
+            {appNavDepth>0&&activeTab!=='admin'&&activeTab!=='history'&&activeTab!=='me'&&activeTab!=='nutrition'&&activeTab!=='mobility'&&<button type="button" className="app-history-back workset-back-control" onClick={navigateBack}>← Back</button>}
           </div>
           <div className="ws-header-actions">
             <TrainingTimer key={session.user.id} activeTab={activeTab}/>
@@ -4244,6 +4244,7 @@ function App() {
             </button>
             </>}
           </div>
+          {activeTab==='admin'&&<div className="admin-header-detail"><button type="button" className="app-history-back workset-back-control" onClick={navigateBack}>← Back</button><h1>Admin</h1></div>}
         </header>
 
         <nav className="primary-nav">
