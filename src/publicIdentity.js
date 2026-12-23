@@ -13,7 +13,7 @@ export function publicIdentityLabel(name,username,{fallback='WorkSet member'}={}
  return publicDisplayName(name)||publicHandle(username)||fallback
 }
 export const profilePublicName=profile=>publicDisplayName(profile?.community_display_name)||publicDisplayName(profile?.display_name)
-export const socialDisplayName=(name,fallback='WorkSet member')=>publicDisplayName(name)||fallback
+export const socialDisplayName=(name,fallback='WorkSet member')=>publicDisplayName(name)||(String(name||'').trim().startsWith('@')?publicHandle(String(name).trim().slice(1)):'')||fallback
 
 // Only structured social notifications are identity labels. Do not rewrite
 // arbitrary messages or stored history, or infer a peer from message text.
