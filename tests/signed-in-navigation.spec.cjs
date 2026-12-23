@@ -3635,7 +3635,7 @@ test('Explicit account switch signs out locally, shows slow sign-in feedback and
   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
   attempts++
   if(attempts===1)return json(route,{code:'invalid_credentials',message:'Invalid login credentials'},400)
-  await new Promise(resolve=>setTimeout(resolve,4500))
+  await new Promise(resolve=>setTimeout(resolve,6000))
   second=true
   return json(route,{access_token:'e2e.mock.second',refresh_token:'e2e-second-refresh',expires_in:86400,token_type:'bearer',user:identityB})
  })
