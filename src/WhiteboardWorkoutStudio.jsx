@@ -6,7 +6,7 @@ import {BlockMember} from './BlockMember.jsx'
 import {emptyWod,draftFromBoardText,validateWod,WOD_FORMATS} from './reviewedWod.js'
 import {recognizeWhiteboard} from './whiteboardOcr.js'
 import {readOfflineState,writeOfflineState} from './offline.js'
-const DRAFT_KEY='whiteboard-workout-preview-v1'
+export const WHITEBOARD_PREVIEW_KEY='whiteboard-workout-preview-v1'
 const safeDraft=value=>value&&typeof value.title==='string'&&typeof value.steps==='string'&&WOD_FORMATS.includes(value.format)?{title:value.title.slice(0,100),steps:value.steps.slice(0,8000),format:value.format,minutes:String(value.minutes??'').slice(0,4)}:null
 const shortFilename=name=>String(name||'Photo').length>48?String(name).slice(0,30)+'…'+String(name).slice(-12):String(name||'Photo')
 
@@ -23,14 +23,14 @@ export default function WhiteboardWorkoutStudio(props){
 function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create',recognizePhoto=recognizeWhiteboard}){
  const user=session.user,canShare=verified(user),admin=canShare&&isAdmin
  const [section,setSection]=useState(initialSection==='public'&&canShare?'public':'create')
- const [draft,setDraft]=useState(()=>safeDraft(initialDraft)||safeDraft(readOfflineState(user.id,DRAFT_KEY))||emptyWod()),[reviewed,setReviewed]=useState(false)
+ const [draft,setDraft]=useState(()=>safeDraft(initialDraft)||safeDraft(readOfflineState(user.id,WHITEBOARD_PREVIEW_KEY))||emptyWod()),[reviewed,setReviewed]=useState(false)
  const [photo,setPhoto]=useState(null),[photoUrl,setPhotoUrl]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState(null)
  const [message,setMessage]=useState(''),[rows,setRows]=useState([]),[reports,setReports]=useState([]),[reporting,setReporting]=useState(null),[reason,setReason]=useState(''),[loading,setLoading]=useState(false)
  const scanRef=useRef(null),revision=useRef(0),lock=useRef(false),mounted=useRef(true)
  const editRevision=useRef(0)
  const [scanSuggestion,setScanSuggestion]=useState(null),[phase,setPhase]=useState(''),[scanNotice,setScanNotice]=useState('')
  const ownerRef=useRef(user.id);ownerRef.current=user.id
- useEffect(()=>{writeOfflineState(user.id,DRAFT_KEY,draft)},[user.id,draft])
+ useEffect(()=>{writeOfflineState(user.id,WHITEBOARD_PREVIEW_KEY,draft)},[user.id,draft])
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;scanRef.current?.abort();revision.current++}},[])
  useEffect(()=>{if(!photo){setPhotoUrl('');return}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url)},[photo])
  const load=async view=>{
@@ -132,7 +132,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  }
  const edit=async row=>{
   if(lock.current)return
-  if(draft.steps.trim()&&!await confirmWorkset('Replace the current unsaved preview? Saved workouts remain unchanged.',{title:'Open workout',confirmLabel:'Open',danger:false}))return
+  if((draft.steps.trim()||draft.title.trim()||draft.format!=='Other'||draft.minutes)&&!await confirmWorkset('Replace the current unsaved preview? Saved workouts remain unchanged.',{title:'Open workout',confirmLabel:'Open',danger:false}))return
   editRevision.current++;setScanSuggestion(null);setScanNotice('');setDraft(toDraft(row));setReviewed(false);setPhoto(null);setSection('create');setMessage('Review this copy before starting or saving.')
  }
  const moderate=async(row,status)=>{
