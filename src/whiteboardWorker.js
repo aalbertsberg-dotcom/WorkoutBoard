@@ -63,6 +63,7 @@ export async function openBoardWorker(root,{native=false,signal,onPhase=()=>{},o
    check()
    if(pending)throw Error('OCR worker already busy.')
    onPhase(phaseNames[action]||'Preparing recognition')
+   check()
    const id='scan-'+(++job)
    pending={id,action,resolve,reject}
    try{worker.postMessage({workerId:'workset-ocr',jobId:id,action,payload})}catch{pending=null;reject(errorFor(action))}
