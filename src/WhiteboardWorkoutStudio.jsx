@@ -17,7 +17,10 @@ const verified=user=>!isGuestAccount(user)&&Boolean(user?.email&&user?.email_con
 function WorkoutSummary({row}){
  return <><strong>{row.title}</strong><small>{row.format}{row.minutes?' · '+row.minutes+' min':''}</small><ol>{(row.steps||[]).map((step,i)=><li key={i}>{step}</li>)}</ol></>
 }
-export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create',recognizePhoto=recognizeWhiteboard}){
+export default function WhiteboardWorkoutStudio(props){
+ return <AccountWhiteboardWorkoutStudio key={props.session.user.id} {...props}/>
+}
+function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create',recognizePhoto=recognizeWhiteboard}){
  const user=session.user,canShare=verified(user),admin=canShare&&isAdmin
  const [section,setSection]=useState(initialSection==='public'&&canShare?'public':'create')
  const [draft,setDraft]=useState(()=>safeDraft(initialDraft)||safeDraft(readOfflineState(user.id,DRAFT_KEY))||emptyWod()),[reviewed,setReviewed]=useState(false)
@@ -71,7 +74,7 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
   if(!photo||lock.current)return
   lock.current=true
   try{
-   if((draft.steps.trim()||draft.title.trim())&&!await confirmWorkset('Scan this photo? Your existing preview stays unchanged until you explicitly apply the new transcription.',{title:'Scan another photo',confirmLabel:'Scan',danger:false}))return
+   if((draft.steps.trim()||draft.title.trim()||draft.format!=='Other'||draft.minutes)&&!await confirmWorkset('Scan this photo? Your existing preview stays unchanged until you explicitly apply the new transcription.',{title:'Scan another photo',confirmLabel:'Scan',danger:false}))return
    if(!mounted.current)return
    const controller=new AbortController(),startRevision=editRevision.current,hasDraft=Boolean(draft.steps.trim()||draft.title.trim()||draft.format!=='Other'||draft.minutes),scanOwner=user.id
    scanRef.current=controller;setBusy('scan');setScanSuggestion(null);setReviewed(false);setProgress(null);setMessage('');setScanNotice('');setPhase('Opening photo')
@@ -114,7 +117,7 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
   if(result.error){setMessage(result.error);return}
   if(action==='pending'&&!canShare){setMessage('Verify your email before submitting public workouts.');return}
   if(action==='pending'&&!await confirmWorkset('Submit this reviewed workout for public sharing? Only the title, format, duration and instructions are submitted. Remove personal details and athlete-specific scores. It stays private until an administrator approves it.',{title:'Submit for approval',confirmLabel:'Submit for review',danger:false}))return
-  lock.current=true;setBusy(action);setMessage('')
+  lock.current=true;setBusy(action);setMessage('');setScanNotice('')
   try{
    if(action==='start'){
     const ok=await onStart(result.value)
@@ -130,7 +133,7 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
  const edit=async row=>{
   if(lock.current)return
   if(draft.steps.trim()&&!await confirmWorkset('Replace the current unsaved preview? Saved workouts remain unchanged.',{title:'Open workout',confirmLabel:'Open',danger:false}))return
-  editRevision.current++;setScanSuggestion(null);setDraft(toDraft(row));setReviewed(false);setPhoto(null);setSection('create');setMessage('Review this copy before starting or saving.')
+  editRevision.current++;setScanSuggestion(null);setScanNotice('');setDraft(toDraft(row));setReviewed(false);setPhoto(null);setSection('create');setMessage('Review this copy before starting or saving.')
  }
  const moderate=async(row,status)=>{
   if(!admin||lock.current)return
@@ -158,15 +161,24 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
   catch{setMessage('Report could not be confirmed. Try again or contact support.')}
   finally{lock.current=false;setBusy('')}
  }
+ const clearPreview=async()=>{
+  if(lock.current||busy)return
+  lock.current=true
+  try{
+   if(!await confirmWorkset('Clear the unsaved workout preview and selected photo? Saved workouts will not change.',{title:'Clear workout preview',confirmLabel:'Clear preview'}))return
+   if(!mounted.current)return
+   editRevision.current++;setDraft(emptyWod());selectPhoto(null);setReviewed(false)
+  }finally{lock.current=false}
+ }
  const validation=validateWod(draft)
  return <section className="simple-card wod-studio" aria-label="Whiteboard workouts">
   <h2>Whiteboard workouts</h2>
   <div className="wod-studio-tabs" role="group" aria-label="Workout views">{[['create','Scan / Create'],['mine','My workouts'],...(canShare?[['public','Public workouts']]:[]),...(admin?[['review','Review queue']]:[])].map(([key,label])=><button type="button" key={key} className={'secondary-action'+(section===key?' active':'')} aria-pressed={section===key} disabled={Boolean(busy)} onClick={()=>setSection(key)}>{label}</button>)}</div>
   {section==='create'?<>
-   <p className="helper-text">Take or choose a photo of the whiteboard, or create a workout manually. Photo text recognition runs on your device. Only reviewed text is saved.</p>
+   <p className="helper-text">Take or choose a photo of the whiteboard, or create a workout manually. Photo text recognition runs on your device. Your unsaved text stays on this device for recovery; only reviewed workouts can be saved to your library.</p>
    <div className="wod-photo-inputs">
-    <label>Choose photo<input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
-    <label>Take photo<input type="file" accept="image/*" capture="environment" aria-label="Take whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
+    <label className="wod-photo-picker"><span>Choose photo</span><input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
+    <label className="wod-photo-picker"><span>Take photo</span><input type="file" accept="image/*" capture="environment" aria-label="Take whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
    </div>
    {photo&&<p className="helper-text" aria-label="Selected photo filename">Selected photo: <span title={photo.name}>{shortFilename(photo.name)}</span></p>}
    {photoUrl&&<img className="wod-photo-preview" src={photoUrl} alt="Selected whiteboard photo"/>}
@@ -174,7 +186,7 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
    {photo&&<p className="helper-text">Enhanced scan increases contrast, checks board rotation and tries scattered text. Compare against the original photo; it may change the reading order.</p>}
    {busy==='scan'&&<div className="wod-scan-progress"><p role="status">{phase||'Preparing recognition'}{progress!=null?' · '+progress+'%':'…'}</p><progress aria-label="Photo text recognition" {...(progress==null?{}:{value:progress})} max="100"/></div>}
    {scanNotice&&busy!=='scan'&&<p role="status" className="status-message wod-scan-notice">{scanNotice}</p>}
-   <h3>Editable workout preview</h3>
+   <div className="wod-preview-heading"><h3>Editable workout preview</h3><button type="button" className="secondary-action" disabled={Boolean(busy)||(!draft.title&&!draft.steps&&!draft.minutes&&draft.format==='Other'&&!photo)} onClick={()=>void clearPreview()}>Clear preview</button></div>
    {scanSuggestion&&<section className="simple-card" aria-label="Separate scan transcription"><strong>New photo transcription</strong><p className="helper-text">Your manual instructions have not changed.</p><pre className="wod-scan-transcription">{scanSuggestion.steps}</pre><div className="wod-studio-actions"><button type="button" className="secondary-action" onClick={()=>void applyScanSuggestion()}>Use scan transcription</button><button type="button" className="secondary-action" onClick={()=>{setScanSuggestion(null);setScanNotice('Manual instructions kept.')}}>Keep manual instructions</button></div></section>}
    <label>Workout name<input aria-label="Workout name" maxLength={100} disabled={Boolean(busy)&&busy!=='scan'} value={draft.title} onChange={e=>change('title',e.target.value)} placeholder="Name your workout"/></label>
    <div className="builder-two"><label>Workout format<select aria-label="Workout format" value={draft.format} disabled={Boolean(busy)&&busy!=='scan'} onChange={e=>change('format',e.target.value)}>{WOD_FORMATS.map(format=><option key={format}>{format}</option>)}</select></label><label>Duration (minutes, optional)<input type="number" min="1" max="240" aria-label="Workout duration" disabled={Boolean(busy)&&busy!=='scan'} value={draft.minutes} onChange={e=>change('minutes',e.target.value)}/></label></div>
