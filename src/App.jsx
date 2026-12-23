@@ -1032,18 +1032,18 @@ function AuthScreen() {
   const [showPassword,setShowPassword]=useState(false)
   const [confirmationEmail,setConfirmationEmail]=useState('')
   const [message,setMessage]=useState('')
-  const [busy,setBusy]=useState(false),[slow,setSlow]=useState(false)
+  const [busy,setBusy]=useState(false),[slow,setSlow]=useState(false),[busyAction,setBusyAction]=useState('')
   const lock=useRef(false)
   useEffect(()=>{if(!busy){setSlow(false);return}const timer=setTimeout(()=>setSlow(true),4000);return()=>clearTimeout(timer)},[busy])
   const changeMode=next=>{
     if(lock.current)return
     setMode(next);setMessage('');setConfirmationEmail('');setPassword('');setShowPassword(false)
   }
-  const request=async(task)=>{
+  const request=async(task,action='request')=>{
     if(lock.current)return
-    lock.current=true;setBusy(true);setMessage('')
+    lock.current=true;setBusy(true);setBusyAction(action);setMessage('')
     try{await task()}catch(error){setMessage(error?.message||'Could not connect. Please try again.')}
-    finally{lock.current=false;setBusy(false)}
+    finally{lock.current=false;setBusy(false);setBusyAction('')}
   }
   const submit=e=>{
     e.preventDefault()
@@ -1064,7 +1064,7 @@ function AuthScreen() {
         const {error}=await supabase.auth.signInWithPassword({email:cleanEmail,password})
         if(error)setMessage(isOfflineError(error)||error.name==='AuthRetryableFetchError'?'Sign-in could not connect. Check your connection and try again.':error.message)
       }
-    })
+    },mode)
   }
   const startGuest=()=>request(async()=>{
     if(!guestEntryEnabled)return
@@ -1109,7 +1109,7 @@ function AuthScreen() {
         <label htmlFor="workset-auth-password">Password</label>
         <div className="auth-password-row"><input id="workset-auth-password" type={showPassword?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} autoComplete={mode==='signin'?'current-password':'new-password'} minLength={mode==='signup'?10:undefined} aria-describedby={mode==='signup'?'auth-password-hint':undefined} disabled={busy} required/><button type="button" aria-label={showPassword?'Hide password':'Show password'} aria-pressed={showPassword} disabled={busy} onClick={()=>setShowPassword(v=>!v)}>{showPassword?'Hide':'Show'}</button></div>
         {mode==='signup'&&<small id="auth-password-hint">Use at least 10 characters. You'll confirm your email before getting started.</small>}
-        <button type="submit" className="primary" disabled={busy}>{busy?(mode==='signin'?'Signing in…':'Creating account…'):mode==='signin'?'Sign in':'Create account'}</button>
+        <button type="submit" className="primary" disabled={busy}>{busy?(busyAction==='signin'?'Signing in…':busyAction==='signup'?'Creating account…':'Working…'):mode==='signin'?'Sign in':'Create account'}</button>
       </form>
       {guestEntryEnabled&&<button type="button" className="wide-button" disabled={busy} onClick={startGuest}>Start training without verifying yet</button>}
       {mode==='signin'&&<button className="forgot-button visible-forgot" type="button" onClick={forgotPassword} disabled={busy}>Forgot password?</button>}
