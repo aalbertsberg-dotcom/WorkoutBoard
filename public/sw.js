@@ -66,7 +66,7 @@ self.addEventListener('fetch', event => {
 
   // Never cache REST/API replies, account data, query results or version.json.
   // OCR files are versioned, same-origin and cached only when scanning is requested.
-  const ocr=/^ocr-v6\/(?:worker\.min\.js|eng\.traineddata\.gz|tesseract-core(?:-simd)?(?:-lstm)?\.wasm(?:\.js)?)$/.test(relative)
+  const ocr=/^ocr-v6\/(?:worker\.min\.js|eng\.traineddata\.gz|eng-model\.bin|tesseract-core(?:-simd)?(?:-lstm)?\.wasm(?:\.js)?)$/.test(relative)
   if(!ocr&&!/^(?:assets\/[a-zA-Z0-9_./-]+\.(?:js|css|wasm)|manifest\.webmanifest|icon\.svg|workset-icon-v1-[a-zA-Z0-9-]+\.png)$/.test(relative))return
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE)
