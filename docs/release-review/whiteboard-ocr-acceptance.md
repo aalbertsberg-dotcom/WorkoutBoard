@@ -23,3 +23,7 @@ References for the pinned worker protocol:
 ## Data and privacy
 
 Only reviewed text can be saved/submitted via the existing paths. Unsaved preview text and metadata use the existing owner-scoped offline state key; photos, scan suggestions and review confirmation are not persisted. Existing manual draft remains unchanged until explicit application of scan instructions; metadata is retained. The user can clear the local preview explicitly. No migration, historical backfill, account deletion, guest cleanup or TestFlight changes.
+
+## Android packaging failure on 624b136
+
+Build, browser smoke (including real engine recognition), username SQL safety and unsigned iOS compile passed. Android debug compile passed, but the APK archive did not contain `assets/public/ocr-v6/eng.traineddata.gz` under the expected name, so verification stopped before emulator execution. Android packaging can transform gzip-suffixed assets. Native Vite builds now emit the original compressed model bytes under `eng-model.bin`; Android loads that name, while browser/iOS retain the existing gzip URL. Debug and signed release validation require the packaged worker, core and model bytes to match the build, verify the original model gzip integrity, and enforce the debug probe's presence/absence as appropriate. The actual native runtime check remains required; no failure is waived. No production deployment or database change.
