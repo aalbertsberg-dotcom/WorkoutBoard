@@ -43,6 +43,13 @@ try{
   await sleep(500)
  }
  assert.equal(ready,true,'Debug-only OCR probe did not load')
+ const phase=process.argv[2]
+ if(phase){
+  assert.ok(['seed','switch','verify'].includes(phase))
+  const result=await evaluate('window.runSecureSessionProbe('+JSON.stringify(phase)+')')
+  assert.deepEqual(result,{phase,passed:true})
+  console.log('Android secure storage phase passed: '+phase)
+ }else{
  for(const enhanced of [false,true]){
   const result=await evaluate('window.runBoardOcrProbe('+JSON.stringify({requireAndroid:true,enhanced})+')')
   console.log(JSON.stringify({mode:enhanced?'enhanced':'normal',...result}))
@@ -61,4 +68,5 @@ try{
  assert.equal(retry.error,undefined)
  assert.match(retry.text,/12\s+SQUATS/i)
  console.log('Android WebView retry passed')
+ }
 }finally{socket.close()}
