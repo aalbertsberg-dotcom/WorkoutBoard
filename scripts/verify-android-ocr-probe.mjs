@@ -9,7 +9,8 @@ for(let i=0;i<60;i++){
  await sleep(1000)
 }
 if(!target)throw Error('Installed Android WebView DevTools target unavailable')
-const socket=new WebSocket(target.webSocketDebuggerUrl)
+const debuggerUrl=new URL(target.webSocketDebuggerUrl);debuggerUrl.hostname='127.0.0.1'
+const socket=new WebSocket(debuggerUrl)
 await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true})})
 let id=0
 const requests=new Map()
