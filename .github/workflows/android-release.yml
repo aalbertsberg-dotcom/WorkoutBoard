@@ -122,6 +122,7 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk WorkSet.apk
           test -s WorkSet.apk
+          bash scripts/verify-android-ocr-assets.sh WorkSet.apk release
           SDK_BUILD_TOOLS="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/$(ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" | sort -V | tail -1)"
           SIGNATURE=$("$SDK_BUILD_TOOLS/apksigner" verify --verbose --print-certs WorkSet.apk)
           printf "%s\n" "$SIGNATURE"
