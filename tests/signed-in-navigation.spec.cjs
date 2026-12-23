@@ -1159,6 +1159,8 @@ test('Five equal navigation destinations fit on phone and desktop; Me is last',a
   const nav=mobile?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
   const buttons=nav.locator('button')
   await expect(buttons).toHaveCount(5)
+  // The cached Today preview deliberately holds navigation read-only until reconciliation.
+  await expect(buttons.last()).toBeEnabled({timeout:15000})
   expect(await buttons.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Today'),expect.stringContaining('Together'),expect.stringContaining('Plan'),expect.stringContaining('Board'),'Me']))
   await expect(buttons.last()).toHaveAccessibleName('Me')
   const boxes=await buttons.evaluateAll(items=>items.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,right:r.right,width:r.width,height:r.height,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}}))
@@ -3461,7 +3463,7 @@ test('Community uses published display name instead of generated handle and reta
  await expect(modal.getByRole('button',{name:'Friends',exact:true})).toBeDisabled()
  await modal.getByRole('button',{name:'More member actions'}).click()
  await modal.getByRole('button',{name:'Remove Friend'}).click()
- await page.getByRole('dialog',{name:'Confirm action'}).getByRole('button',{name:'Confirm',exact:true}).click()
+ await page.getByRole('alertdialog',{name:'Confirm action'}).getByRole('button',{name:'Confirm',exact:true}).click()
  await expect(modal.getByText('Friend removed.',{exact:true})).toBeVisible()
  await expect(modal.getByRole('button',{name:'Add Friend'})).toBeEnabled()
  await modal.getByRole('button',{name:'Close profile'}).click()
