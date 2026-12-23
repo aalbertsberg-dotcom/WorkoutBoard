@@ -10433,3 +10433,41 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .wod-studio .wod-scan-notice{margin:0;overflow-wrap:anywhere}
 .wod-studio .wod-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .wod-studio .wod-preview-heading button{width:auto;min-height:40px;padding:6px 10px}
+
+/* Admin detail header: the utility row never competes with the Back/title row. */
+.app .compact-app-header.header-admin{
+ display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:44px auto;gap:8px 10px;align-items:center;padding-bottom:10px
+}
+.app .header-admin>div:first-child{display:block;grid-column:1;grid-row:1;min-width:0}
+.app .header-admin>.ws-header-actions{grid-column:2;grid-row:1;justify-self:end;margin:0}
+.app .header-admin>.admin-header-detail{
+ grid-column:1/-1;grid-row:2;display:flex;align-items:center;gap:12px;min-width:0
+}
+.app .header-admin .admin-header-detail>.app-history-back{
+ display:inline-flex;align-items:center;justify-content:center;align-self:center;flex:0 0 auto;
+ margin:0;min-height:44px!important;padding:8px 12px!important;white-space:nowrap
+}
+.app .header-admin .admin-header-detail>h1{
+ position:static;flex:1 1 auto;min-width:0;margin:0;line-height:1.2;overflow-wrap:normal
+}
+.app .header-admin .app-history-back:focus-visible{outline:2px solid #b8df9d;outline-offset:2px}
+@media(min-width:701px){
+ .app .header-admin+.primary-nav{top:114px}
+}
+@media(max-width:355px){
+ .app .compact-app-header.header-admin{column-gap:5px}
+ .app .header-admin>.admin-header-detail{gap:10px}
+}
+/* Disabled account deletion is a neutral status, never an active danger action. */
+.app .account-deletion-disabled{border:1px solid #43536a;background:#192638;color:#d0dbea}
+.app .account-deletion-disabled h3,.app .account-deletion-disabled h4{margin:0;color:#dce6f2}
+.app .account-deletion-disabled p{margin:0;line-height:1.45;color:#b9c8d9}
+.app .account-deletion-disabled .deletion-disabled-label{
+ display:inline-flex;align-self:start;justify-self:start;width:max-content;max-width:100%;
+ border:1px solid #526176;border-radius:6px;padding:4px 8px;background:#2b3749;color:#d7e1ed;font-size:12px;font-weight:750
+}
+.app .account-deletion-disabled .deletion-disabled-button:disabled{
+ display:block;width:100%;min-height:44px;border:1px solid #526176;border-radius:10px;
+ background:#263344;color:#a9b7c8;font-weight:700;font-size:13px;padding:9px 12px;
+ opacity:1;cursor:not-allowed;box-shadow:none;transform:none
+}
