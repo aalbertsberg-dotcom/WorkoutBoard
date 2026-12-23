@@ -1,3 +1,4 @@
+import {profilePublicName,socialDisplayName} from './publicIdentity.js'
 import {communityDiagnosticMessage} from './communityWorkoutShare.js'
 import UsernameFriendPanel from './UsernameFriendPanel.jsx'
 import {useInitialUsername} from './useInitialUsername.js'
@@ -3095,7 +3096,7 @@ function App() {
         setTogetherMessage('No open session found with that code.')
         return
       }
-      const displayName=profile?.display_name||session.user.email?.split('@')[0]||'You'
+      const displayName=socialDisplayName(profile?.display_name)
       const {error:joinError}=await supabase.from('session_participants').upsert({
         session_id:found.id,
         user_id:session.user.id,
@@ -3238,7 +3239,7 @@ function App() {
       const other={
         friendship_id:row.id,
         user_id:requesterIsMe?row.addressee_user_id:row.requester_user_id,
-        display_name:requesterIsMe?row.addressee_display_name:row.requester_display_name,
+        display_name:socialDisplayName(requesterIsMe?row.addressee_display_name:row.requester_display_name),
         status:row.status,
         created_at:row.created_at,
       }
@@ -3280,11 +3281,11 @@ function App() {
     const result=data?.[0]
     setFriendEmail('')
     if(result?.friendship_status==='accepted'){
-      setFriendMessage((result.friend_display_name||'That user')+' is now in your friends.')
+      setFriendMessage(socialDisplayName(result.friend_display_name,'That user')+' is now in your friends.')
       setFriendAddOpen(false)
     }else{
       const emailStatus=await attemptWorksetInviteEmail('friend_request',result?.friendship_id)
-      setFriendMessage('Friend request sent to '+(result?.friend_display_name||email)+'. '+emailStatus)
+      setFriendMessage('Friend request sent to '+socialDisplayName(result?.friend_display_name)+'. '+emailStatus)
     }
     await refreshFriends()
   }
@@ -3369,7 +3370,7 @@ function App() {
       target_email:email,
     })
     if(error){setTogetherMessage(error.message);return}
-    const person=data?.[0]?.recipient_display_name||email
+    const person=socialDisplayName(data?.[0]?.recipient_display_name)
     setInviteEmail('')
     const emailStatus=await attemptWorksetInviteEmail('live_invite',data?.[0]?.invite_id)
     setTogetherMessage('Invite sent to '+person+'. '+emailStatus)
@@ -3623,7 +3624,7 @@ function App() {
       try{await supabase.from('community_activity').upsert({
         user_id:session.user.id,
         training_session_id:durableSession.id,
-        display_name:profile?.community_display_name || profile?.display_name || session.user.email?.split('@')[0] || 'Member',
+        display_name:profilePublicName(profile)||'Member',
         activity_date:localDateKey(),
         title:lift + ' Day',
         summary:{
@@ -3888,7 +3889,7 @@ function App() {
       return
     }
 
-    const displayName = profile?.display_name || session.user.email?.split('@')[0] || 'You'
+    const displayName = socialDisplayName(profile?.display_name)
     await supabase.from('session_participants').insert({
       session_id:created.id,
       user_id:session.user.id,
@@ -3947,7 +3948,7 @@ function App() {
       return
     }
 
-    const displayName = profile?.display_name || session.user.email?.split('@')[0] || 'You'
+    const displayName = socialDisplayName(profile?.display_name)
     const {error:joinError} = await supabase.from('session_participants').upsert({
       session_id:found.id,
       user_id:session.user.id,
@@ -4153,7 +4154,7 @@ function App() {
       if(!error) created=data
     }
     if(!created){setTogetherMessage('Could not create repeat session. Try again.');return}
-    const displayName=profile?.display_name||session.user.email?.split('@')[0]||'You'
+    const displayName=socialDisplayName(profile?.display_name)
     await supabase.from('session_participants').insert({session_id:created.id,user_id:session.user.id,display_name:displayName})
     const priorHostResult=sessionResults.find(result=>result.user_id===activeSession.host_user_id)
     if(priorHostResult?.workout?.shared_template){
@@ -4181,7 +4182,7 @@ function App() {
 
   const secondary = plan.secondary
   const secondaryTarget = secondary?.pct != null ? targetWeight(tm,secondary.pct,workoutProgram.basis,classic531TrainingMaxOffset(workoutProgramId,week,lift)) : null
-  const displayName = profile?.display_name || session?.user?.email?.split('@')[0] || 'You'
+  const displayName = socialDisplayName(profile?.display_name,'You')
   const ownSessionResult = sessionResults.find(result => result.user_id === session?.user?.id)
   const sharedHostResult = activeSession ? sessionResults.find(result => result.user_id === activeSession.host_user_id) : null
   const sharedMeta = sharedHostResult?.workout?.shared_meta || null
@@ -4231,7 +4232,7 @@ function App() {
               <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h3m2 0h3m-8 3h3"/></svg>
             </button>
             {!isGuestAccount(session.user)&&<>
-            <InboxBell session={session} onOpenInbox={openMeInbox}/>
+            <InboxBell session={session} people={[...friends,...incomingFriendRequests,...outgoingFriendRequests]} onOpenInbox={openMeInbox}/>
             <button type="button" className="ws-messages-header-button" title="Messages"
               aria-label="Open messages" onClick={()=>openMeInbox({view:'messages'})}>
               <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"
@@ -4811,7 +4812,7 @@ function App() {
             ) : togetherView==='feed' ? (
               <>
               <button type="button" className="community-wod-entry" aria-label="Workout of the Day" onClick={openDailyWorkout}><strong>★ Workout of the Day</strong><small>Today's shared workout ›</small></button>
-              <LiveSessionRecaps session={session}/>
+              <LiveSessionRecaps session={session} profile={profile}/>
               <PlatformProgress
                 view="community"
                 session={session}
@@ -4845,7 +4846,7 @@ function App() {
                   <div className="section-heading"><div><span className="card-label">INVITES</span><h3>Workout invitations</h3></div><b>{incomingTogetherInvites.length}</b></div>
                   <div className="together-invite-list">
                     {incomingTogetherInvites.map(invite=><article key={invite.id}>
-                      <div><strong>{invite.sender_display_name}</strong><span>invited you to train together</span></div>
+                      <div><strong>{socialDisplayName(invite.sender_display_name)}</strong><span>invited you to train together</span></div>
                       <div>
                         <button type="button" className="secondary-action" onClick={()=>respondTogetherInvite(invite,'declined')}>Dismiss</button>
                         <button type="button" className="primary-action" onClick={()=>respondTogetherInvite(invite,'accepted')}>Join</button>
@@ -4881,7 +4882,7 @@ function App() {
                   </div>:<p className="helper-text">No Workset friends yet. Add someone by their exact username or email.</p>}
 
                   {friendAddOpen&&<div className="friend-add-panel">
-                    <UsernameFriendPanel key={session.user.id} session={session} onChanged={refreshFriends}/>
+                    <UsernameFriendPanel key={session.user.id} session={session} displayName={profile?.display_name} onChanged={refreshFriends}/>
                     <h4 className="friend-email-heading">Or find by email</h4>
                     <label><span>Friend's email</span><input type="email" value={friendEmail} onChange={e=>{setFriendEmail(e.target.value);setFriendInviteAddress('');setFriendMessage('')}} placeholder="name@example.com"/></label>
                     <div><button type="button" className="secondary-action" onClick={()=>{setFriendAddOpen(false);setFriendEmail('');setFriendMessage('');setFriendInviteAddress('')}}>Cancel</button><button type="button" className="primary-action" onClick={requestWorksetFriend}>Find friend</button></div>
@@ -5037,7 +5038,7 @@ function App() {
                       return (
                         <div className="partner-row" key={person.user_id}>
                           <div>
-                            <strong>{person.display_name}{person.user_id === session.user.id ? ' (You)' : ''}</strong>
+                            <strong>{person.user_id===session.user.id?socialDisplayName(profile?.display_name,'You'):socialDisplayName(person.display_name)}{person.user_id === session.user.id ? ' (You)' : ''}</strong>
                             <span>{result?.completed_at ? 'Finished' : result ? 'Working' : 'Not started'}</span>
                           </div>
                           <div>
