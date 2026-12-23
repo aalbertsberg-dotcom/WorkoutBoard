@@ -8,7 +8,7 @@ async function expandTodayCompleted(page){
  if(!await sheet.isVisible())await pill.click()
  await expect(sheet).toBeVisible()
 }
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0,communityGeneratedIdentity=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted,withGuest,seedAuthOnce})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -342,7 +342,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       return
     }
     if(withCommunity&&url.includes('/rpc/workset_community_members')){
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([{post_id:'community-test-post',user_id:peerId,username:'community-teammate',status:communityRelationship}])});return
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([{post_id:'community-test-post',user_id:peerId,username:communityGeneratedIdentity?'member-1ae4d9f1186844d5':'community-teammate',status:communityRelationship}])});return
     }
     if(withCommunity&&url.includes('/rpc/workset_community_friend')){
       const {p_post,p_peer,p_action}=req.postDataJSON()
@@ -353,12 +353,12 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       if(p_action==='accept'&&communityRelationship==='incoming')communityRelationship='accepted'
       if(p_action==='decline'&&communityRelationship==='incoming')communityRelationship='declined'
       if(p_action==='remove'&&communityRelationship==='accepted')communityRelationship='none'
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({post_id:p_post,user_id:p_peer,username:'community-teammate',status:communityRelationship})});return
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({post_id:p_post,user_id:p_peer,username:communityGeneratedIdentity?'member-1ae4d9f1186844d5':'community-teammate',status:communityRelationship})});return
     }
     if(withCommunity&&url.includes('/rest/v1/community_activity')){
       if(method==='DELETE'){communityWrites.push('delete');await route.fulfill({status:204,headers});return}
       if(communityDelay)await new Promise(resolve=>setTimeout(resolve,communityDelay))
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:'Member',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:communityGeneratedIdentity?'Andy':'Member',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
     }
     if(withCommunity&&url.includes('/rpc/workset_report_content')){
       const body=req.postDataJSON();expect(body.p_target).toBe('community-test-post');expect(body.p_expected_user).toBe(userId)
@@ -3162,6 +3162,9 @@ test('Verified member changes a seeded username, rejects conflicts and searches 
  const panel=page.getByRole('region',{name:'Find friends by username'})
  const own=panel.getByRole('region',{name:'Your username'})
  const search=panel.getByRole('region',{name:'Search by exact username'})
+ await expect(own.getByText('Display name:',{exact:false})).toContainText('Test Athlete')
+ await expect(own.getByText('@member-1234567890abcdef',{exact:true})).toBeHidden()
+ await own.getByText('Current assigned username',{exact:true}).click()
  await expect(own.getByText('@member-1234567890abcdef',{exact:true})).toBeVisible()
  await own.getByRole('button',{name:'Change',exact:true}).click()
  const input=own.getByLabel('New username')
@@ -3432,4 +3435,27 @@ test('Together transient read failure preserves service distinction and retry',a
  mode='ok'
  await page.getByRole('button',{name:'Retry Together'}).click()
  await expect(page.getByRole('button',{name:'Start together',exact:true})).toBeVisible()
+})
+
+test('Community uses published display name instead of generated handle and retains direct relationship actions',async({page})=>{
+ const {communityActions,setCommunityRelationship}=await signedIn(page,{withCommunity:true,communityGeneratedIdentity:true})
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ const card=page.locator('.community-feed').getByRole('button',{name:'Andy',exact:true})
+ await expect(card).toBeVisible()
+ await expect(page.locator('.community-feed')).not.toContainText('member-1ae4d9f1186844d5')
+ await card.click()
+ const modal=page.getByRole('dialog',{name:'Andy'})
+ await modal.getByRole('button',{name:'Add Friend'}).click()
+ await expect(modal.getByText('Request sent to Andy.',{exact:true})).toBeVisible()
+ await modal.getByRole('button',{name:'Cancel Request'}).click()
+ await expect(modal.getByRole('button',{name:'Add Friend'})).toBeEnabled()
+ await modal.getByRole('button',{name:'Close profile'}).click()
+ setCommunityRelationship('incoming')
+ await card.click()
+ await modal.getByRole('button',{name:'Decline',exact:true}).click()
+ await expect(modal.getByText('Friend request declined.',{exact:true})).toBeVisible()
+ await modal.getByRole('button',{name:'Close profile'}).click()
+ expect(communityActions.filter(x=>x!=='status')).toEqual(['send','cancel','decline'])
+ await expect(page.getByText('Or find by email')).toHaveCount(0)
 })
