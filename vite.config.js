@@ -50,6 +50,8 @@ export default defineConfig({
       },
     },
   ],
+  // This entry is only packaged in the isolated Android debug validation build.
+  ...(process.env.WORKSET_ANDROID_OCR_PROBE==='true'?{build:{rollupOptions:{input:{main:resolve('index.html'),ocrProbe:resolve('ocr-engine-probe.html')}}}}:{}),
   define:{
     __WORKSET_BUILD_ID__:JSON.stringify(buildId),
     __WORKSET_APP_VERSION__:JSON.stringify(pkg.version),
