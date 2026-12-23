@@ -108,13 +108,23 @@ adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
 [ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1 ]
-adb shell am start -n com.workset.mobile/.MainActivity
-pid=''
-for attempt in $(seq 1 60); do
-  pid="$(adb shell pidof com.workset.mobile | tr -d '\r' | awk '{print $1}' || true)"
-  [ -n "$pid" ] && break
-  sleep 1
-done
-test -n "$pid"
-adb forward tcp:9222 "localabstract:webview_devtools_remote_$pid"
+launch_probe(){
+  adb shell am start -W -n com.workset.mobile/.MainActivity
+  local pid=''
+  for attempt in $(seq 1 60); do
+    pid="$(adb shell pidof com.workset.mobile | tr -d '\r' | awk '{print $1}' || true)"
+    [ -n "$pid" ] && break
+    sleep 1
+  done
+  test -n "$pid"
+  adb forward tcp:9222 "localabstract:webview_devtools_remote_$pid"
+}
+launch_probe
 node scripts/verify-android-ocr-probe.mjs
+node scripts/verify-android-ocr-probe.mjs seed
+adb shell am force-stop com.workset.mobile
+launch_probe
+node scripts/verify-android-ocr-probe.mjs switch
+adb shell am force-stop com.workset.mobile
+launch_probe
+node scripts/verify-android-ocr-probe.mjs verify
