@@ -2189,6 +2189,10 @@ test('Startup stalled read restores last known workout snapshot within a bounded
  try{
   await page.reload()
   await expect(page.getByRole('region',{name:'Saved Today preview'})).toBeVisible({timeout:5000})
+  const preview=page.getByRole('region',{name:'Saved Today preview'})
+  await expect(preview.getByRole('button',{name:/Free workout/})).toBeDisabled()
+  await expect(preview.getByRole('button',{name:/Workout of the Day/})).toBeVisible()
+  await expect(page.getByRole('navigation',{name:'Workset mobile navigation'})).toBeVisible()
   await expect(page.locator('.app-header h1')).toHaveText('Today')
   await expect(page.getByText('Loading your workouts…',{exact:true})).toHaveCount(0)
   await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
@@ -3361,4 +3365,54 @@ test('Whiteboard editor stays mounted when a delayed cards read finishes',async(
   await expect(instructions).toHaveValue('Keep these edits during the cards read')
   await expect(instructions).toHaveAttribute('data-editor-instance','original')
  }finally{release()}
+})
+
+test('Offline cold startup uses the owned saved Today and Together recovers on reconnect',async({page})=>{
+ test.setTimeout(45000)
+ await signedIn(page,{withStrengthSession:true})
+ const nav=page.getByRole('navigation',{name:'Workset mobile navigation'})
+ await expect(nav.getByRole('button',{name:'Today',exact:true})).toBeEnabled()
+ const key='workset-offline-state-v1:'+userId+':app-core'
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
+ // Mock the WebView connectivity signal without preventing the local dev shell
+ // from loading. The separate production service-worker regression tests real offline assets.
+ await page.addInitScript(()=>{
+  window.__worksetTestOffline=true
+  Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>!window.__worksetTestOffline})
+ })
+ let offlinePlanReads=0
+ await page.route(url=>url.pathname.endsWith('/rest/v1/planned_workouts'),async route=>{
+  if(await page.evaluate(()=>navigator.onLine===false))offlinePlanReads++
+  await route.fallback()
+ })
+ await page.reload()
+ await expect(nav.getByRole('button',{name:'Today',exact:true})).toBeEnabled({timeout:5000})
+ expect(offlinePlanReads).toBe(0)
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
+ await nav.getByRole('button',{name:'Together',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Together is offline'})).toBeVisible()
+ await expect(page.getByText('Enable Workout Together',{exact:true})).toHaveCount(0)
+ await page.evaluate(()=>{window.__worksetTestOffline=false;window.dispatchEvent(new Event('online'))})
+ await expect(page.getByRole('button',{name:'Start together',exact:true})).toBeVisible({timeout:15000})
+})
+
+test('Together transient read failure preserves service distinction and retry',async({page})=>{
+ await signedIn(page)
+ await page.getByRole('navigation',{name:'Workset mobile navigation'}).getByRole('button',{name:'Together',exact:true}).click()
+ await expect(page.getByRole('button',{name:'Start together',exact:true})).toBeVisible()
+ let mode='network'
+ await page.route(url=>url.pathname.endsWith('/rest/v1/together_invites'),async route=>{
+  if(route.request().method()!=='GET'||mode==='ok')return route.fallback()
+  if(mode==='network')return route.abort('failed')
+  return route.fulfill({status:404,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({code:'PGRST205',message:'Table not found in schema cache'})})
+ })
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+ await expect(page.getByRole('heading',{name:'Together is offline'})).toBeVisible({timeout:15000})
+ mode='schema'
+ await page.getByRole('button',{name:'Retry Together'}).click()
+ await expect(page.getByRole('heading',{name:'Together is temporarily unavailable'})).toBeVisible()
+ await expect(page.getByText('Enable Workout Together',{exact:true})).toHaveCount(0)
+ mode='ok'
+ await page.getByRole('button',{name:'Retry Together'}).click()
+ await expect(page.getByRole('button',{name:'Start together',exact:true})).toBeVisible()
 })
