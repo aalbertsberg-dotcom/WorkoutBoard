@@ -17,6 +17,11 @@ on:
       - 'package-lock.json'
       - 'capacitor.config.json'
       - 'native/**'
+      - 'vite.config.js'
+      - 'ocr-engine-probe.html'
+      - 'tests/fixtures/ocr-engine-probe.js'
+      - 'scripts/test-android-ocr-webview.sh'
+      - 'scripts/verify-android-ocr-probe.mjs'
       - 'scripts/configure-ios.sh'
       - 'scripts/install-ios-privacy.rb'
       - 'scripts/verify-ios-privacy.py'
@@ -47,7 +52,7 @@ jobs:
             # ARM64 allocation previously failed before starting any steps.
             os: macos-15-intel
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v6
         with:
@@ -68,6 +73,7 @@ jobs:
         run: npm run build:native
         env:
           WORKSET_NATIVE_BUILD: 'true'
+          WORKSET_ANDROID_OCR_PROBE: ${{ matrix.platform == 'android' && 'true' || 'false' }}
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_workset_native_validation_only
           VITE_PUBLIC_APP_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
@@ -92,6 +98,9 @@ jobs:
         if: matrix.platform == 'android'
         working-directory: android
         run: bash ../scripts/run-android-gradle.sh assembleDebug
+      - name: Exercise real installed Android OCR normal, enhanced, cancel and retry offline
+        if: matrix.platform == 'android'
+        run: bash scripts/test-android-ocr-webview.sh
       - name: Inventory lockfile-pinned iOS required-reason API candidates
         if: matrix.platform == 'ios'
         run: python3 scripts/audit-ios-required-reasons.py
