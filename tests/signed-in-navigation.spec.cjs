@@ -2192,7 +2192,7 @@ test('Startup stalled read restores last known workout snapshot within a bounded
   const preview=page.getByRole('region',{name:'Saved Today preview'})
   await expect(preview.getByRole('button',{name:/Free workout/})).toBeDisabled()
   await expect(preview.getByRole('button',{name:/Workout of the Day/})).toBeVisible()
-  await expect(page.getByRole('navigation',{name:'Workset mobile navigation'})).toBeVisible()
+  await expect(page.locator('nav.primary-nav:visible, nav.app-level-mobile-nav:visible').first()).toBeVisible()
   await expect(page.locator('.app-header h1')).toHaveText('Today')
   await expect(page.getByText('Loading your workouts…',{exact:true})).toHaveCount(0)
   await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
@@ -3370,7 +3370,7 @@ test('Whiteboard editor stays mounted when a delayed cards read finishes',async(
 test('Offline cold startup uses the owned saved Today and Together recovers on reconnect',async({page})=>{
  test.setTimeout(45000)
  await signedIn(page,{withStrengthSession:true})
- const nav=page.getByRole('navigation',{name:'Workset mobile navigation'})
+ const nav=page.locator('nav.primary-nav:visible, nav.app-level-mobile-nav:visible').first()
  await expect(nav.getByRole('button',{name:'Today',exact:true})).toBeEnabled()
  const key='workset-offline-state-v1:'+userId+':app-core'
  await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
@@ -3399,7 +3399,7 @@ test('Offline cold startup uses the owned saved Today and Together recovers on r
 
 test('Together transient read failure preserves service distinction and retry',async({page})=>{
  await signedIn(page)
- await page.getByRole('navigation',{name:'Workset mobile navigation'}).getByRole('button',{name:'Together',exact:true}).click()
+ await page.locator('nav.primary-nav:visible, nav.app-level-mobile-nav:visible').first().getByRole('button',{name:'Together',exact:true}).click()
  await expect(page.getByRole('button',{name:'Start together',exact:true})).toBeVisible()
  let mode='network'
  await page.route(url=>url.pathname.endsWith('/rest/v1/together_invites'),async route=>{
