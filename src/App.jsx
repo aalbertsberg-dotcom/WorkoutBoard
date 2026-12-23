@@ -1246,6 +1246,7 @@ function StartupTodayShell({userId}){
   return <>
     <main className="app startup-today-shell">
       <header className="app-header compact-app-header header-today"><div><div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/><span>Work<b>set</b></span></div><h1>Today</h1></div><div className="ws-header-actions startup-header-placeholder" aria-hidden="true">{['◷','▦','♧','▤'].map((icon,i)=><span key={i}>{icon}</span>)}</div></header>
+      <nav className="primary-nav">{[['●','Today'],['⇄','Together'],['▦','Plan'],['□','Board'],['♙','Me']].map(([icon,label])=><button key={label} type="button" disabled className={label==='Today'?'active':''} aria-current={label==='Today'?'page':undefined}><b>{icon}</b><span>{label}</span></button>)}</nav>
       <section className="page-section tracked-today-state" aria-label="Saved Today preview" aria-busy="true">
         <section className="today-choice-screen">
           <div className="today-choice-heading"><div className="today-heading-row"><h2>What are we doing today?</h2>{snapshot.completed.length>0&&<span className="today-completion-pill">✓ {snapshot.completed.length} completed</span>}</div>
