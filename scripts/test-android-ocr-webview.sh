@@ -46,9 +46,36 @@ test -x "$sdk/emulator/emulator"
 ldd "$sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64" | grep 'not found' || true
 "$sdk/emulator/emulator" -version
 "$sdk/emulator/emulator" -accel-check
-printf 'no\n' | "$avdmanager" create avd --force --name workset_ocr --package "$image"
+# avdmanager and emulator must agree on both the AVD locator and data
+# directory. Older SDK tools and hosted runner defaults can otherwise
+# resolve different homes. Keep this disposable device isolated from HOME.
+avd_root="$(mktemp -d "${RUNNER_TEMP:-/tmp}/workset-ocr-avd.XXXXXX")"
+export ANDROID_USER_HOME="$avd_root"
+export ANDROID_EMULATOR_HOME="$avd_root"
+export ANDROID_AVD_HOME="$avd_root/avd"
+unset ANDROID_SDK_HOME
+mkdir -p "$ANDROID_AVD_HOME"
+avd_name=workset_ocr
+avd_path="$ANDROID_AVD_HOME/$avd_name.avd"
+echo "Creating AVD $avd_name at $avd_path"
+"$avdmanager" create avd --force --name "$avd_name" --package "$image" --path "$avd_path" <<< 'no'
+# Confirm the real generated config and name registration. Do not wait for
+# adb when the virtual device was never created or is not discoverable.
+if [ ! -s "$ANDROID_AVD_HOME/$avd_name.ini" ] || [ ! -s "$avd_path/config.ini" ]; then
+  echo 'AVD creation did not produce the expected locator and configuration'
+  find "$avd_root" -maxdepth 4 -type f -name '*.ini' -print
+  "$avdmanager" list avd
+  exit 1
+fi
+echo 'Generated AVD locator:'
+cat "$ANDROID_AVD_HOME/$avd_name.ini"
+available="$("$sdk/emulator/emulator" -list-avds)"
+printf 'Emulator sees AVDs:\n%s\n' "$available"
+grep -Fxq "$avd_name" <<< "$available" || { echo 'Created AVD is not visible to emulator'; exit 1; }
 log="${RUNNER_TEMP:-/tmp}/workset-ocr-emulator.log"
-"$sdk/emulator/emulator" -avd workset_ocr -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$log" 2>&1 &
+# Pin the transport so readiness and installation target this instance only.
+export ANDROID_SERIAL=emulator-5554
+"$sdk/emulator/emulator" -avd "$avd_name" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$log" 2>&1 &
 emulator_pid=$!
 cleanup(){
   status=$?
@@ -61,12 +88,19 @@ cleanup(){
   kill "$emulator_pid" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-timeout 240 adb wait-for-device
-for attempt in $(seq 1 120); do
-  if [ "$(adb shell getprop sys.boot_completed | tr -d '\r' || true)" = 1 ]; then break; fi
-  if [ "$attempt" = 120 ]; then echo 'Emulator boot timed out'; exit 1; fi
+adb start-server
+deadline=$((SECONDS + 480))
+while :; do
+  kill -0 "$emulator_pid" 2>/dev/null || { echo 'Emulator exited before Android boot completed'; exit 1; }
+  if [ "$(timeout 5 adb get-state 2>/dev/null || true)" = device ] &&
+     [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+    echo 'Android emulator boot completed'
+    break
+  fi
+  if [ "$SECONDS" -ge "$deadline" ]; then echo 'Emulator boot timed out'; exit 1; fi
   sleep 2
 done
+adb shell dumpsys webviewupdate
 adb shell input keyevent 82 || true
 adb install -r "$apk"
 # The installed app must not require internet for its packaged OCR assets.
