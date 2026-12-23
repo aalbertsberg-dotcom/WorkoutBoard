@@ -3575,3 +3575,111 @@ test('Admin Back matches detail controls without overlapping header utilities or
  await expect(page.locator('.app-header h1')).toHaveText('Me')
  expect(requests).toEqual([])
 })
+
+test('Community refresh does not wait on personal history, coalesces focus, and distinguishes offline and empty states',async({page,context})=>{
+ await signedIn(page,{withCommunity:true,communityDelay:650})
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ let historyReads=0,feedReads=0,empty=false,fail=false
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+ await page.route(url=>url.pathname.endsWith('/rest/v1/body_measurements')||url.pathname.endsWith('/rest/v1/one_rep_max_history'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  historyReads++
+  await route.fulfill({status:503,headers,contentType:'application/json',body:'{"message":"Personal history unavailable"}'})
+ })
+ await page.route(url=>url.pathname.endsWith('/rest/v1/community_activity'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  feedReads++
+  await new Promise(resolve=>setTimeout(resolve,900))
+  await route.fulfill({status:fail?503:200,headers,contentType:'application/json',body:fail?'{"message":"Feed unavailable"}':JSON.stringify(empty?[]:[{id:'community-test-post',user_id:'00000000-0000-4000-8000-000000000302',display_name:'Member',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])})
+ })
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ const feed=page.locator('.community-feed')
+ await expect(feed).toHaveAttribute('aria-busy','true')
+ await expect(feed).not.toContainText('No community workouts yet')
+ await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('pageshow'))})
+ await expect(feed.getByText('Bench day')).toBeVisible()
+ expect(historyReads).toBe(0)
+ expect(feedReads).toBe(1)
+ await context.setOffline(true)
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
+ await expect(feed).toContainText('Reconnect to view current community posts')
+ await expect(feed.getByText('Bench day')).toHaveCount(0)
+ await expect(feed).not.toContainText('No community workouts yet')
+ fail=true
+ await context.setOffline(false)
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+ await expect(page.getByText('Community could not be loaded.',{exact:false})).toBeVisible({timeout:15000})
+ await expect(feed).not.toContainText('No community workouts yet')
+ fail=false;empty=true
+ await page.getByRole('button',{name:'Retry feed',exact:true}).click()
+ await expect(feed).toContainText('No community workouts yet')
+ empty=false
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect(feed.getByText('Bench day')).toBeVisible()
+})
+
+test('Explicit account switch signs out locally, shows slow sign-in feedback and restores only the new web session',async({page})=>{
+ test.setTimeout(55000)
+ await signedIn(page,{withAdmin:true,seedAuthOnce:true})
+ const ownerB='00000000-0000-4000-8000-000000000093'
+ const identityB={id:ownerB,aud:'authenticated',role:'authenticated',email:'second@example.test',email_confirmed_at:'2026-01-01T00:00:00Z',is_anonymous:false,user_metadata:{},app_metadata:{}}
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+ const json=(route,data,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(data)})
+ let logoutScope=null,attempts=0,second=false
+ await page.route(url=>url.pathname==='/auth/v1/logout',async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  logoutScope=new URL(route.request().url()).searchParams.get('scope')
+  return route.fulfill({status:204,headers})
+ })
+ await page.route(url=>url.pathname==='/auth/v1/token'&&url.searchParams.get('grant_type')==='password',async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  attempts++
+  if(attempts===1)return json(route,{code:'invalid_credentials',message:'Invalid login credentials'},400)
+  await new Promise(resolve=>setTimeout(resolve,4500))
+  second=true
+  return json(route,{access_token:'e2e.mock.second',refresh_token:'e2e-second-refresh',expires_in:86400,token_type:'bearer',user:identityB})
+ })
+ await page.route(url=>url.pathname==='/auth/v1/user',async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(!second)return route.fallback()
+  return json(route,identityB)
+ })
+ await page.route(url=>url.pathname.endsWith('/rest/v1/profiles')||url.pathname.endsWith('/rpc/is_workout_admin'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(!second)return route.fallback()
+  if(route.request().url().includes('/rpc/'))return json(route,false)
+  const row={id:ownerB,display_name:'Second Athlete',active_program:'andy-hybrid-12',current_week:1,community_opt_in:false,community_share_bodyweight:false}
+  return json(route,(route.request().headers()['accept']||'').includes('application/vnd.pgrst.object+json')?row:[row])
+ })
+ const readOwner=()=>page.evaluate(()=>{
+  const key=['4174','4175'].includes(location.port)?'sb-127-auth-token':'sb-example-auth-token'
+  return JSON.parse(localStorage.getItem(key)||'null')?.user?.id||null
+ })
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Test Athlete',exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Sign out',exact:true}).click()
+ await page.getByRole('alertdialog',{name:'Sign out?'}).getByRole('button',{name:'Sign out',exact:true}).click()
+ const form=page.getByRole('form',{name:'Sign in form'})
+ await expect(form).toBeVisible()
+ expect(logoutScope).toBe('local')
+ expect(await readOwner()).toBeNull()
+ await form.getByLabel('Email').fill('second@example.test')
+ await form.getByLabel('Password',{exact:true}).fill('synthetic-test-password')
+ await form.getByRole('button',{name:'Sign in',exact:true}).click()
+ await expect(page.getByText('Invalid login credentials',{exact:false})).toBeVisible()
+ await form.getByRole('button',{name:'Sign in',exact:true}).click()
+ await expect(form.getByRole('button',{name:'Signing in…'})).toBeDisabled()
+ await expect(page.getByText('This is taking longer than expected.',{exact:false})).toBeVisible({timeout:7000})
+ await expect(page.locator('.app-header')).toBeVisible({timeout:15000})
+ expect(await readOwner()).toBe(ownerB)
+ expect(attempts).toBe(2)
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Second Athlete',exact:true})).toBeVisible()
+ await expect(page.getByRole('button',{name:/Administration/})).toHaveCount(0)
+ await page.reload()
+ await expect(page.locator('.app-header')).toBeVisible({timeout:15000})
+ expect(await readOwner()).toBe(ownerB)
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Second Athlete',exact:true})).toBeVisible()
+ await expect(form).toHaveCount(0)
+})
