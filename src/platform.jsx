@@ -2298,7 +2298,7 @@ export function AdminPanel({ programs }) {
     const totalWorkouts=users.reduce((sum,u)=>sum+Number(u.workout_count||0),0)
     return <section className="page-section">
       <AdminDashboardSummary />
-      <AdminDeletionRequests />
+      {deletionPreviewEnabled?<AdminDeletionRequests />:<section className="simple-card account-deletion-disabled" aria-label="Account deletion requests"><h3>Account deletion requests</h3><p className="deletion-disabled-label">Not enabled in production</p><p id="admin-deletion-queue-disabled-note">Account deletion review and fulfillment are unavailable in production.</p><button type="button" className="deletion-disabled-button" disabled aria-describedby="admin-deletion-queue-disabled-note">Load deletion requests</button></section>}
       <AdminContentReports />
       <section className="summary-grid"><div><span>Users</span><strong>{users.length}</strong></div><div><span>Completed workouts</span><strong>{totalWorkouts}</strong></div></section>
       <section className="simple-card admin-feedback-inbox">
@@ -2376,7 +2376,7 @@ export function AdminPanel({ programs }) {
       <button className="danger-button" onClick={resetUserTraining}>Reset workouts + 1RMs</button>
     </section>
 
-    <section className="simple-card danger-card"><h3>Delete user</h3><p>{deletionPreviewEnabled?'Staging only: requests require operator fulfillment.':'Deletion fulfillment is not enabled in production.'}</p><button type="button" className="danger-button" disabled={!deletionPreviewEnabled||deleteBusy} onClick={requestAdminDeletion}>Request user deletion</button></section>
+    {deletionPreviewEnabled?<section className="simple-card danger-card"><h3>Delete user</h3><p>Staging only: requests require operator fulfillment.</p><button type="button" className="danger-button" disabled={deleteBusy} onClick={requestAdminDeletion}>Request user deletion</button></section>:<section className="simple-card account-deletion-disabled" aria-label="Delete user"><h3>Delete user</h3><p className="deletion-disabled-label">Not enabled in production</p><p id="admin-deletion-disabled-note">Account deletion requests and fulfillment are disabled. No account can be deleted here.</p><button type="button" className="deletion-disabled-button" disabled aria-describedby="admin-deletion-disabled-note">Request user deletion</button></section>}
     {editSession&&<section className="builder-card session-editor">
       <span className="card-label">EDIT COMPLETED SESSION</span>
       <label>Title<input value={editSession.title||''} onChange={e=>setEditSession(v=>({...v,title:e.target.value}))}/></label>
