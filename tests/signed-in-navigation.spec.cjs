@@ -3321,7 +3321,7 @@ test('Whiteboard mobile editor survives keyboard-like resize, blur, scroll, pare
  await instructions.scrollIntoViewIfNeeded()
  await instructions.focus()
  await page.setViewportSize({width:390,height:475})
- await instructions.press('End')
+ await instructions.evaluate(el=>el.setSelectionRange(el.value.length,el.value.length))
  await instructions.pressSequentially(', 8 wall balls')
  await instructions.evaluate(el=>el.blur())
  await page.setViewportSize({width:390,height:844})
@@ -3341,7 +3341,7 @@ test('Whiteboard editor stays mounted when a delayed cards read finishes',async(
  let release,started
  const pending=new Promise(resolve=>{release=resolve})
  const requested=new Promise(resolve=>{started=resolve})
- await page.route(/\\/rest\\/v1\\/whiteboard_notes(?:\\?|$)/,async route=>{
+ await page.route(url=>url.pathname.endsWith('/rest/v1/whiteboard_notes'),async route=>{
   const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
   started()
