@@ -2079,7 +2079,7 @@ function App() {
     return ()=>{mounted=false;supabase.removeChannel(channel)}
   },[session?.user?.id,isAdmin])
 
-  const loadOpenSession = async userId => {
+  const loadOpenSession = async (userId,isCurrent=()=>true) => {
     if(navigator.onLine===false||localOnly||!rawSessionRef.current?.access_token||workoutReadOwnerRef.current!==userId)return
     const {data:memberships,error} = await supabase
       .from('session_participants')
@@ -2088,7 +2088,7 @@ function App() {
       .order('joined_at',{ascending:false})
       .limit(10)
 
-    if(workoutReadOwnerRef.current!==userId)return
+    if(!isCurrent()||workoutReadOwnerRef.current!==userId)return
     if(error||navigator.onLine===false||!memberships?.length)return
 
     const ids = memberships.map(item => item.session_id)
@@ -2100,7 +2100,7 @@ function App() {
       .order('created_at',{ascending:false})
       .limit(1)
 
-    if(workoutReadOwnerRef.current!==userId)return
+    if(!isCurrent()||workoutReadOwnerRef.current!==userId)return
     if (navigator.onLine!==false&&sessions?.[0]&&!selectedSharedSessionRef.current) setActiveSession(sessions[0])
   }
 
@@ -3343,14 +3343,19 @@ function App() {
   }
 
   useEffect(()=>{
-    if(!session?.user||!session.access_token||localOnly)return
+    if(!session?.user||!session.access_token||localOnly||dataLoading)return
     const userId=session.user.id
-    const reconnect=()=>{void loadOpenSession(userId).catch(()=>{})}
+    let live=true,revision=0
+    const reconnect=()=>{const request=++revision;void loadOpenSession(userId,()=>live&&request===revision).catch(()=>{})}
     window.addEventListener('online',reconnect)
-    // Also recover the open session when a tokenless offline launch reconnects.
+    // Recover an open session once on startup or on reconnect, not on every tab change.
     reconnect()
+    return()=>{live=false;window.removeEventListener('online',reconnect)}
+  },[session?.user?.id,Boolean(session?.access_token),localOnly,dataLoading])
+  useEffect(()=>{
+    if(!session?.user||!session.access_token||localOnly)return
     const stop=createVisiblePoll(refreshTogetherLobby,{intervalMs:activeTab==='together'?10000:30000})
-    return()=>{stop();window.removeEventListener('online',reconnect);lobbyRefreshGuard.current.invalidate()}
+    return()=>{stop();lobbyRefreshGuard.current.invalidate()}
   },[session?.user?.id,Boolean(session?.access_token),localOnly,activeTab,activeSession?.id])
 
   const sendTogetherInvite = async () => {
