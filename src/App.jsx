@@ -4517,7 +4517,7 @@ function App() {
 
                       <div className="tracked-next-workout">
                         <div className="tracked-next-label">
-                          {selectedIsNext?<b>NEXT</b>:<b className="alternate-day-badge">SELECTED</b>}
+                          {selectedChoice.completed?<b className="alternate-day-badge">✓ DONE</b>:selectedIsNext?<b>NEXT</b>:<b className="alternate-day-badge">SELECTED</b>}
                           <span>Week {selectedChoice.week} · Day {Number(selectedChoice.dayIndex||0)+1}</span>
                         </div>
                         <div className="tracked-next-content">
