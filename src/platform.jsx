@@ -338,12 +338,15 @@ export function PlatformProgress({
       timer=setTimeout(loadData,250)
     }
     const shared=e=>{if(e.detail?.userId===session.user.id&&e.detail?.outcome==='shared')refresh()}
+    const renamed=e=>{if(e.detail?.userId===session.user.id)refresh()}
+    window.addEventListener('workset:username-changed',renamed)
     window.addEventListener('workset:community-share-result',shared)
     window.addEventListener('focus',refresh)
     window.addEventListener('pageshow',refresh)
     document.addEventListener('visibilitychange',refresh)
     return ()=>{
       clearTimeout(timer)
+      window.removeEventListener('workset:username-changed',renamed)
       window.removeEventListener('workset:community-share-result',shared)
       window.removeEventListener('focus',refresh)
       window.removeEventListener('pageshow',refresh)
