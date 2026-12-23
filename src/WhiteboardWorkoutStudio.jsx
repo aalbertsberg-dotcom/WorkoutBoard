@@ -104,10 +104,10 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
   if(!suggestion||lock.current)return
   lock.current=true
   try{
-   if(!await confirmWorkset('Replace your current instructions with this scan transcription? Your entered name, format and duration are retained where set. Saved workouts will not change.',{title:'Use scan transcription',confirmLabel:'Use transcription',danger:false}))return
+   if(!await confirmWorkset('Replace your current instructions with this scan transcription? Your name, format and duration are retained. Saved workouts will not change.',{title:'Use scan transcription',confirmLabel:'Use transcription',danger:false}))return
    if(!mounted.current||editRevision.current!==at)return
    editRevision.current++
-   setDraft(v=>({...suggestion,title:v.title||suggestion.title,format:v.format!=='Other'?v.format:suggestion.format,minutes:v.minutes||suggestion.minutes}));setScanSuggestion(null);setReviewed(false)
+   setDraft(v=>({...v,steps:suggestion.steps}));setScanSuggestion(null);setReviewed(false)
    setScanNotice('Scan transcription applied. Review every instruction before continuing.')
   }finally{lock.current=false}
  }
