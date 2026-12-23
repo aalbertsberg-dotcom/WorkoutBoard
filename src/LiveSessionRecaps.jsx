@@ -1,8 +1,9 @@
+import {socialDisplayName} from './publicIdentity.js'
 import {useCallback,useEffect,useState} from 'react'
 import {supabase} from './supabase'
 
 // One live session = one persistent, updating recap visible to participants.
-export default function LiveSessionRecaps({session}){
+export default function LiveSessionRecaps({session,profile}){
   const userId=session?.user?.id
   const [open,setOpen]=useState(false)
   const [sessions,setSessions]=useState([])
@@ -59,7 +60,7 @@ export default function LiveSessionRecaps({session}){
       <div className="program-group-finishers">
         {participants.map(person=>{
           const result=finished.find(item=>item.user_id===person.user_id)
-          return <div key={person.user_id}><span>{result?'✓':'○'} {person.display_name}</span>
+          return <div key={person.user_id}><span>{result?'✓':'○'} {person.user_id===userId?socialDisplayName(profile?.display_name,socialDisplayName(person.display_name)):socialDisplayName(person.display_name)}</span>
             <small>{result?Number(result.total_volume||0).toLocaleString()+' lb volume':'Not finished'}</small></div>
         })}
       </div>
