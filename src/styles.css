@@ -10336,3 +10336,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 
 .startup-today-shell .page-section{display:grid;gap:12px}
 .wod-scan-transcription{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto;font:inherit}
+
+/* Preserve the real Today geometry while startup reconciliation holds writes. */
+.startup-today-shell .startup-today-grid button:disabled{opacity:1;cursor:default}
+.startup-header-placeholder>span{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;border:1px solid rgba(148,163,184,.22);color:rgba(203,213,225,.65);background:rgba(148,163,184,.08)}
