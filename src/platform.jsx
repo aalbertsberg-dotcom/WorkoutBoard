@@ -246,6 +246,7 @@ export function PlatformProgress({
   const [bodyweightSave,setBodyweightSave]=useState({owner:null,busy:false})
   const [communityLoadError,setCommunityLoadError]=useState(null)
   const communityLoadVersion=useRef(0)
+  const feedRequest=useRef(null)
   const [communityFeedState,setCommunityFeedState]=useState({owner:null,status:'loading'})
   const bodyweightReadVersion=useRef(0)
   const [bodyweightPreference,setBodyweightPreference]=useState({owner:null,value:null,status:'loading'})
@@ -253,13 +254,48 @@ export function PlatformProgress({
   const visibleCommunity=feedStatus==='ready'?community.filter(item=>profile?.community_opt_in||item.user_id!==session?.user?.id):[]
   const currentBodyweight=bodyweightPreference.owner===session?.user?.id?bodyweightPreference:{value:null,status:'loading'}
   const bodyweightConfirmed=currentBodyweight.status==='ready'&&typeof currentBodyweight.value==='boolean'
+  const loadFeed=async({force=false}={})=>{
+    const owner=session?.user?.id
+    if(!owner)return
+    if(!force&&feedRequest.current?.owner===owner)return
+    feedRequest.current?.controller.abort()
+    const controller=new AbortController(),request={owner,controller}
+    feedRequest.current=request
+    const version=++communityLoadVersion.current
+    const current=()=>version===communityLoadVersion.current&&bodyweightOwner.current===owner&&feedRequest.current===request
+    setCommunityLoadError(null);setCommunity([]);setCommunityMember(null)
+    if(navigator.onLine===false||!session.access_token){
+      setCommunityFeedState({owner,status:'offline'});feedRequest.current=null;return
+    }
+    setCommunityFeedState({owner,status:'loading'})
+    let timedOut=false
+    const timer=setTimeout(()=>{timedOut=true;controller.abort();if(current()){setCommunityFeedState({owner,status:'error'});setCommunityLoadError({stage:'feed',code:'UNKNOWN',category:'timeout'});feedRequest.current=null}},12000)
+    try{
+      const {data:posts,error}=await supabase.from('community_activity').select('*').order('created_at',{ascending:false}).limit(50).abortSignal(controller.signal)
+      if(error)throw error
+      if(!current()||controller.signal.aborted)return
+      if(!Array.isArray(posts))throw Error('Feed not confirmed')
+      let joined=[]
+      if(posts.length){
+        const {data:members,error:memberError}=await supabase.rpc('workset_community_members',{p_posts:posts.map(row=>row.id)}).abortSignal(controller.signal)
+        if(memberError)throw memberError
+        if(!Array.isArray(members))throw Error('Member visibility not confirmed')
+        joined=joinCommunityMembers(posts,members)
+      }
+      if(!current()||controller.signal.aborted)return
+      setCommunity(joined);setCommunityFeedState({owner,status:'ready'})
+    }catch(error){
+      if(!current()||controller.signal.aborted&&!timedOut)return
+      setCommunity([]);setCommunityFeedState({owner,status:navigator.onLine===false?'offline':'error'})
+      if(navigator.onLine!==false)setCommunityLoadError(communityErrorDiagnostic('feed',error))
+    }finally{clearTimeout(timer);if(feedRequest.current===request)feedRequest.current=null}
+  }
   const loadData = async () => {
     if (!session?.user) return
+    if(effectiveMode==='community')return loadFeed({force:true})
     const version=++communityLoadVersion.current
     const owner=session.user.id
-    setCommunityLoadError(null)
-    setCommunityFeedState({owner,status:'loading'})
-    if(navigator.onLine===false){
+    if(navigator.onLine===false||!session.access_token){
       setCommunityFeedState({owner,status:'offline'})
       setCommunity([])
       const cached=readOfflineState(session.user.id,'progress-data',null)
@@ -275,34 +311,21 @@ export function PlatformProgress({
       }else setReady(true)
       return
     }
-    const [{data:communityRows,error:initialCommunityError},{data:sessionRows,error:sessionError},{data:measurementRows,error:measurementError},{data:oneRmHistoryRows,error:oneRmHistoryLoadError}] = await Promise.all([
-      supabase.from('community_activity').select('*').order('created_at',{ascending:false}).limit(50),
+    const [{data:sessionRows,error:sessionError},{data:measurementRows,error:measurementError},{data:oneRmHistoryRows,error:oneRmHistoryLoadError}] = await Promise.all([
       supabase.from('training_sessions').select('*').eq('user_id',session.user.id).is('legacy_log_id',null).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(250),
       supabase.from('body_measurements').select('*').eq('user_id',session.user.id).order('measured_on',{ascending:true}).limit(500),
       supabase.from('one_rep_max_history').select('id,lift,old_value,new_value,changed_by,change_source,recorded_at')
         .eq('user_id',session.user.id).order('recorded_at',{ascending:false}).limit(400),
     ])
-    let communityError=initialCommunityError,joinedCommunity=communityRows||[]
-    if(effectiveMode==='community'&&!communityError&&joinedCommunity.length){
-      try{
-        const {data,error}=await supabase.rpc('workset_community_members',{p_posts:joinedCommunity.map(row=>row.id)})
-        if(error)communityError=error
-        else joinedCommunity=joinCommunityMembers(joinedCommunity,data)
-      }catch(error){communityError=error}
-    }
     if(version!==communityLoadVersion.current||bodyweightOwner.current!==owner)return
-    setCommunityFeedState({owner,status:communityError?'error':'ready'})
-    setCommunityLoadError(communityError?communityErrorDiagnostic('feed',communityError):null)
     setReady(true)
     const cached=readOfflineState(session.user.id,'progress-data',null)
     setPersonalDataError(sessionError||measurementError?'Some personal history could not be loaded. Showing available records; reconnect and reopen Progress for complete trends.':'')
-    const nextCommunity=communityError?[]:joinedCommunity
     const nextSessions=sessionError?(cached?.flexSessions||[]):(sessionRows||[])
     const nextMeasurements=measurementError?(cached?.measurements||[]):(measurementRows||[])
     const nextOneRmHistory=oneRmHistoryLoadError?[]:(oneRmHistoryRows||[])
     setOneRmHistoryError(oneRmHistoryLoadError?.message||'')
     setOneRmHistory(nextOneRmHistory)
-    setCommunity(nextCommunity)
     setFlexSessions(nextSessions)
     setMeasurements(nextMeasurements)
     writeOfflineState(session.user.id,'progress-data',{
@@ -313,10 +336,10 @@ export function PlatformProgress({
     })
   }
 
-  useEffect(() => { loadData();return()=>{communityLoadVersion.current++} },[session?.user?.id,effectiveMode,profile?.community_opt_in])
+  useEffect(() => { loadData();return()=>{communityLoadVersion.current++;feedRequest.current?.controller.abort();feedRequest.current=null} },[session?.user?.id,effectiveMode,profile?.community_opt_in,Boolean(session?.access_token)])
   useEffect(()=>{setCommunityMember(null)},[session?.user?.id,effectiveMode])
   useEffect(()=>{
-    const changed=e=>{if(e.detail?.userId===session?.user?.id){++communityLoadVersion.current;setCommunity([]);setCommunityMember(null);void loadData()}}
+    const changed=e=>{if(e.detail?.userId===session?.user?.id&&effectiveMode==='community'){setCommunity([]);setCommunityMember(null);void loadFeed({force:true})}}
     window.addEventListener('workset:block-changed',changed)
     return()=>window.removeEventListener('workset:block-changed',changed)
   },[session?.user?.id,effectiveMode])
@@ -335,10 +358,13 @@ export function PlatformProgress({
     const refresh=()=>{
       if(document.visibilityState==='hidden')return
       clearTimeout(timer)
-      timer=setTimeout(loadData,250)
+      timer=setTimeout(()=>void loadFeed(),250)
     }
-    const shared=e=>{if(e.detail?.userId===session.user.id&&e.detail?.outcome==='shared')refresh()}
-    const renamed=e=>{if(e.detail?.userId===session.user.id)refresh()}
+    const shared=e=>{if(e.detail?.userId===session.user.id&&e.detail?.outcome==='shared')void loadFeed({force:true})}
+    const renamed=e=>{if(e.detail?.userId===session.user.id)void loadFeed({force:true})}
+    const connectivity=()=>{clearTimeout(timer);void loadFeed({force:true})}
+    window.addEventListener('online',connectivity)
+    window.addEventListener('offline',connectivity)
     window.addEventListener('workset:username-changed',renamed)
     window.addEventListener('workset:community-share-result',shared)
     window.addEventListener('focus',refresh)
@@ -350,9 +376,11 @@ export function PlatformProgress({
       window.removeEventListener('workset:community-share-result',shared)
       window.removeEventListener('focus',refresh)
       window.removeEventListener('pageshow',refresh)
+      window.removeEventListener('online',connectivity)
+      window.removeEventListener('offline',connectivity)
       document.removeEventListener('visibilitychange',refresh)
     }
-  },[session?.user?.id,effectiveMode])
+  },[session?.user?.id,effectiveMode,Boolean(session?.access_token)])
 
   const deleteCommunityPost=async()=>{
     if(!session?.user?.id||!communityDeleteId||communityDeleteBusy)return
@@ -977,7 +1005,7 @@ export function PlatformProgress({
         {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>{bodyweightConfirmed?(currentBodyweight.value?'On · future summaries only':'Off · future summaries only'):currentBodyweight.status==='offline'?'Reconnect to verify preference.':currentBodyweight.status==='error'?'Could not verify preference.':'Checking saved preference…'}</span></div><input type="checkbox" checked={currentBodyweight.value===true} disabled={!bodyweightConfirmed||(bodyweightSave.owner===session?.user?.id&&bodyweightSave.busy)} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
         {profile?.community_opt_in&&['offline','error'].includes(currentBodyweight.status)&&<button type="button" className="secondary-action compact-action" onClick={()=>void refreshBodyweightPreference()}>Retry preference</button>}
         {message&&<div className="status-message">{message}</div>}
-        {communityLoadError&&<div role="alert" className="helper-text">Community could not be loaded. {communityDiagnosticMessage(communityLoadError)} <button type="button" className="secondary-action" onClick={()=>void loadData()}>Retry feed</button></div>}
+        {feedStatus==='error'&&communityLoadError&&<div role="alert" className="helper-text">Community could not be loaded. {communityLoadError.category==='timeout'?'The feed took too long to respond.':communityDiagnosticMessage(communityLoadError)} <button type="button" className="secondary-action" onClick={()=>void loadData()}>Retry feed</button></div>}
         <div className="community-feed" aria-busy={feedStatus==='loading'}>{visibleCommunity.map(item=><article className="community-card" key={item.id}>
           <div className="community-card-head">{item.user_id!==session?.user?.id?<button type="button" className="community-profile-link" onClick={()=>setCommunityMember(item)}>{communityMemberLabel(item,item.member)}</button>:<strong>{communityMemberLabel({...item,display_name:profilePublicName(profile)||item.display_name},item.member)}</strong>}<span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
           <h3>{item.title}</h3>
@@ -985,7 +1013,7 @@ export function PlatformProgress({
           <div className="community-stats"><span>{item.summary?.distance_miles>0?Number(item.summary.distance_miles).toFixed(2)+' mi'+(item.summary.distance_source==='manual'?' · manual':item.summary.distance_source==='estimate'?' · estimated':''):item.summary?.volume?Number(item.summary.volume).toLocaleString()+' lb volume':'Workout complete'}</span>{item.summary?.duration_seconds>0?<span>{formatOutdoorDuration(item.summary.duration_seconds)}</span>:null}{item.summary?.estimated_1rm?<span>e1RM {Math.round(item.summary.estimated_1rm)} lb</span>:null}{item.summary?.bodyweight?<span>BW {item.summary.bodyweight} lb</span>:null}</div>
         </article>)}
         {feedStatus==='loading'&&<div className="history-loading-state" role="status">Loading Community…</div>}
-        {feedStatus==='offline'&&<div className="empty-state">Reconnect to view current community posts.</div>}
+        {feedStatus==='offline'&&<div className="history-loading-state" role="status">Reconnect to view current community posts. <button type="button" className="secondary-action" onClick={()=>void loadFeed({force:true})}>Retry feed</button></div>}
         {feedStatus==='ready'&&!visibleCommunity.length&&<div className="empty-state">No community workouts yet. Opt in above if you want to share completed workout summaries.</div>}</div>
         {communityMember&&<CommunityMemberProfile key={session.user.id+':'+communityMember.id} item={communityMember} userId={session.user.id} onClose={()=>setCommunityMember(null)} onRelationshipChanged={data=>{setCommunity(rows=>rows.map(row=>row.user_id===data.user_id?{...row,member:{...data,post_id:row.id}}:row));void onCommunityRelationshipChanged?.()}}/>}
         {communityDeleteId&&<DialogPortal label="Remove shared post?" onDismiss={()=>{if(!communityDeleteBusy)setCommunityDeleteId(null)}}><div className="simple-card community-delete-confirm">
