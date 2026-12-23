@@ -26,12 +26,14 @@ done
 adb shell input keyevent 82 || true
 adb install -r "$apk"
 # The installed app must not require internet for its packaged OCR assets.
+adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
+[ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1 ]
 adb shell am start -n com.workset.mobile/.MainActivity
 pid=''
 for attempt in $(seq 1 60); do
-  pid="$(adb shell pidof com.workset.mobile | tr -d '\r' | awk '{print $1}')"
+  pid="$(adb shell pidof com.workset.mobile | tr -d '\r' | awk '{print $1}' || true)"
   [ -n "$pid" ] && break
   sleep 1
 done
