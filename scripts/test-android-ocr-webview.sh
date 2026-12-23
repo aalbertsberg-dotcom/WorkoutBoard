@@ -2,11 +2,7 @@
 set -euo pipefail
 apk=android/app/build/outputs/apk/debug/app-debug.apk
 test -s "$apk"
-# Validate the exact OCR assets inside the compiled APK, not only dist/.
-for asset in worker.min.js tesseract-core-lstm.wasm.js eng.traineddata.gz; do
-  unzip -p "$apk" "assets/public/ocr-v6/$asset" | cmp - "dist/ocr-v6/$asset"
-done
-unzip -l "$apk" | grep -F 'assets/public/ocr-engine-probe.html'
+bash scripts/verify-android-ocr-assets.sh "$apk" debug
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
 test -e /dev/kvm || { echo 'Android hardware virtualization unavailable'; exit 1; }
 sudo chmod a+rw /dev/kvm
