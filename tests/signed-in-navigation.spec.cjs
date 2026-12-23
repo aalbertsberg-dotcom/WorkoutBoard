@@ -3385,6 +3385,9 @@ test('Whiteboard editor stays mounted when a delayed cards read finishes',async(
   await finished
   await expect(instructions).toHaveValue('Keep these edits during the cards read')
   await expect(instructions).toHaveAttribute('data-editor-instance','original')
+  await page.getByRole('button',{name:'Cards',exact:true}).click()
+  await page.getByRole('button',{name:'Workouts',exact:true}).click()
+  await expect(instructions).toHaveValue('Keep these edits during the cards read')
  }finally{release()}
 })
 
@@ -3517,6 +3520,7 @@ test('Whiteboard cancel and retry never overwrite a preexisting manual preview o
  await expect(instructions).toHaveValue('Manual movements')
  await studio.getByRole('button',{name:'Enhanced scan',exact:true}).click()
  await page.getByRole('alertdialog',{name:'Scan another photo'}).getByRole('button',{name:'Scan',exact:true}).click()
+ await expect(studio.getByRole('button',{name:'Cancel scan'})).toBeVisible()
  await page.getByRole('button',{name:'Resolve OCR'}).click()
  await expect(studio.getByRole('region',{name:'Separate scan transcription'})).toContainText('13 WALL BALLS')
  await expect(instructions).toHaveValue('Manual movements')
