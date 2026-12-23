@@ -10420,3 +10420,16 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   .app .today-program-continue-panel .continue-program-card,
   .app .today-program-continue-panel .tracked-next-workout{padding:12px}
 }
+
+/* Whiteboard pickers have one visible selected filename, not native stale labels. */
+.wod-studio .wod-photo-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.wod-studio .wod-photo-picker{position:relative;display:grid;place-items:center;min-height:44px;padding:8px;border:1px solid #465b74;border-radius:10px;background:#17263a;color:#e0eaf7;cursor:pointer;text-align:center;overflow:hidden}
+.wod-studio .wod-photo-picker input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;margin:0}
+.wod-studio .wod-photo-picker:focus-within{outline:2px solid #b9dd85;outline-offset:2px}
+.wod-studio .wod-photo-picker:has(input:disabled){opacity:.55;cursor:default}
+.wod-studio [aria-label="Selected photo filename"]{overflow-wrap:anywhere;min-width:0}
+.wod-studio .wod-scan-progress{display:grid;gap:4px;padding:8px 10px;border:1px solid #43536a;border-radius:10px;background:#17263a}
+.wod-studio .wod-scan-progress p{margin:0;font-size:13px}
+.wod-studio .wod-scan-notice{margin:0;overflow-wrap:anywhere}
+.wod-studio .wod-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.wod-studio .wod-preview-heading button{width:auto;min-height:40px;padding:6px 10px}
