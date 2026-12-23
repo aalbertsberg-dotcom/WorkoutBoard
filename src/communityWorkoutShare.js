@@ -1,3 +1,4 @@
+import {profilePublicName} from './publicIdentity.js'
 import {completionCounts} from './completionReview.js'
 import {effectiveCardioDurationSeconds,workoutDistancePresentation} from './trackingRules.js'
 
@@ -28,7 +29,7 @@ export function communityCompletionPost(row,profile,consent,plan){
   if(Number.isFinite(seconds)&&seconds>0)summary.duration_seconds=Math.round(seconds)
  }
  // Only summary scalars; never share route points, notes or private workout JSON.
- return {user_id:row.user_id,training_session_id:row.id,display_name:profile.community_display_name||profile.display_name||'Member',
+ return {user_id:row.user_id,training_session_id:row.id,display_name:profilePublicName(profile)||'Member',
   activity_date:row.session_date,title:row.title,summary}
 }
 
