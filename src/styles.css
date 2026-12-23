@@ -10377,6 +10377,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .app .today-program-continue-panel .tracked-week-preview{margin-top:2px}
 .app .today-program-continue-panel .tracked-week-preview-head span{color:#d4dfed}
 .app .today-program-continue-panel .tracked-week-preview-head small{color:#b9c8db}
+.app .today-program-continue-panel .tracked-week-preview-days button:not(.selected):not(.completed),
 .app .today-program-continue-panel .tracked-week-preview-days button{
   background:#192638;border:1px solid #495b73;color:#e0e9f6;
   min-height:66px;min-width:0
