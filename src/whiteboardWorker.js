@@ -33,7 +33,7 @@ export async function openBoardWorker(root,{native=false,signal,onPhase=()=>{},o
    // Fetch packaged assets through the document WebView, not localhost from
    // inside a worker. The non-SIMD LSTM JS core embeds its WASM binary.
    onPhase('Loading packaged Android OCR assets')
-   const [script,core,model]=await Promise.all([asset('worker.min.js'),asset('tesseract-core-lstm.wasm.js'),asset('eng.traineddata.gz')])
+   const [script,core,model]=await Promise.all([asset('worker.min.js'),asset('tesseract-core-lstm.wasm.js'),asset('eng-model.bin')])
    const modelBytes=new Uint8Array(await model.arrayBuffer())
    check()
    if(modelBytes[0]!==31||modelBytes[1]!==139)throw Error('Bundled English OCR model is invalid. Update WorkSet and retry.')
