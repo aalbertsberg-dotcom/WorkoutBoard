@@ -4,7 +4,7 @@ import {createAndroidAuthStorage} from './androidAuthStorage.js'
 import {createErasureAwareAuthStorage} from './erasureAwareAuthStorage.js'
 import {accountGateEnabled} from './accountAccessRules.js'
 import {createAccountGatedFetch} from './localAccountAccess.js'
-import {boundedRestFetch} from './restRequestTimeout.js'
+import {boundedRestFetch,boundedPasswordFetch} from './restRequestTimeout.js'
 
 const supabaseUrl=import.meta.env.VITE_SUPABASE_URL
 const supabaseKey=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -25,7 +25,7 @@ const erasureEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_ST
 const sessionKey=erasureEnabled?'sb-'+new URL(supabaseUrl).hostname.split('.')[0]+'-auth-token':null
 const guardedStorage=erasureEnabled?createErasureAwareAuthStorage(androidAuthStorage||globalThis.localStorage,{sessionKey}):null
 const origin=supabaseUrl?new URL(supabaseUrl).origin:''
-const timedFetch=boundedRestFetch(globalThis.fetch.bind(globalThis),origin)
+const timedFetch=boundedPasswordFetch(boundedRestFetch(globalThis.fetch.bind(globalThis),origin),origin)
 const gatedFetch=erasureEnabled?createAccountGatedFetch({origin,fetchImpl:timedFetch}):timedFetch
 export const supabase=createClient(supabaseUrl||'',supabaseKey||'',{
   ...(guardedStorage?{auth:{storage:guardedStorage,storageKey:sessionKey}}:androidAuthStorage?{auth:{storage:androidAuthStorage}}:{}),
