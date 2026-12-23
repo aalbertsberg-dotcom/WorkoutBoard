@@ -47,7 +47,7 @@ jobs:
       matrix:
         include:
           - platform: android
-            os: ubuntu-latest
+            os: ubuntu-24.04
           - platform: ios
             # Intel runner successfully produced the signed 2.16.1 TestFlight build;
             # ARM64 allocation previously failed before starting any steps.
@@ -99,6 +99,18 @@ jobs:
         if: matrix.platform == 'android'
         working-directory: android
         run: bash ../scripts/run-android-gradle.sh assembleDebug
+      - name: Install Android emulator Linux runtime libraries
+        if: matrix.platform == 'android'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libpulse0 libasound2t64 libnss3 libglib2.0-0t64 libdbus-1-3 \
+            libx11-6 libx11-xcb1 libxext6 libxi6 libxrender1 libxrandr2 \
+            libxfixes3 libxcomposite1 libxdamage1 libxtst6 libxss1 \
+            libxcb1 libxcb-cursor0 libxcb-xinerama0 libxcb-xkb1 \
+            libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libfreetype6 \
+            libgl1 libegl1 libgbm1 libdrm2 libvulkan1 libgl1-mesa-dri \
+            libsm6 libice6 libwayland-client0
       - name: Exercise real installed Android OCR normal, enhanced, cancel and retry offline
         if: matrix.platform == 'android'
         run: bash scripts/test-android-ocr-webview.sh
