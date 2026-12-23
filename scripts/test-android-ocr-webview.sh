@@ -40,7 +40,12 @@ image='system-images;android-35;google_apis;x86_64'
 test -x "$sdk/platform-tools/adb"
 test -x "$sdk/emulator/emulator"
 "$sdk/platform-tools/adb" version
+# Report unresolved ELF dependencies before starting the device. The
+# emulator adds its bundled library paths at launch; do not treat those
+# private libraries as missing host packages.
+ldd "$sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64" | grep 'not found' || true
 "$sdk/emulator/emulator" -version
+"$sdk/emulator/emulator" -accel-check
 printf 'no\n' | "$avdmanager" create avd --force --name workset_ocr --package "$image"
 log="${RUNNER_TEMP:-/tmp}/workset-ocr-emulator.log"
 "$sdk/emulator/emulator" -avd workset_ocr -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$log" 2>&1 &
