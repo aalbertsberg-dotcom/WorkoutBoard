@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {boardScanDimensions,enhanceBoardContrast} from '../src/whiteboardImagePreparation.js'
+import {boardScanDimensions,enhanceBoardContrast,normalizeBoardLighting} from '../src/whiteboardImagePreparation.js'
 test('photo scaling stays bounded and preserves proportions',()=>{
  assert.deepEqual(boardScanDimensions(600,400),{width:1200,height:800})
  assert.deepEqual(boardScanDimensions(4000,2000),{width:2200,height:1100})
@@ -21,4 +21,24 @@ test('nearly uniform board is not turned into false detail',()=>{
  const before=[...rgba]
  assert.equal(enhanceBoardContrast(rgba),false)
  assert.deepEqual([...rgba],before)
+})
+
+test('local lighting normalization preserves marker contrast across a shadow and leaves alpha unchanged',()=>{
+ const w=160,h=80,rgba=new Uint8ClampedArray(w*h*4)
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const paper=220-Math.round(x*.5),ink=(y>=32&&y<40&&x>15&&x<145),v=ink?paper-75:paper,i=(y*w+x)*4
+  rgba.set([v,v,ink?Math.min(255,v+45):v,255],i)
+ }
+ assert.equal(normalizeBoardLighting(rgba,w,h),true)
+ const px=(x,y)=>rgba[(y*w+x)*4]
+ assert.ok(Math.abs(px(25,10)-px(130,10))<35)
+ assert.ok(px(25,10)-px(25,35)>70)
+ assert.ok(px(130,10)-px(130,35)>70)
+ assert.equal(rgba[3],255)
+})
+test('uniform lighting does not produce invented ink and invalid sizes are rejected',()=>{
+ const rgba=new Uint8ClampedArray(60*60*4).fill(220)
+ assert.equal(normalizeBoardLighting(rgba,60,60),true)
+ assert.equal(rgba[0],250);assert.equal(rgba[3],220)
+ assert.equal(normalizeBoardLighting(rgba,100,100),false)
 })
