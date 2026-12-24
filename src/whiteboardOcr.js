@@ -1,5 +1,5 @@
 import {Capacitor} from '@capacitor/core'
-import {boardScanDimensions,enhanceBoardContrast,normalizeBoardLighting} from './whiteboardImagePreparation.js'
+import {boardScanDimensions,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows} from './whiteboardImagePreparation.js'
 import {openBoardWorker} from './whiteboardWorker.js'
 import {boardReadCandidate,chooseBoardRead} from './whiteboardReadingOrder.js'
 
@@ -8,8 +8,8 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress
  if(!file||!/^image\/(?:jpeg|png|webp)$/i.test(file.type)||file.size>12*1024*1024)throw Error('Choose a JPG, PNG or WebP photo up to 12 MB.')
  if(signal?.aborted)throw Error('Scan cancelled.')
  const controller=new AbortController()
- let worker,objectUrl,canvas,phase='Opening photo',timedOut=false
- let progressFloor=0,progressSpan=65,reported=0
+ let worker,objectUrl,canvas,lineCanvas,phase='Opening photo',timedOut=false
+ let progressFloor=0,progressSpan=50,reported=0
  const started=Date.now()
  const progress=value=>{if(controller.signal.aborted)return;reported=Math.max(reported,Math.min(100,Math.round(progressFloor+progressSpan*value/100)));onProgress(reported)}
  const abort=()=>controller.abort()
@@ -36,8 +36,8 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress
    // bounded; no photo or text is sent to any remote service.
    const width=canvas.width,height=canvas.height
    const original=enhanced?ctx.getImageData(0,0,width,height):null
-   const encode=async()=>{
-    const blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('Could not prepare the image for OCR.')),'image/png'))
+   const encode=async(source=canvas)=>{
+    const blob=await new Promise((resolve,reject)=>source.toBlob(value=>value?resolve(value):reject(Error('Could not prepare the image for OCR.')),'image/png'))
     return new Uint8Array(await blob.arrayBuffer())
    }
    if(enhanced){
@@ -52,26 +52,63 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress
    const first=boardReadCandidate(await worker.recognize(bytes,{sparse:enhanced,rotate:enhanced}),enhanced?'contrast-sparse':'normal-block')
    bytes=null
    check()
-   let second=null
+   let second=null,lineRead=null,normalized=null
    // Enhanced compares a second full read; normal retries when the first
    // read is weak or empty. Avoid starting a second pass near the deadline.
    if((enhanced||first.confidence<70||!first.text.trim())&&Date.now()-started<40000){
     try{
      status('Preparing alternate reading')
      const pixels=original||ctx.getImageData(0,0,width,height)
-     normalizeBoardLighting(pixels.data,width,height)
+     if(normalizeBoardLighting(pixels.data,width,height))normalized=pixels
      ctx.putImageData(pixels,0,0)
      bytes=await encode()
-     canvas.width=0;canvas.height=0
      check()
-     progressFloor=65;progressSpan=35;progress(0)
+     progressFloor=50;progressSpan=25;progress(0)
      second=boardReadCandidate(await worker.recognize(bytes,{sparse:!enhanced,rotate:true}),enhanced?'lighting-block':'lighting-sparse')
      bytes=null;check()
     }catch(error){check();if(!first.text.trim())throw error}
    }
-   const {selected,alternate}=chooseBoardRead(first,second)
+   let {selected,alternate}=chooseBoardRead(first,second)
+   // Weak whole-image recognition can combine or misread handwritten rows.
+   // Try a complete, independent raw-line transcription, not word repairs.
+   // The original two whole-image reads remain the fallback.
+   if(normalized&&selected.confidence<80&&Date.now()-started<45000){
+    try{
+     status('Checking separated handwritten lines')
+     const boxes=separatedBoardRows(normalized.data,width,height)
+     if(boxes.length){
+      lineCanvas=document.createElement('canvas')
+      const rows=[]
+      for(let i=0;i<boxes.length;i++){
+       if(Date.now()-started>65000)break
+       check()
+       const box=boxes[i]
+       lineCanvas.width=box.width;lineCanvas.height=box.height
+       const lineCtx=lineCanvas.getContext('2d')
+       if(!lineCtx)break
+       lineCtx.drawImage(canvas,box.x,box.y,box.width,box.height,0,0,box.width,box.height)
+       const lineBytes=await encode(lineCanvas)
+       check();progressFloor=75+25*i/boxes.length;progressSpan=25/boxes.length;progress(0)
+       const row=await worker.recognize(lineBytes,{rawLine:true})
+       check()
+       if(!String(row?.text||'').trim())break
+       rows.push(row)
+      }
+      // No partial-line candidate may replace the complete photo. Preserve
+      // actual OCR text (including ambiguous digits and wrapped instructions).
+      if(rows.length===boxes.length){
+       const raw=rows.map(row=>String(row.text).trim()).join('\n')
+       const confidence=rows.reduce((total,row)=>total+Number(row.confidence||0),0)/rows.length
+       lineRead=boardReadCandidate({text:raw,confidence},'lighting-raw-lines')
+       const next=chooseBoardRead(selected,lineRead)
+       if(next.selected===lineRead){alternate=next.alternate;selected=lineRead}
+       else if(!alternate&&next.alternate)alternate=next.alternate
+      }
+     }
+    }catch(error){check();if(!selected.text.trim())throw error}
+   }
    progressFloor=100;progressSpan=0;progress(100)
-   return {text:selected.text,confidence:selected.confidence,rawText:selected.rawText,method:selected.method,alternate:alternate?{text:alternate.text,confidence:alternate.confidence,method:alternate.method}:null,passes:second?2:1}
+   return {text:selected.text,confidence:selected.confidence,rawText:selected.rawText,method:selected.method,alternate:alternate?{text:alternate.text,confidence:alternate.confidence,method:alternate.method}:null,passes:second?2:1,lineRead:Boolean(lineRead)}
 
   })()])
  }catch(error){
@@ -82,5 +119,6 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress
   clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.signal.removeEventListener('abort',rejectAbort)
   controller.abort();worker?.close();if(objectUrl)URL.revokeObjectURL(objectUrl)
   if(canvas){canvas.width=0;canvas.height=0}
+  if(lineCanvas){lineCanvas.width=0;lineCanvas.height=0}
  }
 }

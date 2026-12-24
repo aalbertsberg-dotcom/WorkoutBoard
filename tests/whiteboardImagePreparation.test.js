@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {boardScanDimensions,enhanceBoardContrast,normalizeBoardLighting} from '../src/whiteboardImagePreparation.js'
+import {boardScanDimensions,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows} from '../src/whiteboardImagePreparation.js'
 test('photo scaling stays bounded and preserves proportions',()=>{
  assert.deepEqual(boardScanDimensions(600,400),{width:1200,height:800})
  assert.deepEqual(boardScanDimensions(4000,2000),{width:2200,height:1100})
@@ -41,4 +41,19 @@ test('uniform lighting does not produce invented ink and invalid sizes are rejec
  assert.equal(normalizeBoardLighting(rgba,60,60),true)
  assert.equal(rgba[0],250);assert.equal(rgba[3],220)
  assert.equal(normalizeBoardLighting(rgba,100,100),false)
+})
+
+test('separated ink rows preserve vertical order and include margins without rewriting pixels',()=>{
+ const w=300,h=220,rgba=new Uint8ClampedArray(w*h*4).fill(250)
+ const ink=(x0,y0,x1,y1)=>{for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)rgba[(y*w+x)*4]=40}
+ ink(25,20,210,38);ink(35,76,260,96);ink(65,143,150,165)
+ const before=rgba.slice()
+ const boxes=separatedBoardRows(rgba,w,h)
+ assert.equal(boxes.length,3)
+ assert.ok(boxes[0].x<25&&boxes[0].y<20)
+ assert.ok(boxes[1].y>boxes[0].y+boxes[0].height)
+ assert.ok(boxes[2].x<65&&boxes[2].x+boxes[2].width>=150)
+ assert.deepEqual(rgba,before)
+ ink(0,185,290,216)
+ assert.equal(separatedBoardRows(new Uint8ClampedArray(w*h*4).fill(250),w,h).length,0)
 })

@@ -72,3 +72,41 @@ export function normalizeBoardLighting(rgba,width,height){
  }
  return true
 }
+
+// Ink projection is used solely to locate candidate rows, never as the
+// recognition raster. Reject busy/ambiguous layouts instead of guessing.
+export function separatedBoardRows(rgba,width,height){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||rgba.length!==width*height*4||width*height>2200*2200)return []
+ const groups=[],gap=Math.max(3,Math.round(height*.012)),minInk=Math.max(4,Math.round(width*.004))
+ let first=-1,last=-1
+ for(let y=0;y<height;y++){
+  let ink=0
+  for(let x=0;x<width;x++)if(rgba[(y*width+x)*4]<150)ink++
+  if(ink<minInk)continue
+  if(first<0||y-last>gap){if(first>=0)groups.push([first,last]);first=y}
+  last=y
+ }
+ if(first>=0)groups.push([first,last])
+ // A lone line is already handled by the full-board pass. Do not drop
+ // stray punctuation/marks or silently select only a subset of bands.
+ if(groups.length<2||groups.length>12)return []
+ const boxes=[]
+ for(const [top,bottom] of groups){
+  const h=bottom-top+1
+  if(h<8||h>height*.28)return []
+  let left=width,right=-1
+  for(let y=top;y<=bottom;y++)for(let x=0;x<width;x++)if(rgba[(y*width+x)*4]<150){left=Math.min(left,x);right=Math.max(right,x)}
+  if(right-left+1<h*.65)return []
+  // Generous white/board margins keep raw-line OCR from clipping strokes.
+  const pad=Math.max(10,Math.round(h*.2))
+  const x=Math.max(0,left-pad),y=Math.max(0,top-pad)
+  boxes.push({x,y,width:Math.min(width,right+pad+1)-x,height:Math.min(height,bottom+pad+1)-y,inkLeft:left,inkRight:right,inkTop:top,inkBottom:bottom})
+ }
+ const heights=boxes.map(b=>b.inkBottom-b.inkTop+1).sort((a,b)=>a-b),typical=heights[Math.floor(heights.length/2)]
+ for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){
+  const a=boxes[i],b=boxes[j]
+  if(Math.max(a.inkLeft-b.inkRight,b.inkLeft-a.inkRight)>typical*3)return []
+  if(a.y+a.height>b.y&&b.y+b.height>a.y)return []
+ }
+ return boxes.map(({x,y,width,height})=>({x,y,width,height}))
+}

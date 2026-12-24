@@ -12,3 +12,9 @@ PR #179, v2.16.38 candidate. Priority 3 passed on 108bf7b. Production remains v2
 
 Pinned Tesseract 6 blocks reference: https://github.com/naptha/tesseract.js/issues/993
 The 178917.jpg regression remains pending; verify normal and enhanced against original and record mistakes in names, reps, line order and continuation. No database changes, backfill, account deletion, automatic guest cleanup, Simple View or TestFlight changes.
+
+## Native handwritten regression failure on dc36a2c
+
+Android printed normal/enhanced passed. Synthetic normal returned "12 ROWS / 8 FUSE SEES / REST / 30 SE." (61 confidence); alternate sparse read also incorrect. The exact exercise/repetition test failed, correctly. No expected text or fixture was changed. An independent local reproduction with system Tesseract 5.5.0 and the synthetic vector geometry recovered the four rows using cropped raw-line PSM 13, but that is not the pinned WebView model and cannot establish native success.
+
+Correction: on weak whole-image reads, locate separated horizontal ink bands in the normalized raster, reject crowded/ambiguous layouts, keep padding and process each row in raw-line mode with the same worker. Only a complete independent candidate can compete against the original whole-board reads, using the existing confidence/coverage guard. No exercise-specific rules, missing-letter repairs or expected text in the production path. Bound to at most 12 rows, a 65-second start budget and the existing 90-second cancellation deadline. Native/browser exact synthetic fixture assertions unchanged. Real handwriting and the original image remain pending.
