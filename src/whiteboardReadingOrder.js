@@ -1,0 +1,56 @@
+// Work only with characters and geometry emitted by the OCR engine.
+// Never infer exercises, numbers, units, missing letters or wrapped words.
+const clean=value=>typeof value==='string'?value.trim():''
+const median=values=>{const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.floor(sorted.length/2)]||1}
+const signature=text=>clean(text).split(/\s+/).filter(Boolean).sort().join('\u0000')
+const overlap=(a,b)=>Math.min(a.y1,b.y1)-Math.max(a.y0,b.y0)
+export function orderBoardRead(data){
+ const rawText=typeof data?.text==='string'?data.text:''
+ const unchanged={text:rawText,rawText,ordered:false}
+ if(!clean(rawText)||!Array.isArray(data?.blocks))return unchanged
+ const lines=data.blocks.flatMap(block=>(block.paragraphs||[]).flatMap(paragraph=>paragraph.lines||[])).filter(line=>clean(line.text))
+ if(lines.length<2||lines.length>120)return unchanged
+ const boxes=lines.map(line=>({text:clean(line.text),...line.bbox}))
+ if(boxes.some(box=>!['x0','x1','y0','y1'].every(key=>Number.isFinite(box[key]))||box.x1<=box.x0||box.y1<=box.y0))return unchanged
+ // Guard against missing characters or blocks in structured output.
+ if(signature(boxes.map(box=>box.text).join(' '))!==signature(rawText))return unchanged
+ const typical=median(boxes.map(b=>b.y1-b.y0))
+ const gapLimit=typical*3
+ // Ambiguous columns: keep the original engine order instead of joining
+ // different workouts, columns or rows. No semantic guessing.
+ for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){
+  const a=boxes[i],b=boxes[j],gap=Math.max(a.x0-b.x1,b.x0-a.x1)
+  if(gap>gapLimit)return unchanged
+ }
+ const sorted=[...boxes].sort((a,b)=>(a.y0+a.y1)-(b.y0+b.y1)||a.x0-b.x0)
+ const rows=[]
+ for(const box of sorted){
+  const last=rows.at(-1)
+  const matches=last&&last.every(other=>overlap(other,box)>=.55*Math.min(other.y1-other.y0,box.y1-box.y0)&&Math.abs((other.y0+other.y1-box.y0-box.y1)/2)<=.45*typical)
+  if(matches){
+   // Two OCR lines occupying the same horizontal pixels are not reliable
+   // fragments of one line; retain raw text in that case.
+   if(last.some(other=>Math.min(other.x1,box.x1)-Math.max(other.x0,box.x0)>0))return unchanged
+   last.push(box)
+  }else rows.push([box])
+ }
+ const text=rows.map(row=>row.sort((a,b)=>a.x0-b.x0).map(box=>box.text).join(' ')).join('\n')
+ if(signature(text)!==signature(rawText))return unchanged
+ return {text,rawText,ordered:text!==clean(rawText)}
+}
+const count=value=>clean(value).replace(/\s/g,'').length
+const confidence=value=>Number.isFinite(Number(value))?Math.max(0,Math.min(100,Number(value))):0
+export function boardReadCandidate(data,method){
+ return {...orderBoardRead(data),confidence:confidence(data?.confidence),method}
+}
+// Select one entire OCR result; do not merge conflicting digits, correct
+// spelling from a dictionary or synthesize a higher-confidence transcript.
+export function chooseBoardRead(first,second){
+ if(!second||!count(second.text))return {selected:first,alternate:null}
+ if(!count(first?.text))return {selected:second,alternate:null}
+ const a=count(first.text),b=count(second.text)
+ const better=(second.confidence>=first.confidence+8&&b>=a*.85)||
+  (b>=a*1.15&&second.confidence>=first.confidence-5)
+ const selected=better?second:first,other=better?first:second
+ return {selected,alternate:clean(other.text)===clean(selected.text)?null:other}
+}

@@ -28,3 +28,47 @@ export function enhanceBoardContrast(rgba){
  }
  return true
 }
+
+// Correct slowly varying illumination (shadows, whiteboard glare and camera
+// exposure) without thresholding, sharpening or drawing new ink. Estimate a
+// local paper-white level from each tile's upper luminance percentile, then
+// interpolate between tiles to avoid artificial seams. Preserve dark colored
+// strokes by using a modest contribution from the darkest RGB channel.
+export function normalizeBoardLighting(rgba,width,height){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||rgba.length!==width*height*4||width*height>2200*2200)return false
+ const tile=Math.max(48,Math.round(Math.max(width,height)/14))
+ const cols=Math.ceil(width/tile),rows=Math.ceil(height/tile)
+ const background=new Float32Array(cols*rows)
+ const histogram=new Uint32Array(256)
+ const inkTone=i=>Math.round(.8*(rgba[i]*.2126+rgba[i+1]*.7152+rgba[i+2]*.0722)+.2*Math.min(rgba[i],rgba[i+1],rgba[i+2]))
+ let max=0
+ for(let ty=0;ty<rows;ty++)for(let tx=0;tx<cols;tx++){
+  histogram.fill(0);let n=0
+  const y0=ty*tile,x0=tx*tile,y1=Math.min(height,y0+tile),x1=Math.min(width,x0+tile)
+  for(let y=y0;y<y1;y+=2)for(let x=x0;x<x1;x+=2){
+   const tone=inkTone((y*width+x)*4);histogram[tone]++;n++
+  }
+  let high=255,total=0
+  while(high>0&&(total+=histogram[high])<Math.max(1,Math.ceil(n*.15)))high--
+  background[ty*cols+tx]=high
+  max=Math.max(max,high)
+ }
+ // Do not amplify nearly black / unsuitable photos into apparent writing.
+ if(max<100)return false
+ const at=(x,y)=>background[Math.min(rows-1,Math.max(0,y))*cols+Math.min(cols-1,Math.max(0,x))]
+ const clamp=v=>Math.max(0,Math.min(255,Math.round(v)))
+ for(let y=0;y<height;y++){
+  const gy=y/tile-.5,iy=Math.floor(gy),fy=gy-iy
+  for(let x=0;x<width;x++){
+   const gx=x/tile-.5,ix=Math.floor(gx),fx=gx-ix
+   const top=at(ix,iy)*(1-fx)+at(ix+1,iy)*fx,bottom=at(ix,iy+1)*(1-fx)+at(ix+1,iy+1)*fx
+   const paper=Math.max(90,top*(1-fy)+bottom*fy),i=(y*width+x)*4
+   const tone=inkTone(i)
+   // Small noise remains light; real strokes are darkened smoothly.
+   const deficit=Math.max(0,paper-tone)
+   const value=clamp(250-deficit*Math.min(2.15,1.25*255/paper))
+   rgba[i]=rgba[i+1]=rgba[i+2]=value
+  }
+ }
+ return true
+}

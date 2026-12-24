@@ -1,6 +1,7 @@
 import {Capacitor} from '@capacitor/core'
-import {boardScanDimensions,enhanceBoardContrast} from './whiteboardImagePreparation.js'
+import {boardScanDimensions,enhanceBoardContrast,normalizeBoardLighting} from './whiteboardImagePreparation.js'
 import {openBoardWorker} from './whiteboardWorker.js'
+import {boardReadCandidate,chooseBoardRead} from './whiteboardReadingOrder.js'
 
 // Pinned OCR engine and model ship with WorkSet. No photo is sent to a server.
 export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress=()=>{},onPhase=()=>{},native=Capacitor.isNativePlatform()&&Capacitor.getPlatform()==='android'}={}){
@@ -8,6 +9,9 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress
  if(signal?.aborted)throw Error('Scan cancelled.')
  const controller=new AbortController()
  let worker,objectUrl,canvas,phase='Opening photo',timedOut=false
+ let progressFloor=0,progressSpan=65,reported=0
+ const started=Date.now()
+ const progress=value=>{if(controller.signal.aborted)return;reported=Math.max(reported,Math.min(100,Math.round(progressFloor+progressSpan*value/100)));onProgress(reported)}
  const abort=()=>controller.abort()
  const check=()=>{if(controller.signal.aborted)throw Error('Scan cancelled.')}
  const status=value=>{check();phase=value;onPhase(value)}
@@ -28,19 +32,47 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress
    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image processing is unavailable.')
    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height)
    image.src=''
+   // Preserve the original raster for the alternate pass. Keep image size
+   // bounded; no photo or text is sent to any remote service.
+   const width=canvas.width,height=canvas.height
+   const original=enhanced?ctx.getImageData(0,0,width,height):null
+   const encode=async()=>{
+    const blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('Could not prepare the image for OCR.')),'image/png'))
+    return new Uint8Array(await blob.arrayBuffer())
+   }
    if(enhanced){
-    const pixels=ctx.getImageData(0,0,canvas.width,canvas.height)
+    const pixels=ctx.getImageData(0,0,width,height)
     if(enhanceBoardContrast(pixels.data))ctx.putImageData(pixels,0,0)
    }
-   const encoded=await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Could not prepare the image for OCR.')),'image/png'))
-   const bytes=new Uint8Array(await encoded.arrayBuffer())
-   canvas.width=0;canvas.height=0;check()
+   let bytes=await encode()
+   check()
    const root=new URL(import.meta.env.BASE_URL+'ocr-v6/',document.baseURI).href
-   worker=await openBoardWorker(root,{native,signal:controller.signal,onPhase:status,onProgress:n=>{if(!controller.signal.aborted)onProgress(n)}})
+   worker=await openBoardWorker(root,{native,signal:controller.signal,onPhase:status,onProgress:progress})
    check()
-   const data=await worker.recognize(bytes,enhanced)
+   const first=boardReadCandidate(await worker.recognize(bytes,{sparse:enhanced,rotate:enhanced}),enhanced?'contrast-sparse':'normal-block')
+   bytes=null
    check()
-   return {text:String(data?.text||''),confidence:Number(data?.confidence||0)}
+   let second=null
+   // Enhanced compares a second full read; normal retries when the first
+   // read is weak or empty. Avoid starting a second pass near the deadline.
+   if((enhanced||first.confidence<70||!first.text.trim())&&Date.now()-started<40000){
+    try{
+     status('Preparing alternate reading')
+     const pixels=original||ctx.getImageData(0,0,width,height)
+     normalizeBoardLighting(pixels.data,width,height)
+     ctx.putImageData(pixels,0,0)
+     bytes=await encode()
+     canvas.width=0;canvas.height=0
+     check()
+     progressFloor=65;progressSpan=35;progress(0)
+     second=boardReadCandidate(await worker.recognize(bytes,{sparse:!enhanced,rotate:true}),enhanced?'lighting-block':'lighting-sparse')
+     bytes=null;check()
+    }catch(error){check();if(!first.text.trim())throw error}
+   }
+   const {selected,alternate}=chooseBoardRead(first,second)
+   progressFloor=100;progressSpan=0;progress(100)
+   return {text:selected.text,confidence:selected.confidence,rawText:selected.rawText,method:selected.method,alternate:alternate?{text:alternate.text,confidence:alternate.confidence,method:alternate.method}:null,passes:second?2:1}
+
   })()])
  }catch(error){
   if(timedOut)throw Error('Scan timed out during '+phase.toLowerCase()+'. Retry or try a closer photo.')
