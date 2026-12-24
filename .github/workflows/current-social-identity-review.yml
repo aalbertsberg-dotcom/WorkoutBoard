@@ -1,0 +1,39 @@
+name: WorkSet current social identity SQL review
+on:
+  pull_request:
+    paths:
+      - 'docs/release-review/current-social-identity-*.sql'
+      - 'tests/sql/current-social-identity-*.sql'
+      - '.github/workflows/current-social-identity-review.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: workset_identity_review
+        options: >-
+          --health-cmd "pg_isready -U postgres -d workset_identity_review"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate exact candidate and rollback in disposable PostgreSQL
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          for file in tests/sql/current-social-identity-fixture.sql docs/release-review/current-social-identity-candidate.sql tests/sql/current-social-identity-checks.sql docs/release-review/current-social-identity-rollback.sql; do
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_identity_review -v ON_ERROR_STOP=1 < "$file"
+          done
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_identity_review -v ON_ERROR_STOP=1 <<'SQL'
+          do $$begin
+            if (select md5(prosrc) from pg_proc where oid='workset_username_private.community_member(uuid,uuid,text)'::regprocedure) is distinct from '5ddd91145d00d5d31e268c684a56bdd7' or to_regprocedure('public.workset_friend_identities(uuid[])') is not null then raise exception 'Rollback failed';end if;
+          end$$;
+          SQL
