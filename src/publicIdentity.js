@@ -28,5 +28,5 @@ export function socialNotification(row,people=[]){
  const actor=name||'A WorkSet member'
  const body={friend_request:actor+' sent you a friend request.',friend_accepted:actor+' accepted your friend request.',friend_request_accepted:actor+' accepted your friend request.',live_invite:actor+' invited you to train together.',program_invite:actor+' invited you to a program group.'}[row.kind]
  const titles={friend_request:'Friend request',friend_accepted:'Friend request accepted',friend_request_accepted:'Friend request accepted',live_invite:'Live workout invitation',program_invite:'Program invitation'}
- return {...row,title:unsafe(row.title)?titles[row.kind]:row.title,body}
+ return {...row,title:peer?.identityCurrent||unsafe(row.title)?titles[row.kind]:row.title,body}
 }
