@@ -54,3 +54,13 @@ export function chooseBoardRead(first,second){
  const selected=better?second:first,other=better?first:second
  return {selected,alternate:clean(other.text)===clean(selected.text)?null:other}
 }
+
+// Aggregate confidence can hide an incorrect repetition or individual word.
+// In enhanced mode, disagreement between independent whole-board reads is
+// sufficient reason to attempt the bounded, independent line recognition.
+// Compare recognized text in reading order, ignoring whitespace alone.
+const comparableText=candidate=>clean(candidate?.text).replace(/\s+/g,' ')
+export function needsBoardLineRead(selected,first,second,{enhanced=false}={}){
+ if(!selected||!comparableText(selected)||selected.confidence<80)return true
+ return Boolean(enhanced&&second&&comparableText(first)!==comparableText(second))
+}

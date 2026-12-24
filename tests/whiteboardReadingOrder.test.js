@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {orderBoardRead,boardReadCandidate,chooseBoardRead} from '../src/whiteboardReadingOrder.js'
+import {orderBoardRead,boardReadCandidate,chooseBoardRead,needsBoardLineRead} from '../src/whiteboardReadingOrder.js'
 const line=(text,x0,y0,x1,y1)=>({text,bbox:{x0,y0,x1,y1}})
 const data=(text,lines,confidence=80)=>({text,confidence,blocks:[{paragraphs:[{lines}]}]})
 test('OCR geometry restores top to bottom single-column order and keeps wrapped text intact',()=>{
@@ -34,4 +34,30 @@ test('candidate selection never synthesizes a mixture or silently repairs confli
  assert.equal(chooseBoardRead(a,short).selected,a)
  assert.equal(chooseBoardRead(a,null).selected,a)
  assert.equal(chooseBoardRead(boardReadCandidate({text:'',confidence:0},'empty'),b).selected,b)
+})
+
+test('enhanced disagreement triggers raw-line verification even with high aggregate confidence',()=>{
+ const a=boardReadCandidate({text:'12 ROWS\n8g PUSH UPS\nREST\n30 SEC',confidence:86},'contrast-sparse')
+ const b=boardReadCandidate({text:'12 ROWS\n3 FUSE URS\nREST\nzl SEE',confidence:52},'lighting-block')
+ const selected=chooseBoardRead(a,b).selected
+ assert.equal(selected,a)
+ assert.equal(needsBoardLineRead(selected,a,b,{enhanced:true}),true)
+ assert.equal(needsBoardLineRead(selected,a,b),false)
+ // A third independent read is selected only by the existing generic
+ // confidence and coverage rule; the competing repetition is not edited.
+ const line=boardReadCandidate({text:'12 ROWS\n8 PUSH UPS\nREST\n30 SEC',confidence:95.75},'lighting-raw-lines')
+ assert.deepEqual(chooseBoardRead(selected,line),{selected:line,alternate:a})
+ assert.equal(a.text,'12 ROWS\n8g PUSH UPS\nREST\n30 SEC')
+})
+test('agreeing confident readings avoid extra work, and weak readings still qualify',()=>{
+ const first=boardReadCandidate({text:'10 ROWS\n4 PRESS',confidence:94},'first')
+ const same=boardReadCandidate({text:'10 ROWS\n\n4 PRESS\n',confidence:92},'second')
+ assert.equal(needsBoardLineRead(first,first,same,{enhanced:true}),false)
+ assert.equal(needsBoardLineRead(first,first,null,{enhanced:true}),false)
+ const weak=boardReadCandidate({text:'10 ROWS\n4 PRESS',confidence:61},'weak')
+ assert.equal(needsBoardLineRead(weak,weak,same),true)
+ const reordered=boardReadCandidate({text:'4 PRESS\n10 ROWS',confidence:94},'reordered')
+ assert.equal(needsBoardLineRead(first,first,reordered,{enhanced:true}),true)
+ const empty=boardReadCandidate({text:'',confidence:0},'empty')
+ assert.equal(needsBoardLineRead(first,first,empty,{enhanced:true}),true)
 })

@@ -1,7 +1,7 @@
 import {Capacitor} from '@capacitor/core'
 import {boardScanDimensions,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows} from './whiteboardImagePreparation.js'
 import {openBoardWorker} from './whiteboardWorker.js'
-import {boardReadCandidate,chooseBoardRead} from './whiteboardReadingOrder.js'
+import {boardReadCandidate,chooseBoardRead,needsBoardLineRead} from './whiteboardReadingOrder.js'
 
 // Pinned OCR engine and model ship with WorkSet. No photo is sent to a server.
 export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress=()=>{},onPhase=()=>{},native=Capacitor.isNativePlatform()&&Capacitor.getPlatform()==='android'}={}){
@@ -69,10 +69,11 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress
     }catch(error){check();if(!first.text.trim())throw error}
    }
    let {selected,alternate}=chooseBoardRead(first,second)
-   // Weak whole-image recognition can combine or misread handwritten rows.
-   // Try a complete, independent raw-line transcription, not word repairs.
-   // The original two whole-image reads remain the fallback.
-   if(normalized&&selected.confidence<80&&Date.now()-started<45000){
+   // Even a confident whole-image read can contain a wrong repetition.
+   // Enhanced mode cross-checks disagreement as well as weak confidence.
+   // A complete independent raw-line candidate competes with whole reads;
+   // never guess or repair individual words or numbers.
+   if(normalized&&needsBoardLineRead(selected,first,second,{enhanced})&&Date.now()-started<45000){
     try{
      status('Checking separated handwritten lines')
      const boxes=separatedBoardRows(normalized.data,width,height)
