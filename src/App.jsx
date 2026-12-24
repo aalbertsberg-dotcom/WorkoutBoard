@@ -1211,7 +1211,7 @@ function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms,readOnly=fal
   const next=track?.upcoming?.[0]
   const [starting,setStarting]=useState(false)
   if(!next)return <button type="button" className="today-choice-program today-choice-program-discovery today-program-hero" disabled={readOnly} onClick={onPrograms}>
-    <span className="quick-start-icon">▦</span><strong>{checking?'Checking saved programs…':'Choose a program'}</strong><small>{checking?'Your program status is not confirmed yet':'Start or track a training plan'}</small>
+    <span className="quick-start-icon">▦</span><strong>{checking?(readOnly?'Checking saved programs…':'Check your programs'):'Choose a program'}</strong><small>{checking?(readOnly?'Your program status is not confirmed yet':'Open Plan to review your saved program status'):'Start or track a training plan'}</small>
   </button>
   const preview=(next.exercises||[]).map(item=>item.name).filter(Boolean)
   const summary=preview.slice(0,3).join(' · ')+(preview.length>3?' +'+(preview.length-3)+' more':'')
@@ -1429,6 +1429,7 @@ function App() {
   const [togetherWorkoutIndex,setTogetherWorkoutIndex] = useState(0)
   const [trackedTodayInfo,setTrackedTodayInfo] = useState(null)
   const [trackedProgramsInfo,setTrackedProgramsInfo] = useState([])
+  const [programListConfirmed,setProgramListConfirmed]=useState(false)
   const [togetherView,setTogetherView] = useState('live')
   const togetherTouch=useRef(null)
   const togetherSuppressClick=useRef(false)
@@ -2034,8 +2035,11 @@ function App() {
     }
     window.addEventListener('online',reconnect)
     window.addEventListener('focus',reconnect)
+    let appResume=null
+    if(Capacitor.isNativePlatform())NativeApp.addListener('appStateChange',({isActive})=>{if(mounted&&isActive)void reconnect()}).then(handle=>{if(mounted)appResume=handle;else void handle.remove()}).catch(()=>{})
     return () => {
       mounted=false
+      void appResume?.remove()
       window.removeEventListener('online',reconnect)
       window.removeEventListener('focus',reconnect)
       listener.subscription.unsubscribe()
@@ -2166,6 +2170,7 @@ function App() {
         setResumeStandalonePlan(resumable?.workout?.standalone?null:
           selectWorkoutToRestore(recovered.resumeStandalonePlan?[recovered.resumeStandalonePlan]:[],opts))
         setTrackedProgramsInfo(cached.trackedProgramsInfo||[])
+        setProgramListConfirmed(cached.programListConfirmed===true)
         setTrackedTodayInfo(cached.trackedTodayInfo||null)
         setTodayCompletedWorkouts(recovered.todayCompletedWorkouts)
         setCompletedTrainingSessions(recovered.completedTrainingSessions)
@@ -2313,6 +2318,7 @@ function App() {
 
       setPlannedToday(resolvedTodayPlan)
       setTrackedProgramsInfo(trackInfos)
+      setProgramListConfirmed(true)
       setTrackedTodayInfo(trackInfos[0]||null)
       setTodayCompletedWorkouts(effectiveCompleted.filter(row=>(row.session_date||localDateKey(row.completed_at))===today))
       setCompletedTrainingSessions(effectiveCompleted)
@@ -2355,6 +2361,7 @@ function App() {
       plannedToday,
       resumeStandalonePlan,
       trackedProgramsInfo,
+      programListConfirmed,
       trackedTodayInfo,
       todayCompletedWorkouts:(todayCompletedWorkouts||[]).slice(0,25),
       completedTrainingSessions:(completedTrainingSessions||[]).slice(0,250),
@@ -2362,7 +2369,7 @@ function App() {
       importedProgramRows,
       oneRepMaxes,
     })
-  },[session?.user?.id,dataLoading,profile,activeProgram,week,lift,history,plannedToday,resumeStandalonePlan,trackedProgramsInfo,trackedTodayInfo,todayCompletedWorkouts,completedTrainingSessions,togetherTracking,importedProgramRows,oneRepMaxes])
+  },[session?.user?.id,dataLoading,profile,activeProgram,week,lift,history,plannedToday,resumeStandalonePlan,trackedProgramsInfo,programListConfirmed,trackedTodayInfo,todayCompletedWorkouts,completedTrainingSessions,togetherTracking,importedProgramRows,oneRepMaxes])
 
   const plannedWorkoutHasProgress = row => {
     const workout=row?.workout||{}
@@ -2446,6 +2453,7 @@ function App() {
       const activeSupportedTracks=trackingRows.filter(row=>/^(archive|classic|custom):/.test(String(row.program_key||'')))
       const infos=activeSupportedTracks.map(track=>buildTrackedProgramInfo(track,effectiveCompleted,today)).filter(Boolean)
       setTrackedProgramsInfo(infos)
+      setProgramListConfirmed(true)
       setTrackedTodayInfo(infos[0]||null)
       setTogetherTracking(trackingRows)
       setCompletedTrainingSessions(effectiveCompleted)
@@ -2986,10 +2994,13 @@ function App() {
     window.addEventListener('online',syncToday)
     window.addEventListener('offline',offline)
     document.addEventListener('visibilitychange',syncToday)
+    let appResume=null
+    if(Capacitor.isNativePlatform())NativeApp.addListener('appStateChange',({isActive})=>{if(live&&isActive)syncToday()}).then(handle=>{if(live)appResume=handle;else void handle.remove()}).catch(()=>{})
     // A cached/tokenless cold start gets a live read when authorization returns.
     if(!dataLoading&&recoveredStartupOwner.current===session.user.id)syncToday()
     return ()=>{
       live=false;clearTimeout(timer)
+      void appResume?.remove()
       window.removeEventListener('focus',syncToday)
       window.removeEventListener('pageshow',syncToday)
       window.removeEventListener('online',syncToday)
@@ -4647,7 +4658,7 @@ function App() {
                     <strong>Resume {resumeStandalonePlan.title||'workout'}</strong>
                     <small>You have an unfinished workout from today</small>
                   </button>}
-                  <TodayProgramHero onPrograms={()=>navigateTo('program')}/>
+                  <TodayProgramHero checking={!programListConfirmed} onPrograms={()=>navigateTo('program')}/>
                   <button type="button" className="today-choice-wod" aria-label="Workout of the Day" onClick={openDailyWorkout}>
                     <span className="quick-start-icon">★</span><strong>Workout of the Day</strong><small>Today's shared workout</small>
                   </button>

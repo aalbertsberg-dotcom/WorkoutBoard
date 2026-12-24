@@ -3860,15 +3860,29 @@ test('Foreground refresh does not replace a mounted workout runner on a failed o
  const panel=page.locator('.current-set-panel').first()
  await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
  const count=await page.locator('.current-set-panel').count()
- let planReads=0
+ const weight=panel.locator('.current-set-weight input').first()
+ let planReads=0,trackingReads=0,release
+ const held=new Promise(resolve=>release=resolve)
  await page.route(url=>url.pathname.endsWith('/rest/v1/planned_workouts'),async route=>{
   if(route.request().method()==='GET')planReads++
   await route.fallback()
  })
- await page.evaluate(()=>{window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('pageshow'))})
- // Wait for the debounced foreground refresh to complete, not a runner autosave.
- await page.waitForTimeout(1800)
+ await page.route(url=>url.pathname.endsWith('/rest/v1/user_program_tracking'),async route=>{
+  if(route.request().method()!=='GET')return route.fallback()
+  trackingReads++;await held
+  await route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':'*'},contentType:'application/json',body:'{"message":"Connection interrupted"}'}).catch(()=>{})
+ })
+ try{
+  await page.evaluate(()=>{window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('pageshow'))})
+  await expect.poll(()=>trackingReads).toBeGreaterThan(0)
+  await weight.fill('115')
+  await expect(weight).toHaveValue('115')
+  await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+ }finally{release()}
+ // Confirm the failed foreground response did not remount the editor.
+ await page.waitForTimeout(1200)
  expect(planReads).toBe(0)
+ await expect(weight).toHaveValue('115')
  await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
  await expect(page.locator('.current-set-panel')).toHaveCount(count)
  await expect(page.getByRole('region',{name:'Saved Today preview'})).toHaveCount(0)
