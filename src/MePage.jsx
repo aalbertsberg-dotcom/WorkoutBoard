@@ -36,7 +36,7 @@ export default function MePage({
   trackedProgramsInfo,personalProgramName,shareInvite,inviteState,
   isAdmin,adminAccessStatus,onRetryAdminAccess,feedbackUnread,onOpenAdmin,onSignOut,appUrl,onRefreshWorkset,refreshBlocked=false,
   autoOpenSection=null,
-  friends=[],inboxRequest={id:0,view:'notifications',chatId:null,groupId:null},
+  friends=[],notificationPeople=friends,inboxRequest={id:0,view:'notifications',chatId:null,groupId:null},
   onInboxOpen,onInboxOpenTogether,onInboxAcceptLive,homeRequest=0,
 }){
   if(isGuestAccount(session?.user))displayName=guestDisplayLabel(session.user.id)
@@ -199,7 +199,7 @@ export default function MePage({
       <p>Notifications, invitations and private conversations</p>
     </div>
       {isGuestAccount(session.user)?<p className="helper-text">Verify your email to use messages and invitations.</p>:<ScreenErrorBoundary key={session?.user?.id||'signed-out'} label="Messages" onExit={()=>openMeView('home')}>
-      <WorksetInbox session={session} profile={profile} setProfile={setProfile} friends={friends}
+      <WorksetInbox session={session} profile={profile} setProfile={setProfile} friends={friends} notificationPeople={notificationPeople}
         initialView={(useSavedInbox?inboxStart.view:inboxRequest?.id?inboxRequest.view:null)||'notifications'}
         initialChatId={(useSavedInbox?inboxStart.chatId:inboxRequest?.id?inboxRequest.chatId:null)||null}
         initialProgramGroupId={(useSavedInbox?inboxStart.groupId:inboxRequest?.id?inboxRequest.groupId:null)||null}

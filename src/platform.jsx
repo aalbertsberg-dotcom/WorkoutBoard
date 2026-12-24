@@ -1,5 +1,5 @@
 import {profilePublicName} from './publicIdentity.js'
-import {communityMemberLabel,communityRelationshipActions,joinCommunityMembers,communityActionMessage} from './communityMembers.js'
+import {communityMemberLabel,communityMemberHandle,communityRelationshipActions,joinCommunityMembers,communityActionMessage} from './communityMembers.js'
 import {communityErrorDiagnostic,communityDiagnosticMessage} from './communityWorkoutShare.js'
 import {guestDisplayLabel,adminGuestRow,visibleAdminUsers,workoutCountLabel} from './guestOnboarding.js'
 import {deletionPreviewEnabled} from './useAccountAccess.js'
@@ -132,6 +132,7 @@ function CommunityMemberProfile({item,userId,onClose,onRelationshipChanged}){
   const revision=useRef(0)
   const mutation=useRef(false)
   const label=communityMemberLabel(item,member)
+  const handle=communityMemberHandle(item,member)
   const actions=communityRelationshipActions(member?.status)
   const refresh=async()=>{
     if(mutation.current)return
@@ -171,7 +172,7 @@ function CommunityMemberProfile({item,userId,onClose,onRelationshipChanged}){
   const names={send:'Add Friend',pending:'Request Pending',cancel:'Cancel Request',accept:'Accept',decline:'Decline',friends:'Friends',remove:'Remove Friend',report:'Report',block:'Block'}
   return <DialogPortal label={label} role="dialog" onDismiss={onClose}>
     <div className="community-member-profile">
-      <div className="community-profile-heading"><div><small className="card-label">COMMUNITY MEMBER</small><h3>{label}</h3></div><button type="button" className="icon-close" aria-label="Close profile" onClick={onClose}>×</button></div>
+      <div className="community-profile-heading"><div><small className="card-label">COMMUNITY MEMBER</small><h3>{label}</h3>{handle&&<small className="community-identity-handle">{handle}</small>}</div><button type="button" className="icon-close" aria-label="Close profile" onClick={onClose}>×</button></div>
       {!action&&<><div className="community-profile-actions">
         {actions.primary.map(kind=><button key={kind} type="button" className={['cancel','decline'].includes(kind)?'secondary-action':'primary-action'} disabled={busy||['pending','friends'].includes(kind)} onClick={()=>void run(kind)}>{names[kind]}</button>)}
         {actions.menu.length>0&&<button type="button" className="secondary-action community-profile-menu" aria-label="More member actions" aria-expanded={menu} disabled={busy} onClick={()=>setMenu(v=>!v)}>⋮</button>}
@@ -366,6 +367,7 @@ export function PlatformProgress({
     window.addEventListener('online',connectivity)
     window.addEventListener('offline',connectivity)
     window.addEventListener('workset:username-changed',renamed)
+    window.addEventListener('workset:display-name-changed',renamed)
     window.addEventListener('workset:community-share-result',shared)
     window.addEventListener('focus',refresh)
     window.addEventListener('pageshow',refresh)
@@ -373,6 +375,7 @@ export function PlatformProgress({
     return ()=>{
       clearTimeout(timer)
       window.removeEventListener('workset:username-changed',renamed)
+      window.removeEventListener('workset:display-name-changed',renamed)
       window.removeEventListener('workset:community-share-result',shared)
       window.removeEventListener('focus',refresh)
       window.removeEventListener('pageshow',refresh)
@@ -1007,7 +1010,7 @@ export function PlatformProgress({
         {message&&<div className="status-message">{message}</div>}
         {feedStatus==='error'&&communityLoadError&&<div role="alert" className="helper-text">Community could not be loaded. {communityLoadError.category==='timeout'?'The feed took too long to respond.':communityDiagnosticMessage(communityLoadError)} <button type="button" className="secondary-action" onClick={()=>void loadData()}>Retry feed</button></div>}
         <div className="community-feed" aria-busy={feedStatus==='loading'}>{visibleCommunity.map(item=><article className="community-card" key={item.id}>
-          <div className="community-card-head">{item.user_id!==session?.user?.id?<button type="button" className="community-profile-link" onClick={()=>setCommunityMember(item)}>{communityMemberLabel(item,item.member)}</button>:<strong>{communityMemberLabel({...item,display_name:profilePublicName(profile)||item.display_name},item.member)}</strong>}<span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
+          <div className="community-card-head"><div className="community-identity">{item.user_id!==session?.user?.id?<button type="button" className="community-profile-link" onClick={()=>setCommunityMember(item)}>{communityMemberLabel(item,item.member)}</button>:<strong>{communityMemberLabel(item,{...item.member,display_name:profilePublicName(profile)||null})}</strong>}{communityMemberHandle(item,item.user_id===session?.user?.id?{...item.member,display_name:profilePublicName(profile)||null}:item.member)&&<small className="community-identity-handle">{communityMemberHandle(item,item.user_id===session?.user?.id?{...item.member,display_name:profilePublicName(profile)||null}:item.member)}</small>}</div><span>{new Date(item.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>
           <h3>{item.title}</h3>
           {item.user_id===session?.user?.id&&<button type="button" className="community-remove-post" onClick={()=>setCommunityDeleteId(item.id)}>Remove this post</button>}
           <div className="community-stats"><span>{item.summary?.distance_miles>0?Number(item.summary.distance_miles).toFixed(2)+' mi'+(item.summary.distance_source==='manual'?' · manual':item.summary.distance_source==='estimate'?' · estimated':''):item.summary?.volume?Number(item.summary.volume).toLocaleString()+' lb volume':'Workout complete'}</span>{item.summary?.duration_seconds>0?<span>{formatOutdoorDuration(item.summary.duration_seconds)}</span>:null}{item.summary?.estimated_1rm?<span>e1RM {Math.round(item.summary.estimated_1rm)} lb</span>:null}{item.summary?.bodyweight?<span>BW {item.summary.bodyweight} lb</span>:null}</div>

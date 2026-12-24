@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {communityMemberLabel,communityRelationshipActions,joinCommunityMembers,communityActionMessage} from '../src/communityMembers.js'
+import {communityMemberLabel,communityMemberHandle,communityRelationshipActions,joinCommunityMembers,communityActionMessage} from '../src/communityMembers.js'
 test('four relationship states have only appropriate actions',()=>{
  assert.deepEqual(communityRelationshipActions('none'),{primary:['send'],menu:['report','block']})
  assert.deepEqual(communityRelationshipActions('outgoing'),{primary:['pending','cancel'],menu:['report','block']})
@@ -26,5 +26,16 @@ test('generated handles do not hide a consented name or disclose an email',()=>{
  assert.equal(communityMemberLabel({display_name:'Andy'},generated),'Andy')
  assert.equal(communityMemberLabel({display_name:'private@example.test'},generated),'Username not set')
  assert.equal(communityMemberLabel({display_name:'Member'},generated),'Username not set')
- assert.equal(communityMemberLabel({display_name:'Andy'},{username:'andy-fitness'}),'@andy-fitness')
+ assert.equal(communityMemberLabel({display_name:'Andy'},{username:'andy-fitness'}),'Andy')
+})
+
+test('current server display name supersedes historic snapshot without hiding chosen handle',()=>{
+ const post={display_name:'Old athlete'}
+ const member={username:'fit-athlete',display_name:'New athlete'}
+ assert.equal(communityMemberLabel(post,member),'New athlete')
+ assert.equal(communityMemberHandle(post,member),'@fit-athlete')
+ assert.equal(communityMemberLabel(post,{...member,display_name:null}),'@fit-athlete')
+ assert.equal(communityMemberHandle(post,{...member,display_name:null}),'')
+ assert.equal(communityMemberLabel(post,{...member,display_name:'private@example.test'}),'@fit-athlete')
+ assert.equal(communityMemberLabel(post,{username:'fit-athlete'}),'Old athlete')
 })

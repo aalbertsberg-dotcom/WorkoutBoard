@@ -1,4 +1,5 @@
-import {profilePublicName,socialDisplayName} from './publicIdentity.js'
+import {profilePublicName,socialDisplayName,secondaryPublicHandle} from './publicIdentity.js'
+import {readFriendIdentities,friendIdentity} from './friendIdentities.js'
 import {communityDiagnosticMessage} from './communityWorkoutShare.js'
 import UsernameFriendPanel from './UsernameFriendPanel.jsx'
 import {useInitialUsername} from './useInitialUsername.js'
@@ -3238,6 +3239,8 @@ function App() {
     if(error)return
 
     const rows=(data||[]).filter(row=>row.requester_user_id===userId||row.addressee_user_id===userId)
+    const identities=await readFriendIdentities(supabase,rows)
+    if(!current(workoutReadOwnerRef.current,'friends')||navigator.onLine===false)return
     const accepted=[]
     const incoming=[]
     const outgoing=[]
@@ -3247,7 +3250,7 @@ function App() {
       const other={
         friendship_id:row.id,
         user_id:requesterIsMe?row.addressee_user_id:row.requester_user_id,
-        display_name:socialDisplayName(requesterIsMe?row.addressee_display_name:row.requester_display_name),
+        ...friendIdentity(row,userId,identities),
         status:row.status,
         created_at:row.created_at,
       }
@@ -3786,11 +3789,15 @@ function App() {
     const clean=String(name||'').trim()
     if (!clean||clean.length>80)return {error:new Error('Choose a name between 1 and 80 characters.')}
     if (navigator.onLine===false)return {error:new Error('Connect to the internet to save your name.')}
-    const {error}=await supabase.from('profiles')
+    if(clean.includes('@')||/[\x00-\x1f\x7f]/.test(clean))return {error:new Error('Choose a display name, not an email address or @username.')}
+    const owner=session.user.id
+    const {data,error}=await supabase.from('profiles')
       .update({display_name:clean,updated_at:new Date().toISOString()})
-      .eq('id',session.user.id).select('id').single()
+      .eq('id',owner).select('id,display_name').single()
     if(error)return {error}
-    setProfile(v=>v?{...v,display_name:clean}:v)
+    if(data?.id!==owner||data?.display_name!==clean||workoutReadOwnerRef.current!==owner)return {error:new Error('Could not confirm your name. Refresh your profile and try again.')}
+    setProfile(v=>v?.id===owner?{...v,display_name:clean}:v)
+    window.dispatchEvent(new CustomEvent('workset:display-name-changed',{detail:{userId:owner}}))
     return {error:null}
   }
 
@@ -4868,7 +4875,7 @@ function App() {
                   <div className="section-heading"><div><span className="card-label">FRIEND REQUESTS</span><h3>People adding you</h3></div><b>{incomingFriendRequests.length}</b></div>
                   <div className="friend-request-list">
                     {incomingFriendRequests.map(request=><article key={request.friendship_id}>
-                      <div><strong>{request.display_name}</strong><span>wants to be your Workset friend</span></div>
+                      <div><strong>{request.display_name}</strong>{secondaryPublicHandle(request.display_name,request.username)&&<small>{secondaryPublicHandle(request.display_name,request.username)}</small>}<span>wants to be your Workset friend</span></div>
                       <div><button type="button" className="secondary-action" onClick={()=>respondFriendRequest(request,'declined')}>Decline</button><button type="button" className="primary-action" onClick={()=>respondFriendRequest(request,'accepted')}>Accept</button></div>
                     </article>)}
                   </div>
@@ -4887,7 +4894,7 @@ function App() {
                       key={friend.user_id}
                       className={selectedFriendIds.includes(friend.user_id)?'selected':''}
                       onClick={()=>setSelectedFriendIds(ids=>ids.includes(friend.user_id)?ids.filter(id=>id!==friend.user_id):[...ids,friend.user_id])}
-                    ><strong>{friend.display_name}</strong><span>{selectedFriendIds.includes(friend.user_id)?'Training with you':'Friend'}</span></button>)}
+                    ><strong>{friend.display_name}</strong>{secondaryPublicHandle(friend.display_name,friend.username)&&<small>{secondaryPublicHandle(friend.display_name,friend.username)}</small>}<span>{selectedFriendIds.includes(friend.user_id)?'Training with you':'Friend'}</span></button>)}
                   </div>:<p className="helper-text">No Workset friends yet. Add someone by their exact username or email.</p>}
 
                   {friendAddOpen&&<div className="friend-add-panel">
@@ -4904,7 +4911,7 @@ function App() {
 
                   {outgoingFriendRequests.length>0&&<div className="friend-pending-list">
                     <span>Pending</span>
-                    <div>{outgoingFriendRequests.map(request=><b key={request.friendship_id}>{request.display_name}</b>)}</div>
+                    <div>{outgoingFriendRequests.map(request=><b key={request.friendship_id}>{request.display_name}{secondaryPublicHandle(request.display_name,request.username)&&<small> {secondaryPublicHandle(request.display_name,request.username)}</small>}</b>)}</div>
                   </div>}
 
                   {friendMessage&&<p className="status-message friend-status-message">{friendMessage}</p>}
@@ -5265,7 +5272,7 @@ function App() {
             appUrl={appUrl()}
             onRefreshWorkset={refreshWorkset}
             refreshBlocked={updateBlocked}
-            friends={friends} inboxRequest={inboxRequest} onInboxOpen={openMeInbox}
+            friends={friends} notificationPeople={[...friends,...incomingFriendRequests,...outgoingFriendRequests]} inboxRequest={inboxRequest} onInboxOpen={openMeInbox}
             homeRequest={inboxRequest.homeToken||0}
             onInboxOpenTogether={view=>{setTogetherView(view);navigateTo('together')}}
             onInboxAcceptLive={async sessionId=>{

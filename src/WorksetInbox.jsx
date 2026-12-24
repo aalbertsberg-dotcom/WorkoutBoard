@@ -14,10 +14,11 @@ export default function WorksetInbox(props){
 }
 
 function AccountInbox({
-  session,profile,setProfile,friends=[],onOpenTogether,onAcceptLive,
+  session,profile,setProfile,friends=[],notificationPeople=friends,onOpenTogether,onAcceptLive,
   initialView='notifications',initialChatId=null,initialProgramGroupId=null,openRequest=0,onNavigation
 }){
   const userId=session?.user?.id
+  const peopleRef=useRef(notificationPeople);peopleRef.current=notificationPeople
   const [view,setView]=useState('notifications')
   const [notifications,setNotifications]=useState([])
   const [chats,setChats]=useState([])
@@ -140,7 +141,7 @@ function AccountInbox({
     if(initialized.current && typeof Notification!=='undefined' &&
       Notification.permission==='granted' && document.visibilityState==='hidden'){
       const incoming=rows.filter(row=>!row.read_at&&!known.current.has(row.id))
-      incoming.slice(0,2).forEach(row=>{try{new Notification(socialNotification(row).title,{body:socialNotification(row).body,tag:row.id})}catch{}})
+      incoming.slice(0,2).forEach(row=>{try{new Notification(socialNotification(row,peopleRef.current).title,{body:socialNotification(row,peopleRef.current).body,tag:row.id})}catch{}})
     }
     known.current=new Set(rows.map(row=>row.id))
     initialized.current=true
@@ -452,7 +453,7 @@ function AccountInbox({
           {!notifications.length&&<p className="ws-inbox-empty">No notifications yet.</p>}
           {notifications.map(row=><article className={'ws-notification '+(!row.read_at?'unread':'')} key={row.id}>
             <button type="button" className="ws-notification-content" onClick={()=>openFromNotification(row)}>
-              <strong>{socialNotification(row,friends).title}</strong><span>{socialNotification(row,friends).body}</span><small>{formatTime(row.created_at)}</small>
+              <strong>{socialNotification(row,notificationPeople).title}</strong><span>{socialNotification(row,notificationPeople).body}</span><small>{formatTime(row.created_at)}</small>
             </button>
             {!row.resolved_at&&(row.kind==='friend_request'||row.kind==='live_invite'||row.kind==='program_invite')&&
               <div className="ws-notification-actions">
