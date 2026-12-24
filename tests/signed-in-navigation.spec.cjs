@@ -8,7 +8,7 @@ async function expandTodayCompleted(page){
  if(!await sheet.isVisible())await pill.click()
  await expect(sheet).toBeVisible()
 }
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0,communityGeneratedIdentity=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withTwoMinuteRest=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0,communityGeneratedIdentity=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted,withGuest,seedAuthOnce})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -150,7 +150,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         title:'Strength set test',scheduled_date:now.slice(0,10),status:'started',
         created_at:runnerRevision,updated_at:runnerRevision,source_program_name:'Test Workout',
         workout:{version:2,type:'flexible',standalone:true,started_explicitly:true,
-          exercises:[{id:'test-press',name:'Strict press',prescription:'4x4',
+          exercises:[{id:'test-press',name:'Strict press',prescription:'4x4',...(withTwoMinuteRest?{rest_seconds:120}:{}),
             done:false,setProgress:[
               {set:1,reps:4,done:!withUnstartedStrength,weight:withUnstartedStrength?'':'90'},
               {set:2,reps:4,done:!withUnstartedStrength,weight:withUnstartedStrength?'':'105'},
@@ -3894,4 +3894,63 @@ test('Foreground refresh does not replace a mounted workout runner on a failed o
  await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
  await expect(page.locator('.current-set-panel')).toHaveCount(count)
  await expect(page.getByRole('region',{name:'Saved Today preview'})).toHaveCount(0)
+})
+
+test('Automatic two-minute rest floats above navigation, dismisses without stopping and returns on the next set',async({page})=>{
+ await signedIn(page,{withStartedStrength:true,withTwoMinuteRest:true})
+ const panel=page.locator('.current-set-panel').first()
+ // Use an explicit programmed two-minute rest on the owned workout fixture.
+ await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+ const timer=page.locator('.training-timer-panel')
+ const float=page.getByRole('region',{name:'Automatic rest timer'})
+ await expect(float).toHaveCount(0)
+ await panel.getByRole('button',{name:'Complete Set 3'}).click()
+ await expect(float).toBeVisible()
+ await expect(timer).not.toHaveAttribute('open','')
+ const clock=float.getByRole('timer')
+ await expect(clock).toHaveText(/^(02:00|01:59|01:58)$/)
+ // Verify both views reflect the same clock within a single evaluation.
+ expect(await page.evaluate(()=>document.querySelector('.automatic-rest-time').textContent===document.querySelector('.header-timer-live strong').textContent)).toBe(true)
+ const first=await float.boundingBox()
+ expect(first.width).toBeGreaterThanOrEqual(130)
+ expect(first.width).toBeLessThanOrEqual(160)
+ expect(await float.evaluate(el=>getComputedStyle(el).position)).toBe('fixed')
+ if(page.viewportSize().width<=700){
+  const nav=await page.getByRole('navigation',{name:'Workset mobile navigation'}).boundingBox()
+  expect(first.y+first.height).toBeLessThanOrEqual(nav.y-4)
+ }
+ await page.evaluate(()=>window.scrollBy(0,300))
+ const after=await float.boundingBox()
+ expect(Math.abs(after.x-first.x)).toBeLessThan(1)
+ expect(Math.abs(after.y-first.y)).toBeLessThan(1)
+ await float.getByRole('button',{name:'Dismiss floating rest timer'}).click()
+ await expect(float).toHaveCount(0)
+ await expect(timer.locator('.header-timer-live')).toBeVisible()
+ await panel.getByRole('button',{name:'Complete Set 4'}).click()
+ await expect(float).toBeVisible()
+ await expect(timer.locator('.header-timer-live')).toBeVisible()
+ await page.getByRole('button',{name:'FINISH WORKOUT',exact:true}).click()
+ await expect(float).toHaveCount(0)
+ await expect(timer.locator('.header-timer-live')).toHaveCount(0)
+})
+test('Automatic rest completion stays visible; zero rest and other timer modes never start a floating countdown',async({page})=>{
+ await signedIn(page)
+ const timer=page.locator('.training-timer-panel'),float=page.getByRole('region',{name:'Automatic rest timer'})
+ const rest=seconds=>page.evaluate(seconds=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds}})),seconds)
+ await rest(0);await expect(float).toHaveCount(0)
+ await rest(1);await expect(float).toBeVisible()
+ await expect(float.getByText('Rest complete',{exact:true})).toBeVisible({timeout:5000})
+ await expect(float.getByRole('timer')).toHaveText('00:00')
+ await float.getByRole('button',{name:'Dismiss floating rest timer'}).click()
+ await expect(float).toHaveCount(0)
+ await rest(120);await expect(float).toBeVisible()
+ await expect(float.getByRole('timer')).toHaveText(/^(02:00|01:59|01:58)$/)
+ await page.evaluate(()=>window.dispatchEvent(new Event('workoutboard:stop-rest-timer')))
+ await expect(float).toHaveCount(0)
+ await timer.locator('summary').click()
+ await timer.getByRole('button',{name:'AMRAP',exact:true}).click()
+ await timer.getByRole('button',{name:'Start',exact:true}).click()
+ await expect(timer.locator('.header-timer-live')).toContainText('AMRAP')
+ await rest(120);await expect(float).toHaveCount(0)
+ await expect(timer.locator('.header-timer-live')).toContainText('AMRAP')
 })
