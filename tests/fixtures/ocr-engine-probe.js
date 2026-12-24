@@ -1,7 +1,8 @@
 import {Capacitor,registerPlugin} from '@capacitor/core'
 import {recognizeWhiteboard} from '../../src/whiteboardOcr.js'
+import {drawHandwrittenBoard} from './handwritten-board-probe.js'
 // Synthetic printed fixture. Never substitute this for the original 178917.jpg.
-window.runBoardOcrProbe=async({native,enhanced=false,requireAndroid=false,cancel=false,blank=false}={})=>{
+window.runBoardOcrProbe=async({native,enhanced=false,requireAndroid=false,cancel=false,blank=false,handwritten=false}={})=>{
  const platform=Capacitor.getPlatform()
  const installed=Capacitor.isNativePlatform()&&platform==='android'
  if(requireAndroid&&!installed)throw Error('Probe is not in an installed Android WebView')
@@ -9,7 +10,8 @@ window.runBoardOcrProbe=async({native,enhanced=false,requireAndroid=false,cancel
  const ctx=canvas.getContext('2d')
  ctx.fillStyle='#fff';ctx.fillRect(0,0,1100,650)
  ctx.fillStyle='#111';ctx.font='bold 66px Arial, sans-serif'
- if(!blank){ctx.fillText('12 SQUATS',90,180);ctx.fillText('8 PUSH UPS',90,340)}
+ if(handwritten&&!blank)drawHandwrittenBoard(canvas)
+ else if(!blank){ctx.fillText('12 SQUATS',90,180);ctx.fillText('8 PUSH UPS',90,340)}
  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
  const file=new File([blob],'synthetic-ocr-probe.png',{type:'image/png'})
  const phases=[],progress=[],controller=new AbortController(),started=performance.now()
