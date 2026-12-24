@@ -4,7 +4,9 @@ import {PlatformProgress} from '../../src/platform.jsx'
 import WorkoutHistory from '../../src/workoutHistory.jsx'
 import '../../src/styles.css'
 
-const session={user:{id:'00000000-0000-4000-8000-000000000001',email:'test@example.test'}}
+// Online mocked fixture: match the active-session shape required by Progress.
+// This synthetic marker is not a real credential; all API calls are intercepted.
+const session={access_token:'e2e.mock.progress.token',user:{id:'00000000-0000-4000-8000-000000000001',email:'test@example.test'}}
 const legacy={
  id:'00000000-0000-4000-8000-000000000003',user_id:session.user.id,
  lift:'Bench',program:'Sample program',week:3,completed_at:'2026-11-15T10:00:00Z',
