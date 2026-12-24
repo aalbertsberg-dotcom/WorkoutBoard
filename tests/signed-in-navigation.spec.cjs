@@ -3797,3 +3797,79 @@ test('Current social display names replace snapshots across posts, member modal,
  expect(posts[0].display_name).toBe('Historic Athlete')
  expect(posts[1].display_name).toBe('Old self name')
 })
+
+test('Startup and reconnect keep the known program through failed reads and accept only a confirmed empty program list',async({page})=>{
+ test.setTimeout(55000)
+ await signedIn(page,{withTrackedPreview:true,withStrengthSession:true,seedAuthOnce:true})
+ const hero=page.getByRole('region',{name:'Next Day Program'})
+ await expect(hero).toBeVisible()
+ const initialName=await hero.locator('h3').innerText()
+ const key='workset-offline-state-v1:'+userId+':app-core'
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.trackedProgramsInfo?.length||0,key)).toBeGreaterThan(0)
+ let mode='fail',reads=0
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+ await page.route(url=>url.pathname.endsWith('/rest/v1/user_program_tracking'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(route.request().method()!=='GET')return route.fallback()
+  reads++
+  if(mode==='ok')return route.fallback()
+  return route.fulfill({status:mode==='fail'?503:200,headers,contentType:'application/json',body:mode==='fail'?'{"message":"Tracking temporarily unavailable"}':'[]'})
+ })
+ await page.reload()
+ await expect(hero).toContainText(initialName)
+ await expect(page.getByRole('button',{name:/Free workout/})).toBeEnabled({timeout:15000})
+ await page.evaluate(()=>{
+  window.__falseProgramCount=0
+  const watch=()=>{if(document.querySelector('.today-choice-program-discovery')?.textContent?.includes('Choose a program'))window.__falseProgramCount++}
+  const observer=new MutationObserver(watch);observer.observe(document.body,{childList:true,subtree:true,characterData:true})
+  window.__programObserver=observer
+ })
+ const before=reads
+ await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('pageshow'));window.dispatchEvent(new Event('online'))})
+ await expect.poll(()=>reads).toBeGreaterThan(before)
+ await expect(hero).toContainText(initialName)
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.trackedProgramsInfo?.length||0,key)).toBeGreaterThan(0)
+ // The shell starts from the same-owner program snapshot even on offline cold launch.
+ await page.addInitScript(()=>{window.__worksetTestOffline=true;Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>!window.__worksetTestOffline})})
+ await page.reload()
+ await expect(hero).toContainText(initialName)
+ await expect(page.getByRole('button',{name:/Free workout/})).toBeEnabled({timeout:5000})
+ await expect(page.getByText('Choose a program',{exact:true})).toHaveCount(0)
+ await page.evaluate(()=>{
+  window.__falseProgramCount=0
+  const observer=new MutationObserver(()=>{if(document.querySelector('.today-choice-program-discovery')?.textContent?.includes('Choose a program'))window.__falseProgramCount++})
+  observer.observe(document.body,{childList:true,subtree:true,characterData:true});window.__programObserver=observer
+  window.__worksetTestOffline=false;window.dispatchEvent(new Event('online'))
+ })
+ await expect(hero).toContainText(initialName)
+ mode='ok'
+ const next=reads
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect.poll(()=>reads).toBeGreaterThan(next)
+ await expect(hero).toContainText(initialName)
+ expect(await page.evaluate(()=>window.__falseProgramCount)).toBe(0)
+ await page.evaluate(()=>window.__programObserver.disconnect())
+ // A real server-confirmed empty list is not a connection failure.
+ mode='empty'
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect(page.getByText('Choose a program',{exact:true})).toBeVisible({timeout:15000})
+})
+
+test('Foreground refresh does not replace a mounted workout runner on a failed or delayed read',async({page})=>{
+ await signedIn(page,{withStartedStrength:true})
+ const panel=page.locator('.current-set-panel').first()
+ await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+ const count=await page.locator('.current-set-panel').count()
+ let planReads=0
+ await page.route(url=>url.pathname.endsWith('/rest/v1/planned_workouts'),async route=>{
+  if(route.request().method()==='GET')planReads++
+  await route.fallback()
+ })
+ await page.evaluate(()=>{window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('pageshow'))})
+ // Wait for the debounced foreground refresh to complete, not a runner autosave.
+ await page.waitForTimeout(1800)
+ expect(planReads).toBe(0)
+ await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+ await expect(page.locator('.current-set-panel')).toHaveCount(count)
+ await expect(page.getByRole('region',{name:'Saved Today preview'})).toHaveCount(0)
+})

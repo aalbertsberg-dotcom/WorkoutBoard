@@ -1,4 +1,5 @@
 import {profilePublicName} from './publicIdentity.js'
+import {readStartupBatch,confirmedReadRows} from './startupDeadline.js'
 import {communityMemberLabel,communityMemberHandle,communityRelationshipActions,joinCommunityMembers,communityActionMessage} from './communityMembers.js'
 import {communityErrorDiagnostic,communityDiagnosticMessage} from './communityWorkoutShare.js'
 import {guestDisplayLabel,adminGuestRow,visibleAdminUsers,workoutCountLabel} from './guestOnboarding.js'
@@ -1002,7 +1003,7 @@ export function PlatformProgress({
           <ProgressToolbox session={session} legacyHistory={progress.completed} flexSessions={flexSessions} formatWeight={formatWeight} initialTab="Exercises" allowedTabs={['Exercises','Calendar']}/>
         </details>
       </>}    </>:<>
-      {ready===false?<div className="setup-needed"><span className="card-label">PLATFORM UPDATE NEEDED</span><h2>Community is ready in the app</h2><p>Run the platform-foundation SQL migration once to enable it.</p></div>:<>
+      {ready===false?<div className="setup-needed"><span className="card-label">COMMUNITY UNAVAILABLE</span><h2>Could not confirm Community</h2><p>Reconnect or try refreshing the feed.</p><button type="button" className="secondary-action" onClick={()=>void loadFeed({force:true})}>Retry feed</button></div>:<>
         <CommunitySharingControl compact profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>
         {communityShareResult?.outcome==='unconfirmed'&&profile?.community_opt_in&&<p className="helper-text" role="status">Your workout was saved, but its Community post could not be confirmed. {communityDiagnosticMessage(communityShareResult.diagnostic)}</p>}
         {profile?.community_opt_in&&<label className="privacy-row"><div><strong>Share bodyweight</strong><span>{bodyweightConfirmed?(currentBodyweight.value?'On · future summaries only':'Off · future summaries only'):currentBodyweight.status==='offline'?'Reconnect to verify preference.':currentBodyweight.status==='error'?'Could not verify preference.':'Checking saved preference…'}</span></div><input type="checkbox" checked={currentBodyweight.value===true} disabled={!bodyweightConfirmed||(bodyweightSave.owner===session?.user?.id&&bodyweightSave.busy)} onChange={e=>toggleBodyweight(e.target.checked)}/></label>}
@@ -1172,71 +1173,56 @@ export function PlanPage({
   const cacheKey='plan-data:'+start
   const [calendarLoading,setCalendarLoading]=useState(true)
   const [programRefreshing,setProgramRefreshing]=useState(true)
-  const initialPlanLoad=useRef(true)
+  const shownPlanKey=useRef(null),confirmedCalendarKey=useRef(null)
+  const [calendarReadError,setCalendarReadError]=useState('')
 
   const load = async () => {
-    if (!session?.user) return
-    const request=++loadVersion.current
-    setCalendarLoading(true)
-    setProgramRefreshing(true)
-    const cached=readOfflineState(session.user.id,cacheKey,null)||(weekOffset===0?readOfflineState(session.user.id,'plan-data',null):null)
-    // Show saved program cards immediately on a warm visit; keep mutations
-    // disabled until live tracking has been refreshed.
-    if(cached&&(initialPlanLoad.current||navigator.onLine===false)){
+    if(!session?.user)return
+    const request=++loadVersion.current,owner=session.user.id
+    const current=()=>request===loadVersion.current
+    const cached=readOfflineState(owner,cacheKey,null)||(weekOffset===0?readOfflineState(owner,'plan-data',null):null)
+    const changed=shownPlanKey.current!==cacheKey
+    shownPlanKey.current=cacheKey
+    setCalendarLoading(true);setProgramRefreshing(true);setCalendarReadError('')
+    // Do not show a previous week's schedule or discard the saved program list.
+    if(changed){
+      setPlanned(cached?.planned||[])
+      confirmedCalendarKey.current=cached?cacheKey:null
+      if(cached){setReady(true);setLibrary(cached.library||[]);setTracking(cached.tracking||[]);setSessions(cached.sessions||[])}
+    }
+    const failed=(offline=false)=>{
+      if(!current())return
+      setProgramRefreshing(false);setCalendarLoading(false);setTrackingReady(false)
+      setTrackingError(offline?'Reconnect to confirm your tracked programs. Saved information is still available.':'Could not refresh your programs. Saved information is still available.')
+      if(confirmedCalendarKey.current!==cacheKey)setCalendarReadError(offline?'Reconnect to load this week’s schedule.':'This week’s schedule could not be loaded.')
       setReady(true)
-      setTrackingReady(true)
-      setPlanned(cached.planned||[])
-      setLibrary(cached.library||[])
-      setTracking(cached.tracking||[])
-      setSessions(cached.sessions||[])
     }
-    initialPlanLoad.current=false
-    if(navigator.onLine===false){
-      if(!cached)setPlanned([])
-      setCalendarLoading(false)
-      setProgramRefreshing(false)
-      return
-    }
-    const [plannedResult,libraryResult,trackingResult,sessionResult] = await Promise.all([
-      supabase.from('planned_workouts').select('*').eq('user_id',session.user.id).gte('scheduled_date',start).lte('scheduled_date',end).order('scheduled_date'),
-      supabase.from('program_library').select('*').eq('owner_user_id',session.user.id).order('created_at',{ascending:false}),
-      supabase.from('user_program_tracking').select('*').eq('user_id',session.user.id).order('updated_at',{ascending:false}),
-      supabase.from('training_sessions').select('id,program,workout,completed_at').eq('user_id',session.user.id).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000),
-    ])
-
-    if(request!==loadVersion.current)return
-    setCalendarLoading(false)
-    setProgramRefreshing(false)
-    if (plannedResult.error || libraryResult.error) {
-      if(cached){setTrackingReady(false);setTrackingError('Could not refresh your programs. Saved information is still visible. Reopen Plan to retry.');return}
-      setReady(false)
-      return
-    }
-
-    setReady(true)
-    setPlanned(plannedResult.data || [])
-    setLibrary(libraryResult.data || [])
-    setSessions(sessionResult.data || [])
-
-    const nextTracking=trackingResult.error?[]:(trackingResult.data||[])
-    if (trackingResult.error) {
-      setTrackingReady(false)
-      setTrackingError(trackingResult.error.message || 'Program tracking API unavailable')
-      setTracking([])
-    } else {
-      setTrackingReady(true)
-      setTrackingError('')
-      setTracking(nextTracking)
-    }
-    writeOfflineState(session.user.id,cacheKey,{
-      planned:plannedResult.data||[],
-      library:libraryResult.data||[],
-      tracking:nextTracking,
-      sessions:sessionResult.data||[],
-    })
+    if(navigator.onLine===false||!session.access_token){failed(true);return}
+    try{
+      const results=await readStartupBatch(signal=>Promise.all([
+        supabase.from('planned_workouts').select('*').eq('user_id',owner).gte('scheduled_date',start).lte('scheduled_date',end).order('scheduled_date').abortSignal(signal),
+        supabase.from('program_library').select('*').eq('owner_user_id',owner).order('created_at',{ascending:false}).abortSignal(signal),
+        supabase.from('user_program_tracking').select('*').eq('user_id',owner).order('updated_at',{ascending:false}).abortSignal(signal),
+        supabase.from('training_sessions').select('id,program,workout,completed_at').eq('user_id',owner).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000).abortSignal(signal),
+      ]))
+      if(!current())return
+      if(navigator.onLine===false||!confirmedReadRows(results)){failed(navigator.onLine===false);return}
+      const [nextPlanned,nextLibrary,nextTracking,nextSessions]=results.map(r=>r.data)
+      setReady(true);setTrackingReady(true);setTrackingError('')
+      setPlanned(nextPlanned);setLibrary(nextLibrary);setTracking(nextTracking);setSessions(nextSessions)
+      confirmedCalendarKey.current=cacheKey
+      setCalendarReadError('');setCalendarLoading(false);setProgramRefreshing(false)
+      writeOfflineState(owner,cacheKey,{planned:nextPlanned,library:nextLibrary,tracking:nextTracking,sessions:nextSessions})
+    }catch{failed(navigator.onLine===false)}
   }
 
-  useEffect(() => { load();return()=>{++loadVersion.current} },[session?.user?.id,start])
+  useEffect(()=>{
+    void load()
+    const refresh=()=>void load()
+    window.addEventListener('online',refresh)
+    window.addEventListener('offline',refresh)
+    return()=>{++loadVersion.current;window.removeEventListener('online',refresh);window.removeEventListener('offline',refresh)}
+  },[session?.user?.id,start,Boolean(session?.access_token)])
 
   useEffect(() => {
     if(!session?.user)return
@@ -1821,9 +1807,10 @@ export function PlanPage({
 
   if(ready===false){
     return <section className="page-section"><div className="setup-needed">
-      <span className="card-label">PLATFORM UPDATE NEEDED</span>
-      <h2>Planning tools are ready</h2>
-      <p>Run the platform-foundation SQL migration once, then refresh.</p>
+      <span className="card-label">PLAN UNAVAILABLE</span>
+      <h2>Could not load your plan</h2>
+      <p>Check your connection and try again. Your saved programs are unchanged.</p>
+      <button type="button" className="secondary-action" onClick={()=>void load()}>Retry Plan</button>
     </div></section>
   }
 
@@ -1840,9 +1827,10 @@ export function PlanPage({
     </div>
 
     {!trackingReady&&<div className="setup-needed">
-      <span className="card-label">ONE DATABASE UPDATE NEEDED</span>
-      <h3>Enable tracked programs</h3>
-      <p>{trackingError || 'Run 20261101_unified_program_tracking.sql in Supabase. Program browsing still works.'}</p>
+      <span className="card-label">PROGRAM CONNECTION</span>
+      <h3>Program status not confirmed</h3>
+      <p>{trackingError || 'Reconnect and retry. Program browsing still works.'}</p>
+      <button type="button" className="secondary-action" disabled={programRefreshing} onClick={()=>void load()}>Retry programs</button>
     </div>}
 
     {undoAction&&<div className="undo-toast"><span>{undoAction.label}</span><button onClick={undoAction.run}>Undo</button></div>}
@@ -2039,7 +2027,7 @@ export function PlanPage({
       <section className="simple-card weekly-schedule-card">
         <div className="section-heading"><div><span className="card-label">{weekOffset===0?'THIS WEEK':'CALENDAR'}</span><h3>Scheduled workouts</h3></div></div>
         <div className="plan-week-navigation" aria-label="Schedule week"><button type="button" aria-label="Previous schedule week" onClick={()=>{setCalendarLoading(true);setWeekOffset(n=>n-1)}}>‹</button><strong>{days[0].toLocaleDateString(undefined,{month:'short',day:'numeric'})} – {days[6].toLocaleDateString(undefined,{month:'short',day:'numeric'})}</strong><button type="button" aria-label="Next schedule week" onClick={()=>{setCalendarLoading(true);setWeekOffset(n=>n+1)}}>›</button><button type="button" onClick={()=>{if(weekOffset!==0){setCalendarLoading(true);setWeekOffset(0)}}}>This week</button></div>
-        {calendarLoading?<p role="status">Loading schedule…</p>:<div className="weekly-plan">{days.map(calendarDay=>{
+        {calendarLoading?<p role="status">Loading schedule…</p>:calendarReadError?<p role="status">{calendarReadError}</p>:<div className="weekly-plan">{days.map(calendarDay=>{
           const date=localDateKey(calendarDay),rows=planned.filter(item=>item.scheduled_date===date)
           return <article className="day-plan" key={date}>
             <div className="day-plan-head"><div><strong>{calendarDay.toLocaleDateString(undefined,{weekday:'short'})}</strong><span>{calendarDay.toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span></div>{date===localDateKey()&&<b>Today</b>}</div>

@@ -1572,6 +1572,7 @@ function App() {
   todayRefreshRef.current={owner:session?.user?.id,token:session?.access_token,localOnly,dataLoading,plannedToday,trackedProgramsInfo,todayCompletedWorkouts,completedTrainingSessions,sharedWorkoutActive,completionSummary}
   const trackingReadGuard=useRef(0),plannedReadGuard=useRef(0)
   const recoveredStartupOwner=useRef(null)
+  const tokenlessStartupOwner=useRef(null)
 
   const navigateTo = (tab,{progressSection=null,replace=false}={}) => {
     if(isGuestAccount(session?.user)&&['together','admin'].includes(tab))return
@@ -2184,6 +2185,7 @@ function App() {
         return true
       }
       if(navigator.onLine===false||!session.access_token||localOnly){
+        tokenlessStartupOwner.current=!session.access_token?userId:null
         await capturePendingWorkoutReads(userId).catch(()=>{})
         if(cancelled)return
         if(!restoreCached())setStartupError('No saved workout data is available offline. Reconnect and try again.')
@@ -2324,6 +2326,7 @@ function App() {
       setLift(lifts.find(x => !completed.has(x)) || 'Press')
       if(cancelled)return
       recoveredStartupOwner.current=null
+      tokenlessStartupOwner.current=null
       setLoadedDataOwner(userId)
       setDataLoading(false)
       const obsolete=new Map([...emptyStandalone,...staleAutoRows].filter(row=>row.id!==resolvedTodayPlan?.id&&row.updated_at&&row.user_id===userId).map(row=>[row.id,row]))
@@ -2998,9 +3001,10 @@ function App() {
   useEffect(()=>{
     if(!session?.user||!dataLoading||!startupError)return
     const retry=()=>{if(navigator.onLine!==false&&rawSessionRef.current?.access_token)setStartupRetry(v=>v+1)}
+    if(tokenlessStartupOwner.current===session.user.id&&session.access_token&&navigator.onLine!==false){tokenlessStartupOwner.current=null;retry()}
     window.addEventListener('online',retry)
     return()=>window.removeEventListener('online',retry)
-  },[session?.user?.id,dataLoading,startupError])
+  },[session?.user?.id,Boolean(session?.access_token),dataLoading,startupError])
 
   useEffect(()=>{
     if(activeTab!=='me')setInboxRequest(prev=>prev.id===0?prev:{
@@ -5143,7 +5147,7 @@ function App() {
             </>}
           </section>
         ) : activeTab === 'program' ? (
-          <PlanPage
+          <PlanPage key={session.user.id}
             session={session}
             profile={profile}
             programs={programs}
