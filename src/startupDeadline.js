@@ -13,3 +13,7 @@ export function readStartupBatch(read,{timeoutMs=8000,signal}={}){
   return read(controller.signal)
  })]).finally(()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.abort()})
 }
+
+// A transport/HTTP error is never a confirmed empty result. Keep the last
+// coherent snapshot until every read in the group returns an array.
+export const confirmedReadRows=results=>Array.isArray(results)&&results.length>0&&results.every(result=>result&&!result.error&&Array.isArray(result.data))

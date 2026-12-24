@@ -10,7 +10,7 @@ import {useAccountAccess,deletionPreviewEnabled} from './useAccountAccess.js'
 import {useAdminAccess} from './useAdminAccess.js'
 import AccountAccessScreen from './AccountAccessScreen.jsx'
 import {createVisiblePoll,createRefreshGuard} from './visiblePoll.js'
-import {readStartupBatch} from './startupDeadline.js'
+import {readStartupBatch,confirmedReadRows} from './startupDeadline.js'
 import {togetherReadFailure} from './togetherAvailability.js'
 import {setRecoveryOwner} from './localRecovery.js'
 import ExerciseFeedback from './ExerciseFeedback.jsx'
@@ -1206,12 +1206,12 @@ function TodayCompletionPill({rows:allRows=[],onOpen,onReview}){
   </>
 }
 
-function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms,readOnly=false}){
+function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms,readOnly=false,checking=false}){
   const track=tracks.find(info=>!info.complete&&info.upcoming?.length)
   const next=track?.upcoming?.[0]
   const [starting,setStarting]=useState(false)
   if(!next)return <button type="button" className="today-choice-program today-choice-program-discovery today-program-hero" disabled={readOnly} onClick={onPrograms}>
-    <span className="quick-start-icon">▦</span><strong>Choose a program</strong><small>Start or track a training plan</small>
+    <span className="quick-start-icon">▦</span><strong>{checking?'Checking saved programs…':'Choose a program'}</strong><small>{checking?'Your program status is not confirmed yet':'Start or track a training plan'}</small>
   </button>
   const preview=(next.exercises||[]).map(item=>item.name).filter(Boolean)
   const summary=preview.slice(0,3).join(' · ')+(preview.length>3?' +'+(preview.length-3)+' more':'')
@@ -1259,7 +1259,7 @@ function StartupTodayShell({userId}){
           </div>
           {snapshot.hasCache&&<div className="today-choice-grid batch-c-today-grid batch-d-today-grid batch-e-today-grid startup-today-grid">
             {snapshot.active&&<button type="button" disabled className="today-choice-resume"><span className="quick-start-icon">↻</span><strong>Resume {snapshot.active.title||'workout'}</strong><small>Saved workout</small></button>}
-            <TodayProgramHero tracks={snapshot.tracks} readOnly/>
+            <TodayProgramHero tracks={snapshot.tracks} readOnly checking/>
             {[
               ['wod','★','Workout of the Day',"Today's shared workout"],
               ['free','＋','Free workout','Build or add exercises yourself'],
@@ -1568,6 +1568,10 @@ function App() {
   const [oneRmNotice,setOneRmNotice] = useState(null)
   const [releaseUpdate,setReleaseUpdate] = useState(null)
   const [offlineStatus,setOfflineStatus] = useState(()=>({online:navigator.onLine!==false,pending:0,syncing:false,error:null,ready:false}))
+  const todayRefreshRef=useRef(null)
+  todayRefreshRef.current={owner:session?.user?.id,token:session?.access_token,localOnly,dataLoading,plannedToday,trackedProgramsInfo,todayCompletedWorkouts,completedTrainingSessions,sharedWorkoutActive,completionSummary}
+  const trackingReadGuard=useRef(0),plannedReadGuard=useRef(0)
+  const recoveredStartupOwner=useRef(null)
 
   const navigateTo = (tab,{progressSection=null,replace=false}={}) => {
     if(isGuestAccount(session?.user)&&['together','admin'].includes(tab))return
@@ -2040,19 +2044,24 @@ function App() {
   useEffect(()=>{
     const userId=session?.user?.id
     let cancelled=false
-    const refreshStatus=()=>setOfflineStatus(v=>({...v,online:navigator.onLine!==false,pending:userId?getPendingOfflineCount(userId):0,ready:true}))
+    let syncing=false
+    const refreshStatus=()=>setOfflineStatus(v=>({...v,online:navigator.onLine!==false,pending:userId?getPendingOfflineCount(userId):0,syncing:navigator.onLine!==false&&v.syncing,ready:true}))
     const sync=async()=>{
-      await hydrateOfflineQueue()
-      if(cancelled)return
-      refreshStatus()
-      if(!userId||localOnly||!rawSessionRef.current?.access_token||navigator.onLine===false)return
-      setOfflineStatus(v=>({...v,online:true,syncing:true,pending:getPendingOfflineCount(userId)}))
+      if(syncing)return
+      syncing=true
       try{
+        await hydrateOfflineQueue()
+        if(cancelled)return
+        refreshStatus()
+        if(!userId||localOnly||!rawSessionRef.current?.access_token||rawSessionRef.current?.user?.id!==userId||navigator.onLine===false)return
+        const pending=getPendingOfflineCount(userId)
+        // A foreground check with no queued writes should not flash a syncing toast.
+        if(pending>0)setOfflineStatus(v=>({...v,online:true,syncing:true,pending}))
         const result=await syncOfflineQueue(supabase,userId)
         if(!cancelled){if(result.error)recordDiagnostic('sync',result.error?.name);setOfflineStatus({online:navigator.onLine!==false,syncing:false,pending:result.pending||0,error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})}
       }catch(error){
         if(!cancelled)setOfflineStatus(v=>({...v,syncing:false,error:error?.message||'Sync unavailable'}))
-      }
+      }finally{syncing=false}
     }
     const onOnline=()=>{refreshStatus();void sync()}
     const onManualRetry=()=>sync()
@@ -2132,6 +2141,8 @@ function App() {
     const load = async () => {
       setDataLoading(true)
       setStartupError('')
+      ++trackingReadGuard.current;++plannedReadGuard.current
+      recoveredStartupOwner.current=null
       const today = localDateKey()
       const previousDay=previousLocalDateKey()
       const storedCache=readOfflineState(userId,'app-core',null)
@@ -2167,6 +2178,7 @@ function App() {
         latestOneRmsRef.current=pendingOne?{Squat:pendingOne.squat??'',Bench:pendingOne.bench??'',Deadlift:pendingOne.deadlift??'',Press:pendingOne.press??''}:savedStrength?.values||cached.oneRepMaxes||defaultOneRms
         oneRmSaveCoordinatorsRef.current.get(userId)?.rebase(latestOneRmsRef.current)
         setOneRepMaxes(latestOneRmsRef.current)
+        recoveredStartupOwner.current=userId
         setLoadedDataOwner(userId)
         setDataLoading(false)
         return true
@@ -2201,7 +2213,7 @@ function App() {
       if(cancelled)return
       // A failed core workout read is not an empty workout history. Keep the last
       // usable snapshot on HTTP/server failures as well as network exceptions.
-      if(plansError||overnightError||trackingError||historyError||libraryError||isOfflineError(profileError)){
+      if(!confirmedReadRows([{data:todayPlans,error:plansError},{data:overnightPlans,error:overnightError},{data:trackingData,error:trackingError},{data:flexCompleted,error:historyError},{data:libraryRows,error:libraryError},{data:logsData,error:logsError}])||(profileError&&(storedCache?.profile||profileError.code!=='PGRST116'))){
         if(!restoreCached())setStartupError('Could not load your workouts. Check your connection and try again.')
         return
       }
@@ -2311,6 +2323,7 @@ function App() {
       const completed = new Set(rows.filter(r => r.program === chosen.dbName && r.week === currentWeek && r.completed_at).map(r => r.lift))
       setLift(lifts.find(x => !completed.has(x)) || 'Press')
       if(cancelled)return
+      recoveredStartupOwner.current=null
       setLoadedDataOwner(userId)
       setDataLoading(false)
       const obsolete=new Map([...emptyStandalone,...staleAutoRows].filter(row=>row.id!==resolvedTodayPlan?.id&&row.updated_at&&row.user_id===userId).map(row=>[row.id,row]))
@@ -2405,29 +2418,36 @@ function App() {
   }
 
   const refreshTrackedProgramsInfo = async () => {
-    if(!session?.user)return []
-    if(navigator.onLine===false)return trackedProgramsInfo
+    const initial=todayRefreshRef.current
+    const saved=()=>todayRefreshRef.current?.owner===initial?.owner?todayRefreshRef.current.trackedProgramsInfo:[]
+    if(!session?.user||!initial?.token||initial.localOnly||initial.dataLoading||navigator.onLine===false)return saved()
     const userId=session.user.id
-    const today=localDateKey()
-    const before=await capturePendingWorkoutReads(userId)
-    const [{data:trackingRows},{data:completedRows},{data:libraryRows,error:libraryError}]=await Promise.all([
-      supabase.from('user_program_tracking').select('*')
-        .eq('user_id',session.user.id).eq('status','tracking').order('started_at'),
-      supabase.from('training_sessions').select('id,planned_workout_id,title,program,week,primary_lift,workout,session_date,completed_at,total_volume,estimated_1rm,legacy_log_id')
-        .eq('user_id',session.user.id).not('completed_at','is',null)
-        .order('completed_at',{ascending:false}).limit(1000),
-      supabase.from('program_library').select('id,owner_user_id,name,description,status,weeks_count,plan')
-        .eq('owner_user_id',session.user.id).eq('status','active')
-    ])
-    if(workoutReadOwnerRef.current!==userId)return []
-    const effectiveCompleted=mergePendingWorkoutReads(userId,{completedRows:completedRows||[],today,before}).completedRows
-    if(!libraryError)updateImportedPrograms(libraryRows||[])
-    const activeSupportedTracks=(trackingRows||[]).filter(row=>/^(archive|classic|custom):/.test(String(row.program_key||'')))
-    const infos=activeSupportedTracks.map(track=>buildTrackedProgramInfo(track,effectiveCompleted,today)).filter(Boolean)
-    setTrackedProgramsInfo(infos)
-    setTrackedTodayInfo(infos[0]||null)
-    setTogetherTracking(trackingRows||[])
-    return infos
+    if(initial.owner!==userId)return []
+    const revision=++trackingReadGuard.current
+    const current=()=>{const now=todayRefreshRef.current;return revision===trackingReadGuard.current&&now.owner===userId&&now.token===initial.token&&!now.dataLoading&&!now.localOnly&&navigator.onLine!==false&&now.trackedProgramsInfo===initial.trackedProgramsInfo&&now.completedTrainingSessions===initial.completedTrainingSessions}
+    try{
+      const today=localDateKey()
+      const before=await capturePendingWorkoutReads(userId)
+      if(!current())return saved()
+      const results=await readStartupBatch(signal=>Promise.all([
+        supabase.from('user_program_tracking').select('*').eq('user_id',userId).eq('status','tracking').order('started_at').abortSignal(signal),
+        supabase.from('training_sessions').select('id,planned_workout_id,title,program,week,primary_lift,workout,session_date,completed_at,total_volume,estimated_1rm,legacy_log_id')
+          .eq('user_id',userId).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000).abortSignal(signal),
+        supabase.from('program_library').select('id,owner_user_id,name,description,status,weeks_count,plan').eq('owner_user_id',userId).eq('status','active').abortSignal(signal),
+      ]))
+      // Only a confirmed successful empty response can clear saved programs.
+      if(!current()||!confirmedReadRows(results))return saved()
+      const [trackingRows,completedRows,libraryRows]=results.map(r=>r.data)
+      const effectiveCompleted=mergePendingWorkoutReads(userId,{completedRows,today,before}).completedRows
+      updateImportedPrograms(libraryRows)
+      const activeSupportedTracks=trackingRows.filter(row=>/^(archive|classic|custom):/.test(String(row.program_key||'')))
+      const infos=activeSupportedTracks.map(track=>buildTrackedProgramInfo(track,effectiveCompleted,today)).filter(Boolean)
+      setTrackedProgramsInfo(infos)
+      setTrackedTodayInfo(infos[0]||null)
+      setTogetherTracking(trackingRows)
+      setCompletedTrainingSessions(effectiveCompleted)
+      return infos
+    }catch{return saved()}
   }
 
   const activatePlannedWorkout = data => {
@@ -2709,25 +2729,31 @@ function App() {
     else await startStandaloneWorkout(pending.kind,{confirmed:true})
   }
 
-  const refreshPlannedToday = async () => {
-    if (!session?.user) return
-    if(navigator.onLine===false)return plannedToday
+  const refreshPlannedToday = async ({background=false}={}) => {
+    const initial=todayRefreshRef.current
+    if(!session?.user||!initial?.token||initial.localOnly||initial.dataLoading||navigator.onLine===false)return
     const userId=session.user.id
+    if(initial.owner!==userId||background&&(initial.plannedToday||initial.sharedWorkoutActive||initial.completionSummary))return
+    const revision=++plannedReadGuard.current
+    const current=()=>{const now=todayRefreshRef.current;return revision===plannedReadGuard.current&&now.owner===userId&&now.token===initial.token&&!now.dataLoading&&!now.localOnly&&navigator.onLine!==false&&now.plannedToday===initial.plannedToday&&plannedTodayRef.current===initial.plannedToday&&now.todayCompletedWorkouts===initial.todayCompletedWorkouts&&(!background||!now.sharedWorkoutActive&&!now.completionSummary)}
+    try{
     const today = localDateKey()
     const before=await capturePendingWorkoutReads(userId)
     const previousDay=previousLocalDateKey()
-    const [{data:activePlans},{data:overnightPlans},{data:completedRows,error:completedError},{data:activeTracking}]=await Promise.all([
+    if(!current())return
+    const results=await readStartupBatch(signal=>Promise.all([
       supabase.from('planned_workouts').select('*')
         .eq('user_id',session.user.id).eq('scheduled_date',today)
-        .in('status',['planned','started']).order('created_at'),
-      supabase.from('planned_workouts').select('*').eq('user_id',session.user.id).eq('scheduled_date',previousDay).eq('status','started').limit(20),
+        .in('status',['planned','started']).order('created_at').abortSignal(signal),
+      supabase.from('planned_workouts').select('*').eq('user_id',session.user.id).eq('scheduled_date',previousDay).eq('status','started').limit(20).abortSignal(signal),
       supabase.from('training_sessions').select('id,planned_workout_id,title,program,week,total_volume,session_date,completed_at,workout')
         .eq('user_id',session.user.id).eq('session_date',today).not('completed_at','is',null)
-        .order('completed_at',{ascending:false}),
+        .order('completed_at',{ascending:false}).abortSignal(signal),
       supabase.from('user_program_tracking').select('program_key')
-        .eq('user_id',session.user.id).eq('status','tracking')
-    ])
-    if(workoutReadOwnerRef.current!==userId)return
+        .eq('user_id',session.user.id).eq('status','tracking').abortSignal(signal)
+    ]))
+    if(!current()||!confirmedReadRows(results))return
+    const [activePlans,overnightPlans,completedRows,activeTracking]=results.map(r=>r.data)
     const multipleTracks=(activeTracking||[]).filter(row=>/^(archive|classic):/.test(String(row.program_key||''))).length>1
     const cancelledIds=cancelledWorkoutIds(session.user.id)
     const eligible=row=>row.workout?.standalone ||
@@ -2750,13 +2776,12 @@ function App() {
     const emptyStandalone=standaloneRows.filter(row=>
       row.id!==activePlan?.id&&!merged.pendingPlanIds.has(row.id)&&!standaloneWorkoutHasUserProgress(row)
     )
-    if(emptyStandalone.length){
+    if(!background&&emptyStandalone.length){
       await Promise.all(emptyStandalone.filter(row=>row.updated_at).map(row=>supabase.from('planned_workouts').update({
         status:'skipped',updated_at:new Date().toISOString(),
       }).eq('id',row.id).eq('user_id',userId).eq('status',row.status).eq('updated_at',row.updated_at)))
     }
-    setResumeStandalonePlan(activePlan?.workout?.standalone?null:progressedStandalone)
-    if(activePlan?.status==='started')setActiveWorkoutId(session.user.id,activePlan.id)
+    if(!current())return
     const staleAutoPlans=multipleTracks
       ? (activePlans||[]).filter(row=>
           !merged.pendingPlanIds.has(row.id)&&row.workout?.tracking_program_key &&
@@ -2765,18 +2790,23 @@ function App() {
           !plannedWorkoutHasProgress(row)
         )
       : []
-    if(staleAutoPlans.length)await Promise.all(staleAutoPlans.filter(row=>row.updated_at).map(row=>supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',row.id).eq('user_id',userId).eq('status',row.status).eq('updated_at',row.updated_at)))
+    if(!background&&staleAutoPlans.length)await Promise.all(staleAutoPlans.filter(row=>row.updated_at).map(row=>supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',row.id).eq('user_id',userId).eq('status',row.status).eq('updated_at',row.updated_at)))
     const staleTrackedPlan=effectiveCompleted.length>0 && !merged.pendingPlanIds.has(activePlan?.id) &&
       Boolean(activePlan?.workout?.tracking_program_key) &&
       !activePlan?.workout?.started_explicitly &&
       !activePlan?.workout?.scheduled_explicitly &&
       !plannedWorkoutHasProgress(activePlan)
-    if(staleTrackedPlan&&activePlan.updated_at){
+    if(!current())return
+    if(!background&&staleTrackedPlan&&activePlan.updated_at){
       const {data:skipped}=await supabase.from('planned_workouts').update({status:'skipped',updated_at:new Date().toISOString()}).eq('id',activePlan.id).eq('user_id',userId).eq('status',activePlan.status).eq('updated_at',activePlan.updated_at).select('id')
       if(skipped?.length===1)activePlan=null
     }
+    if(!current())return
+    setResumeStandalonePlan(activePlan?.workout?.standalone?null:progressedStandalone)
+    if(activePlan?.status==='started')setActiveWorkoutId(userId,activePlan.id)
     setPlannedToday(activePlan)
-    if(!completedError)setTodayCompletedWorkouts(effectiveCompleted)
+    setTodayCompletedWorkouts(effectiveCompleted)
+    }catch{/* Keep last confirmed workout and history on a failed read. */}
   }
 
   const deleteCompletedWorkout = async row => {
@@ -2911,7 +2941,7 @@ function App() {
       }
       navigateTo('today')
       window.scrollTo({top:0,left:0,behavior:'auto'})
-      void refreshTrackedProgramsInfo().then(()=>refreshPlannedToday()).catch(()=>{})
+      void refreshTrackedProgramsInfo().then(()=>refreshPlannedToday({background:true})).catch(()=>{})
     }
     if(freeRouteRef.current){
       if(!freeHubBusyRef.current)closeFreeWorkout(go)
@@ -2926,28 +2956,51 @@ function App() {
   }
 
   useEffect(() => {
-    if(!session?.user)return
-    let timer=null
+    if(!session?.user||!session.access_token||localOnly)return
+    let timer=null,live=true,running=false,again=false
     const syncToday=()=>{
-      if(document.visibilityState==='hidden')return
+      if(!live||document.visibilityState==='hidden'||navigator.onLine===false)return
+      if(running){again=true;return}
       clearTimeout(timer)
-      // PlannedWorkoutRunner autosaves after ~350 ms. Waiting a little longer
-      // avoids replacing a just-entered set with an older server snapshot.
-      timer=setTimeout(()=>{
-        refreshPlannedToday()
-        if(activeTab==='today')refreshTrackedProgramsInfo()
+      timer=setTimeout(async()=>{
+        if(!live||navigator.onLine===false)return
+        const now=todayRefreshRef.current
+        if(now.owner!==session.user.id||now.dataLoading||now.localOnly)return
+        running=true
+        try{
+          // Do not remount the workout editor or reload the application on reconnect.
+          await refreshTrackedProgramsInfo()
+          if(live)await refreshPlannedToday({background:true})
+        }finally{
+          running=false
+          if(live&&again){again=false;syncToday()}
+        }
       },650)
     }
+    const offline=()=>{clearTimeout(timer);again=false;++trackingReadGuard.current;++plannedReadGuard.current}
     window.addEventListener('focus',syncToday)
     window.addEventListener('pageshow',syncToday)
+    window.addEventListener('online',syncToday)
+    window.addEventListener('offline',offline)
     document.addEventListener('visibilitychange',syncToday)
+    // A cached/tokenless cold start gets a live read when authorization returns.
+    if(!dataLoading&&recoveredStartupOwner.current===session.user.id)syncToday()
     return ()=>{
-      clearTimeout(timer)
+      live=false;clearTimeout(timer)
       window.removeEventListener('focus',syncToday)
       window.removeEventListener('pageshow',syncToday)
+      window.removeEventListener('online',syncToday)
+      window.removeEventListener('offline',offline)
       document.removeEventListener('visibilitychange',syncToday)
     }
-  },[session?.user?.id,activeTab])
+  },[session?.user?.id,Boolean(session?.access_token),localOnly,dataLoading])
+
+  useEffect(()=>{
+    if(!session?.user||!dataLoading||!startupError)return
+    const retry=()=>{if(navigator.onLine!==false&&rawSessionRef.current?.access_token)setStartupRetry(v=>v+1)}
+    window.addEventListener('online',retry)
+    return()=>window.removeEventListener('online',retry)
+  },[session?.user?.id,dataLoading,startupError])
 
   useEffect(()=>{
     if(activeTab!=='me')setInboxRequest(prev=>prev.id===0?prev:{
