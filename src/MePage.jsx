@@ -34,9 +34,9 @@ export default function MePage({
   oneRmEstimate,oneRmRounded,oneRmTrainingMax,oneRmLift,setOneRmLift,oneRmNotice,
   calculatedOneRms,baselineTestChoice,setBaselineTestChoice,onStartBaseline,
   trackedProgramsInfo,personalProgramName,shareInvite,inviteState,
-  isAdmin,feedbackUnread,onOpenAdmin,onSignOut,appUrl,onRefreshWorkset,refreshBlocked=false,
+  isAdmin,adminAccessStatus,onRetryAdminAccess,feedbackUnread,onOpenAdmin,onSignOut,appUrl,onRefreshWorkset,refreshBlocked=false,
   autoOpenSection=null,
-  friends=[],inboxRequest={id:0,view:'notifications',chatId:null,groupId:null},
+  friends=[],notificationPeople=friends,inboxRequest={id:0,view:'notifications',chatId:null,groupId:null},
   onInboxOpen,onInboxOpenTogether,onInboxAcceptLive,homeRequest=0,
 }){
   if(isGuestAccount(session?.user))displayName=guestDisplayLabel(session.user.id)
@@ -176,6 +176,7 @@ export default function MePage({
       </button>
       </div>
     </nav>
+    {adminAccessStatus==='unavailable'&&!isAdmin&&<div className="simple-card" role="status"><p>Account permissions could not be verified.</p><button type="button" className="secondary-action" onClick={onRetryAdminAccess}>Retry permission check</button></div>}
     {isAdmin&&<button type="button" className="me-admin-link" onClick={onOpenAdmin}>
       <span><strong>Administration</strong><small>Manage WorkSet and feedback</small></span>
       <span>{feedbackUnread?'('+feedbackUnread+' new) ':''}›</span>
@@ -198,7 +199,7 @@ export default function MePage({
       <p>Notifications, invitations and private conversations</p>
     </div>
       {isGuestAccount(session.user)?<p className="helper-text">Verify your email to use messages and invitations.</p>:<ScreenErrorBoundary key={session?.user?.id||'signed-out'} label="Messages" onExit={()=>openMeView('home')}>
-      <WorksetInbox session={session} profile={profile} setProfile={setProfile} friends={friends}
+      <WorksetInbox session={session} profile={profile} setProfile={setProfile} friends={friends} notificationPeople={notificationPeople}
         initialView={(useSavedInbox?inboxStart.view:inboxRequest?.id?inboxRequest.view:null)||'notifications'}
         initialChatId={(useSavedInbox?inboxStart.chatId:inboxRequest?.id?inboxRequest.chatId:null)||null}
         initialProgramGroupId={(useSavedInbox?inboxStart.groupId:inboxRequest?.id?inboxRequest.groupId:null)||null}

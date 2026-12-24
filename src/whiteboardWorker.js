@@ -71,6 +71,6 @@ export async function openBoardWorker(root,{native=false,signal,onPhase=()=>{},o
   await call('load',{options:{lstmOnly:true,corePath,logging:false}})
   await call('loadLanguage',{langs,options:{langPath:root,cacheMethod:'none',gzip:true,lstmOnly:true}})
   await call('initialize',{langs:'eng',oem:1,config:{}})
-  return {close,recognize:(image,enhanced)=>call('recognize',{image,options:{tessedit_pageseg_mode:enhanced?'11':'6',rotateAuto:enhanced},output:{text:true}})}
+  return {close,recognize:(image,{sparse=false,rotate=false,rawLine=false}={})=>call('recognize',{image,options:{tessedit_pageseg_mode:rawLine?'13':sparse?'11':'6',rotateAuto:rotate},output:{text:true,blocks:true}})}
  }catch(error){close();throw error}
 }

@@ -1,9 +1,11 @@
-import {publicDisplayName,publicHandle} from './publicIdentity.js'
+import {publicDisplayName,publicHandle,secondaryPublicHandle} from './publicIdentity.js'
 export const communityMemberLabel=(item,member)=>{
- // A chosen handle is current and authoritative; generated handles are not
- // prominent labels. Published display names are already consented snapshots.
- return publicHandle(member?.username)||publicDisplayName(item?.display_name)||'Username not set'
+ // New server response is authoritative, including an explicit null. Old
+ // server responses can only use the already-consented post snapshot.
+ const name=Object.hasOwn(member||{},'display_name')?publicDisplayName(member.display_name):publicDisplayName(item?.display_name)
+ return name||publicHandle(member?.username)||'Username not set'
 }
+export const communityMemberHandle=(item,member)=>secondaryPublicHandle(communityMemberLabel(item,member),member?.username)
 export const communityRelationshipActions=status=>({
  none:{primary:['send'],menu:['report','block']},
  outgoing:{primary:['pending','cancel'],menu:['report','block']},

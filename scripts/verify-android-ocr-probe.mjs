@@ -61,6 +61,17 @@ try{
   assert.ok(result.phases.includes('Loading packaged Android OCR assets'))
   assert.ok(result.phases.includes('Reading photo text'))
  }
+ for(const enhanced of [false,true]){
+  const result=await evaluate('window.runBoardOcrProbe('+JSON.stringify({requireAndroid:true,enhanced,handwritten:true})+')')
+  console.log(JSON.stringify({fixture:'synthetic-handwritten-strokes',mode:enhanced?'enhanced':'normal',...result}))
+  assert.equal(result.installed,true)
+  assert.equal(result.error,undefined)
+  assert.match(result.text.toUpperCase().replace(/\s+/g,' '),/12\s+ROWS.*8\s+PUSH\s+UPS.*REST.*30/)
+  assert.ok(result.rawText)
+  assert.deepEqual(result.progress,[...result.progress].sort((a,b)=>a-b))
+  assert.equal(result.progress.at(-1),100)
+  if(enhanced)assert.equal(result.passes,2)
+ }
  const cancelled=await evaluate('window.runBoardOcrProbe({requireAndroid:true,cancel:true})')
  assert.equal(cancelled.error,'Scan cancelled.')
  console.log('Android WebView initialization cancellation passed')

@@ -382,6 +382,9 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(singular?row:[row])})
       return
     }
+    if(url.includes('/rpc/workset_friend_identities')){
+      await route.fulfill({status:404,contentType:'application/json',headers,body:JSON.stringify({code:'PGRST202',message:'Function not found'})});return
+    }
     if(url.includes('/rpc/')){
       await route.fulfill({status:200,contentType:'application/json',headers,body:'[]'})
       return
@@ -3682,4 +3685,213 @@ test('Explicit account switch signs out locally, shows slow sign-in feedback and
  await page.getByRole('button',{name:'Me',exact:true}).click()
  await expect(page.getByRole('heading',{name:'Second Athlete',exact:true})).toBeVisible()
  await expect(form).toHaveCount(0)
+})
+
+test('Admin access is independent of workout cache recovery and reverified after going offline',async({page,context})=>{
+ test.setTimeout(55000)
+ await signedIn(page,{withAdmin:true,withBatchH:true,seedAuthOnce:true,withStrengthSession:true})
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ const cacheKey='workset-offline-state-v1:'+userId+':app-core'
+ await expect.poll(()=>page.evaluate(k=>Boolean(JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.length),cacheKey)).toBe(true)
+ let permission='error',checks=0
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+ await page.route(url=>url.pathname.endsWith('/rpc/is_workout_admin'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  checks++
+  await route.fulfill({status:permission==='error'?503:200,headers,contentType:'application/json',body:permission==='error'?'{"message":"Permission service unavailable"}':JSON.stringify(permission==='yes')})
+ })
+ await page.route(url=>url.pathname.endsWith('/rest/v1/planned_workouts'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(route.request().method()!=='GET')return route.fallback()
+  await route.fulfill({status:503,headers,contentType:'application/json',body:'{"message":"Workout service unavailable"}'})
+ })
+ await page.reload()
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ const admin=page.getByRole('button',{name:/Administration/})
+ const retry=page.getByRole('button',{name:'Retry permission check'})
+ await expect(retry).toBeVisible({timeout:15000})
+ await expect(admin).toHaveCount(0)
+ permission='yes'
+ await retry.click()
+ await expect(admin).toBeVisible()
+ await admin.click()
+ await expect(page.getByRole('heading',{name:'Admin',exact:true})).toBeVisible()
+ await context.setOffline(true)
+ await expect(page.getByText('Reconnect to verify access.',{exact:true})).toBeVisible()
+ await expect(page.getByRole('button',{name:'Load deletion requests'})).toHaveCount(0)
+ await page.getByRole('button',{name:'Back to Me',exact:true}).click()
+ await expect(admin).toHaveCount(0)
+ const count=checks
+ await context.setOffline(false)
+ await expect(admin).toBeVisible({timeout:15000})
+ expect(checks).toBeGreaterThan(count)
+ await admin.click()
+ await expect(page.getByRole('button',{name:'Load deletion requests'})).toBeDisabled()
+ permission='no'
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect(page.getByText('This account does not have access to Administration.',{exact:true})).toBeVisible()
+ await expect(page.getByRole('button',{name:'Load deletion requests'})).toHaveCount(0)
+ await page.getByRole('button',{name:'Back to Me',exact:true}).click()
+ await expect(admin).toHaveCount(0)
+})
+
+test('Current social display names replace snapshots across posts, member modal, Friends and notifications',async({page})=>{
+ test.setTimeout(55000)
+ await signedIn(page,{withCommunity:true})
+ const peer='00000000-0000-4000-8000-000000000302',friendship='00000000-0000-4000-8000-000000000771'
+ let peerName='Current Athlete',ownName='Test Athlete',calls=0
+ const posts=[{id:'community-test-post',user_id:peer,display_name:'Historic Athlete',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}},{id:'self-post',user_id:userId,display_name:'Old self name',title:'My completed walk',created_at:new Date().toISOString(),summary:{volume:100}}]
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+ const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(data)})
+ const answer=(route,data)=>route.request().method()==='OPTIONS'?route.fulfill({status:204,headers}):json(route,data)
+ const member=(post)=>({post_id:post.id,user_id:post.user_id,display_name:post.user_id===peer?peerName:ownName,username:post.user_id===peer?'community-teammate':'my-handle',status:post.user_id===peer?'accepted':'self'})
+ await page.route(url=>url.pathname.endsWith('/rest/v1/profiles'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(route.request().method()==='PATCH'){expect(new URL(route.request().url()).searchParams.get('id')).toBe('eq.'+userId);ownName=route.request().postDataJSON().display_name;expect(route.request().postDataJSON()).not.toHaveProperty('username')}
+  const row={id:userId,display_name:ownName,active_program:'andy-hybrid-12',current_week:1,community_opt_in:true,community_share_bodyweight:false}
+  return json(route,(route.request().headers()['accept']||'').includes('application/vnd.pgrst.object+json')?row:[row])
+ })
+ await page.route(url=>url.pathname.endsWith('/rest/v1/community_activity'),route=>answer(route,posts))
+ await page.route(url=>url.pathname.endsWith('/rpc/workset_community_members'),route=>answer(route,posts.map(member)))
+ await page.route(url=>url.pathname.endsWith('/rpc/workset_community_friend'),route=>answer(route,member(posts[0])))
+ await page.route(url=>url.pathname.endsWith('/rest/v1/workset_friendships'),route=>answer(route,[{id:friendship,requester_user_id:userId,addressee_user_id:peer,status:'accepted',addressee_display_name:'Historic Athlete',created_at:new Date().toISOString()}]))
+ await page.route(url=>url.pathname.endsWith('/rpc/workset_friend_identities'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  expect(route.request().postDataJSON()).toEqual({p_friendships:[friendship]});calls++
+  return json(route,[{friendship_id:friendship,user_id:peer,display_name:peerName,username:'community-teammate'}])
+ })
+ await page.route(url=>url.pathname.endsWith('/rest/v1/workset_notifications'),route=>answer(route,[{id:'00000000-0000-4000-8000-000000000099',kind:'friend_accepted',actor_user_id:peer,title:'Friend request accepted',body:'Historic Athlete accepted your friend request.',related_id:friendship,read_at:null,created_at:new Date().toISOString(),resolved_at:null}]))
+ await page.reload()
+ await expect(page.locator('.app-header h1')).toHaveText('Today',{timeout:15000})
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:'Edit name'}).click()
+ await page.getByRole('textbox',{name:'Display name'}).fill('Renamed Self')
+ await page.getByRole('button',{name:'Save name'}).click()
+ await expect(page.getByText('Display name saved.')).toBeVisible()
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ await expect(page.locator('.friend-chips')).toContainText('Current Athlete')
+ await expect(page.locator('.friend-chips')).toContainText('@community-teammate')
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ const feed=page.locator('.community-feed')
+ await expect(feed.getByRole('button',{name:'Current Athlete',exact:true})).toBeVisible()
+ await expect(feed).toContainText('@community-teammate')
+ await expect(feed).toContainText('Renamed Self')
+ await expect(feed).not.toContainText('Historic Athlete')
+ await expect(feed).not.toContainText('Old self name')
+ await feed.getByRole('button',{name:'Current Athlete',exact:true}).click()
+ const modal=page.getByRole('dialog',{name:'Current Athlete'})
+ await expect(modal.getByText('@community-teammate',{exact:true})).toBeVisible()
+ await expect(modal.getByRole('button',{name:'Friends',exact:true})).toBeDisabled()
+ await modal.getByRole('button',{name:'Close profile'}).click()
+ peerName='Renamed Athlete'
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect(feed.getByRole('button',{name:'Renamed Athlete',exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Friends & Live',exact:true}).click()
+ await expect(page.locator('.friend-chips')).toContainText('Renamed Athlete')
+ expect(calls).toBeGreaterThan(0)
+ const bell=page.getByRole('button',{name:/1 unread WorkSet notifications/})
+ await expect(bell).toBeVisible()
+ await bell.click()
+ await expect(page.getByRole('region',{name:'Recent notifications'})).toContainText('Renamed Athlete accepted your friend request.')
+ expect(posts[0].display_name).toBe('Historic Athlete')
+ expect(posts[1].display_name).toBe('Old self name')
+})
+
+test('Startup and reconnect keep the known program through failed reads and accept only a confirmed empty program list',async({page})=>{
+ test.setTimeout(55000)
+ await signedIn(page,{withTrackedPreview:true,withStrengthSession:true,seedAuthOnce:true})
+ const hero=page.getByRole('region',{name:'Next Day Program'})
+ await expect(hero).toBeVisible()
+ const initialName=await hero.locator('h3').innerText()
+ const key='workset-offline-state-v1:'+userId+':app-core'
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.trackedProgramsInfo?.length||0,key)).toBeGreaterThan(0)
+ let mode='fail',reads=0
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+ await page.route(url=>url.pathname.endsWith('/rest/v1/user_program_tracking'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(route.request().method()!=='GET')return route.fallback()
+  reads++
+  if(mode==='ok')return route.fallback()
+  return route.fulfill({status:mode==='fail'?503:200,headers,contentType:'application/json',body:mode==='fail'?'{"message":"Tracking temporarily unavailable"}':'[]'})
+ })
+ await page.reload()
+ await expect(hero).toContainText(initialName)
+ await expect(page.getByRole('button',{name:/Free workout/})).toBeEnabled({timeout:15000})
+ await page.evaluate(()=>{
+  window.__falseProgramCount=0
+  const watch=()=>{if(document.querySelector('.today-choice-program-discovery')?.textContent?.includes('Choose a program'))window.__falseProgramCount++}
+  const observer=new MutationObserver(watch);observer.observe(document.body,{childList:true,subtree:true,characterData:true})
+  window.__programObserver=observer
+ })
+ const before=reads
+ await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('pageshow'));window.dispatchEvent(new Event('online'))})
+ await expect.poll(()=>reads).toBeGreaterThan(before)
+ await expect(hero).toContainText(initialName)
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.trackedProgramsInfo?.length||0,key)).toBeGreaterThan(0)
+ // The shell starts from the same-owner program snapshot even on offline cold launch.
+ await page.addInitScript(()=>{window.__worksetTestOffline=true;Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>!window.__worksetTestOffline})})
+ await page.reload()
+ await expect(hero).toContainText(initialName)
+ await expect(page.getByRole('button',{name:/Free workout/})).toBeEnabled({timeout:5000})
+ await expect(page.getByText('Choose a program',{exact:true})).toHaveCount(0)
+ await page.evaluate(()=>{
+  window.__falseProgramCount=0
+  const observer=new MutationObserver(()=>{if(document.querySelector('.today-choice-program-discovery')?.textContent?.includes('Choose a program'))window.__falseProgramCount++})
+  observer.observe(document.body,{childList:true,subtree:true,characterData:true});window.__programObserver=observer
+  window.__worksetTestOffline=false;window.dispatchEvent(new Event('online'))
+ })
+ await expect(hero).toContainText(initialName)
+ mode='ok'
+ const next=reads
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect.poll(()=>reads).toBeGreaterThan(next)
+ await expect(hero).toContainText(initialName)
+ expect(await page.evaluate(()=>window.__falseProgramCount)).toBe(0)
+ await page.evaluate(()=>window.__programObserver.disconnect())
+ // A real server-confirmed empty list is not a connection failure.
+ mode='empty'
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect(page.getByText('Choose a program',{exact:true})).toBeVisible({timeout:15000})
+})
+
+test('Foreground refresh does not replace a mounted workout runner on a failed or delayed read',async({page})=>{
+ await signedIn(page,{withStartedStrength:true})
+ const panel=page.locator('.current-set-panel').first()
+ await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+ const count=await page.locator('.current-set-panel').count()
+ const weight=panel.locator('.current-set-weight input').first()
+ let planReads=0,revisionReads=0,trackingReads=0,release
+ const held=new Promise(resolve=>release=resolve)
+ await page.route(url=>url.pathname.endsWith('/rest/v1/planned_workouts'),async route=>{
+  if(route.request().method()==='GET'){
+   const params=new URL(route.request().url()).searchParams
+   // The edited set's optimistic-concurrency autosave must still read the
+   // exact owned row. Only list/schedule reads can replace the Today plan.
+   if(params.get('id')==='eq.00000000-0000-4000-8000-000000000099'&&params.get('user_id')==='eq.'+userId)revisionReads++
+   else planReads++
+  }
+  await route.fallback()
+ })
+ await page.route(url=>url.pathname.endsWith('/rest/v1/user_program_tracking'),async route=>{
+  if(route.request().method()!=='GET')return route.fallback()
+  trackingReads++;await held
+  await route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':'*'},contentType:'application/json',body:'{"message":"Connection interrupted"}'}).catch(()=>{})
+ })
+ try{
+  await page.evaluate(()=>{window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('pageshow'))})
+  await expect.poll(()=>trackingReads).toBeGreaterThan(0)
+  await weight.fill('115')
+  await expect(weight).toHaveValue('115')
+  await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+ }finally{release()}
+ // Verify the required autosave revision read still occurs, but the failed
+ // foreground response never requests a replacement workout list.
+ await expect.poll(()=>revisionReads).toBeGreaterThan(0)
+ await page.waitForTimeout(1200)
+ expect(planReads).toBe(0)
+ await expect(weight).toHaveValue('115')
+ await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+ await expect(page.locator('.current-set-panel')).toHaveCount(count)
+ await expect(page.getByRole('region',{name:'Saved Today preview'})).toHaveCount(0)
 })
