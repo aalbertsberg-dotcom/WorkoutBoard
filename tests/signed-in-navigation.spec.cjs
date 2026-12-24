@@ -3861,10 +3861,16 @@ test('Foreground refresh does not replace a mounted workout runner on a failed o
  await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
  const count=await page.locator('.current-set-panel').count()
  const weight=panel.locator('.current-set-weight input').first()
- let planReads=0,trackingReads=0,release
+ let planReads=0,revisionReads=0,trackingReads=0,release
  const held=new Promise(resolve=>release=resolve)
  await page.route(url=>url.pathname.endsWith('/rest/v1/planned_workouts'),async route=>{
-  if(route.request().method()==='GET')planReads++
+  if(route.request().method()==='GET'){
+   const params=new URL(route.request().url()).searchParams
+   // The edited set's optimistic-concurrency autosave must still read the
+   // exact owned row. Only list/schedule reads can replace the Today plan.
+   if(params.get('id')==='eq.00000000-0000-4000-8000-000000000099'&&params.get('user_id')==='eq.'+userId)revisionReads++
+   else planReads++
+  }
   await route.fallback()
  })
  await page.route(url=>url.pathname.endsWith('/rest/v1/user_program_tracking'),async route=>{
@@ -3879,7 +3885,9 @@ test('Foreground refresh does not replace a mounted workout runner on a failed o
   await expect(weight).toHaveValue('115')
   await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
  }finally{release()}
- // Confirm the failed foreground response did not remount the editor.
+ // Verify the required autosave revision read still occurs, but the failed
+ // foreground response never requests a replacement workout list.
+ await expect.poll(()=>revisionReads).toBeGreaterThan(0)
  await page.waitForTimeout(1200)
  expect(planReads).toBe(0)
  await expect(weight).toHaveValue('115')
