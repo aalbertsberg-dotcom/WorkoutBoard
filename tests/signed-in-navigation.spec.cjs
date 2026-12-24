@@ -3683,3 +3683,52 @@ test('Explicit account switch signs out locally, shows slow sign-in feedback and
  await expect(page.getByRole('heading',{name:'Second Athlete',exact:true})).toBeVisible()
  await expect(form).toHaveCount(0)
 })
+
+test('Admin access is independent of workout cache recovery and reverified after going offline',async({page,context})=>{
+ test.setTimeout(55000)
+ await signedIn(page,{withAdmin:true,withBatchH:true,seedAuthOnce:true,withStrengthSession:true})
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ const cacheKey='workset-offline-state-v1:'+userId+':app-core'
+ await expect.poll(()=>page.evaluate(k=>Boolean(JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.length),cacheKey)).toBe(true)
+ let permission='error',checks=0
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+ await page.route(url=>url.pathname.endsWith('/rpc/is_workout_admin'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  checks++
+  await route.fulfill({status:permission==='error'?503:200,headers,contentType:'application/json',body:permission==='error'?'{"message":"Permission service unavailable"}':JSON.stringify(permission==='yes')})
+ })
+ await page.route(url=>url.pathname.endsWith('/rest/v1/planned_workouts'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(route.request().method()!=='GET')return route.fallback()
+  await route.fulfill({status:503,headers,contentType:'application/json',body:'{"message":"Workout service unavailable"}'})
+ })
+ await page.reload()
+ await expect(page.locator('.app-header h1')).toHaveText('Today')
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ const admin=page.getByRole('button',{name:/Administration/})
+ const retry=page.getByRole('button',{name:'Retry permission check'})
+ await expect(retry).toBeVisible({timeout:15000})
+ await expect(admin).toHaveCount(0)
+ permission='yes'
+ await retry.click()
+ await expect(admin).toBeVisible()
+ await admin.click()
+ await expect(page.getByRole('heading',{name:'Admin',exact:true})).toBeVisible()
+ await context.setOffline(true)
+ await expect(page.getByText('Reconnect to verify access.',{exact:true})).toBeVisible()
+ await expect(page.getByRole('button',{name:'Load deletion requests'})).toHaveCount(0)
+ await page.getByRole('button',{name:'Back to Me',exact:true}).click()
+ await expect(admin).toHaveCount(0)
+ const count=checks
+ await context.setOffline(false)
+ await expect(admin).toBeVisible({timeout:15000})
+ expect(checks).toBeGreaterThan(count)
+ await admin.click()
+ await expect(page.getByRole('button',{name:'Load deletion requests'})).toBeDisabled()
+ permission='no'
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect(page.getByText('This account does not have access to Administration.',{exact:true})).toBeVisible()
+ await expect(page.getByRole('button',{name:'Load deletion requests'})).toHaveCount(0)
+ await page.getByRole('button',{name:'Back to Me',exact:true}).click()
+ await expect(admin).toHaveCount(0)
+})

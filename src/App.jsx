@@ -6,6 +6,7 @@ import {clearLocalAccess,revokeRemoteAccess} from './localAccountAccess.js'
 import PrivacyPolicyLink from './PrivacyPolicyLink.jsx'
 import {erasedOnDevice} from './deviceErasure.js'
 import {useAccountAccess,deletionPreviewEnabled} from './useAccountAccess.js'
+import {useAdminAccess} from './useAdminAccess.js'
 import AccountAccessScreen from './AccountAccessScreen.jsx'
 import {createVisiblePoll,createRefreshGuard} from './visiblePoll.js'
 import {readStartupBatch} from './startupDeadline.js'
@@ -1408,7 +1409,9 @@ function App() {
   const [qrScanMessage,setQrScanMessage] = useState('')
   const qrVideoRef=useRef(null)
   const [sharedWorkoutActive,setSharedWorkoutActive] = useState(false)
-  const [isAdmin,setIsAdmin] = useState(false)
+  const {isAdmin,status:adminAccessStatus,retry:retryAdminAccess}=useAdminAccess(session,{client:supabase,enabled:accountAccess.route==='active'&&!isGuestAccount(session?.user)})
+  const adminIdentityRef=useRef(null)
+  adminIdentityRef.current=isAdmin?session?.user?.id:null
   const [plannedToday,setPlannedToday] = useState(null)
   const importedProgramsRef=useRef({})
   const [importedProgramRows,setImportedProgramRows]=useState([])
@@ -1567,6 +1570,7 @@ function App() {
 
   const navigateTo = (tab,{progressSection=null,replace=false}={}) => {
     if(isGuestAccount(session?.user)&&['together','admin'].includes(tab))return
+    if(tab==='admin'&&!isAdmin)return
     const section=progressSection || (tab==='progress'?progressStartSection:'Overview')
     const depth=Number(window.history.state?.worksetDepth??appNavDepth??0)
     const transition=navigationTransition({
@@ -2075,13 +2079,15 @@ function App() {
   },[session?.user?.id,Boolean(session?.access_token),localOnly])
 
   useEffect(() => {
-    if(!session?.user||!isAdmin||localOnly)return
+    if(!session?.user||!isAdmin||localOnly){setFeedbackUnread(0);setFeedbackToast(null);return}
+    const owner=session.user.id
     let mounted=true
     supabase.from('feedback_submissions').select('*',{count:'exact',head:true}).eq('status','new').then(({count,error})=>{
-      if(mounted&&!error)setFeedbackUnread(count||0)
+      if(mounted&&adminIdentityRef.current===owner&&!error)setFeedbackUnread(count||0)
     })
     const channel=supabase.channel('workoutboard-admin-feedback')
       .on('postgres_changes',{event:'INSERT',schema:'public',table:'feedback_submissions'},payload=>{
+        if(!mounted||adminIdentityRef.current!==owner)return
         const row=payload.new
         setFeedbackUnread(v=>v+1)
         setFeedbackToast(row)
@@ -2125,7 +2131,6 @@ function App() {
     const load = async () => {
       setDataLoading(true)
       setStartupError('')
-      setIsAdmin(false)
       const today = localDateKey()
       const previousDay=previousLocalDateKey()
       const storedCache=readOfflineState(userId,'app-core',null)
@@ -2161,8 +2166,6 @@ function App() {
         latestOneRmsRef.current=pendingOne?{Squat:pendingOne.squat??'',Bench:pendingOne.bench??'',Deadlift:pendingOne.deadlift??'',Press:pendingOne.press??''}:savedStrength?.values||cached.oneRepMaxes||defaultOneRms
         oneRmSaveCoordinatorsRef.current.get(userId)?.rebase(latestOneRmsRef.current)
         setOneRepMaxes(latestOneRmsRef.current)
-        // Cached training data is usable offline, cached admin privileges are not.
-        setIsAdmin(false)
         setLoadedDataOwner(userId)
         setDataLoading(false)
         return true
@@ -2174,8 +2177,6 @@ function App() {
         return
       }
       try{
-      // Start the admin permission check alongside the core reads, not afterward.
-      const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const before=await capturePendingWorkoutReads(userId)
       if(cancelled)return
       if(navigator.onLine===false||startupController.signal.aborted){
@@ -2311,7 +2312,6 @@ function App() {
       if(cancelled)return
       setLoadedDataOwner(userId)
       setDataLoading(false)
-      void adminCheck.then(({data:adminFlag})=>{if(!cancelled&&workoutReadOwnerRef.current===userId)setIsAdmin(Boolean(adminFlag))})
       const obsolete=new Map([...emptyStandalone,...staleAutoRows].filter(row=>row.id!==resolvedTodayPlan?.id&&row.updated_at&&row.user_id===userId).map(row=>[row.id,row]))
       for(const row of obsolete.values()){
         if(cancelled||workoutReadOwnerRef.current!==userId)break
@@ -2344,9 +2344,8 @@ function App() {
       togetherTracking,
       importedProgramRows,
       oneRepMaxes,
-      isAdmin,
     })
-  },[session?.user?.id,dataLoading,profile,activeProgram,week,lift,history,plannedToday,resumeStandalonePlan,trackedProgramsInfo,trackedTodayInfo,todayCompletedWorkouts,completedTrainingSessions,togetherTracking,importedProgramRows,oneRepMaxes,isAdmin])
+  },[session?.user?.id,dataLoading,profile,activeProgram,week,lift,history,plannedToday,resumeStandalonePlan,trackedProgramsInfo,trackedTodayInfo,todayCompletedWorkouts,completedTrainingSessions,togetherTracking,importedProgramRows,oneRepMaxes])
 
   const plannedWorkoutHasProgress = row => {
     const workout=row?.workout||{}
@@ -3130,9 +3129,10 @@ function App() {
 
   const refreshManagedAthletes = async () => {
     if(!session?.user||!isAdmin){setManagedAthletes([]);return}
+    const owner=session.user.id
     const {data,error}=await supabase.from('managed_athletes')
-      .select('*').eq('owner_user_id',session.user.id).order('updated_at',{ascending:false})
-    if(error)return
+      .select('*').eq('owner_user_id',owner).order('updated_at',{ascending:false})
+    if(error||adminIdentityRef.current!==owner)return
     setManagedAthletes((data||[]).map(row=>({
       id:row.id,
       display_name:row.display_name,
@@ -5165,6 +5165,7 @@ function App() {
             {progressStartSection==='Overview'&&<GuidanceProgress key={session.user.id} userId={session.user.id} rows={completedTrainingSessions} onOpenWorkout={id=>openHistory(id)}/>}
           </section>
         ) : activeTab === 'admin' ? (
+          !isAdmin?<section className="page-section"><div className="simple-card" role="status"><h2>Account permissions</h2><p>{adminAccessStatus==='offline'?'Reconnect to verify access.':adminAccessStatus==='checking'?'Checking account permissions…':adminAccessStatus==='unavailable'?'Account permissions could not be verified.':'This account does not have access to Administration.'}</p>{adminAccessStatus==='unavailable'&&<button type="button" className="secondary-action" onClick={retryAdminAccess}>Retry permission check</button>}<button type="button" className="wide-button" onClick={()=>navigateTo('me',{replace:true})}>Back to Me</button></div></section>:
           <section className="page-section">
                 {isAdmin&&<section className="simple-card admin-coaching-card my-team-card">
                   <div className="section-heading">
@@ -5195,7 +5196,7 @@ function App() {
                   {selectedManagedAthleteIds.length>0&&<button type="button" className="wide-button" onClick={()=>{setTogetherView('live');setTogetherAction('start');navigateTo('together')}}>Start selected coaching session</button>}
                   {managedAthleteMessage&&<p className="status-message" role="status">{managedAthleteMessage}</p>}
                 </section>}
-            <AdminPanel programs={programs} />
+            <AdminPanel key={session.user.id} programs={programs} />
           </section>
         ) : (
           <MePage
@@ -5243,7 +5244,7 @@ function App() {
             onStartBaseline={startSelectedBaseline}
             trackedProgramsInfo={trackedProgramsInfo} personalProgramName={personalProgram.name}
             shareInvite={shareInvite} inviteState={inviteState}
-            isAdmin={isAdmin} feedbackUnread={feedbackUnread}
+            isAdmin={isAdmin} adminAccessStatus={adminAccessStatus} onRetryAdminAccess={retryAdminAccess} feedbackUnread={feedbackUnread}
             onOpenAdmin={()=>{setFeedbackUnread(0);navigateTo('admin')}}
             onSignOut={async()=>{
               const pending=getPendingOfflineCount(session.user.id)
