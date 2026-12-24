@@ -1,3 +1,4 @@
+import {profilePublicName,socialDisplayName} from './publicIdentity.js'
 import {communityDiagnosticMessage} from './communityWorkoutShare.js'
 import UsernameFriendPanel from './UsernameFriendPanel.jsx'
 import {useInitialUsername} from './useInitialUsername.js'
@@ -8,6 +9,7 @@ import {useAccountAccess,deletionPreviewEnabled} from './useAccountAccess.js'
 import AccountAccessScreen from './AccountAccessScreen.jsx'
 import {createVisiblePoll,createRefreshGuard} from './visiblePoll.js'
 import {readStartupBatch} from './startupDeadline.js'
+import {togetherReadFailure} from './togetherAvailability.js'
 import {setRecoveryOwner} from './localRecovery.js'
 import ExerciseFeedback from './ExerciseFeedback.jsx'
 import {exerciseAccent,withoutExerciseFeedback} from './exerciseFeedback.js'
@@ -1030,17 +1032,18 @@ function AuthScreen() {
   const [showPassword,setShowPassword]=useState(false)
   const [confirmationEmail,setConfirmationEmail]=useState('')
   const [message,setMessage]=useState('')
-  const [busy,setBusy]=useState(false)
+  const [busy,setBusy]=useState(false),[slow,setSlow]=useState(false),[busyAction,setBusyAction]=useState('')
   const lock=useRef(false)
+  useEffect(()=>{if(!busy){setSlow(false);return}const timer=setTimeout(()=>setSlow(true),4000);return()=>clearTimeout(timer)},[busy])
   const changeMode=next=>{
     if(lock.current)return
     setMode(next);setMessage('');setConfirmationEmail('');setPassword('');setShowPassword(false)
   }
-  const request=async(task)=>{
+  const request=async(task,action='request')=>{
     if(lock.current)return
-    lock.current=true;setBusy(true);setMessage('')
+    lock.current=true;setBusy(true);setBusyAction(action);setMessage('')
     try{await task()}catch(error){setMessage(error?.message||'Could not connect. Please try again.')}
-    finally{lock.current=false;setBusy(false)}
+    finally{lock.current=false;setBusy(false);setBusyAction('')}
   }
   const submit=e=>{
     e.preventDefault()
@@ -1059,9 +1062,9 @@ function AuthScreen() {
         if(next==='check-email')setConfirmationEmail(cleanEmail)
       }else{
         const {error}=await supabase.auth.signInWithPassword({email:cleanEmail,password})
-        if(error)setMessage(error.message)
+        if(error)setMessage(isOfflineError(error)||error.name==='AuthRetryableFetchError'?'Sign-in could not connect. Check your connection and try again.':error.message)
       }
-    })
+    },mode)
   }
   const startGuest=()=>request(async()=>{
     if(!guestEntryEnabled)return
@@ -1106,12 +1109,13 @@ function AuthScreen() {
         <label htmlFor="workset-auth-password">Password</label>
         <div className="auth-password-row"><input id="workset-auth-password" type={showPassword?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} autoComplete={mode==='signin'?'current-password':'new-password'} minLength={mode==='signup'?10:undefined} aria-describedby={mode==='signup'?'auth-password-hint':undefined} disabled={busy} required/><button type="button" aria-label={showPassword?'Hide password':'Show password'} aria-pressed={showPassword} disabled={busy} onClick={()=>setShowPassword(v=>!v)}>{showPassword?'Hide':'Show'}</button></div>
         {mode==='signup'&&<small id="auth-password-hint">Use at least 10 characters. You'll confirm your email before getting started.</small>}
-        <button type="submit" className="primary" disabled={busy}>{busy?'Working…':mode==='signin'?'Sign in':'Create account'}</button>
+        <button type="submit" className="primary" disabled={busy}>{busy?(busyAction==='signin'?'Signing in…':busyAction==='signup'?'Creating account…':'Working…'):mode==='signin'?'Sign in':'Create account'}</button>
       </form>
       {guestEntryEnabled&&<button type="button" className="wide-button" disabled={busy} onClick={startGuest}>Start training without verifying yet</button>}
       {mode==='signin'&&<button className="forgot-button visible-forgot" type="button" onClick={forgotPassword} disabled={busy}>Forgot password?</button>}
       <button className="forgot-button visible-forgot" type="button" onClick={resendConfirmation} disabled={busy}>Resend confirmation email</button>
     </>}
+    {busy&&slow&&<p className="helper-text" role="status">This is taking longer than expected. Check your connection. WorkSet is still waiting for the current request; do not submit again.</p>}
     {message&&<div className="auth-message" role="status">{message}</div>}
     {!Capacitor.isNativePlatform()&&<p className="auth-android-download"><a href={import.meta.env.BASE_URL+'android/'}>Download WorkSet for Android (.apk)</a><small>No WorkSet account required to download.</small></p>}
     <div className="auth-provider-attribution"><PrivacyPolicyLink/></div>
@@ -1200,11 +1204,11 @@ function TodayCompletionPill({rows:allRows=[],onOpen,onReview}){
   </>
 }
 
-function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms}){
+function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms,readOnly=false}){
   const track=tracks.find(info=>!info.complete&&info.upcoming?.length)
   const next=track?.upcoming?.[0]
   const [starting,setStarting]=useState(false)
-  if(!next)return <button type="button" className="today-choice-program today-choice-program-discovery today-program-hero" onClick={onPrograms}>
+  if(!next)return <button type="button" className="today-choice-program today-choice-program-discovery today-program-hero" disabled={readOnly} onClick={onPrograms}>
     <span className="quick-start-icon">▦</span><strong>Choose a program</strong><small>Start or track a training plan</small>
   </button>
   const preview=(next.exercises||[]).map(item=>item.name).filter(Boolean)
@@ -1215,9 +1219,9 @@ function TodayProgramHero({tracks=[],onStart,onChangeDay,onPrograms}){
     <strong>{next.title}</strong>
     <p className="today-hero-preview" title={summary||next.title}>{summary||'View workout details'}</p>
     <div className="today-hero-actions">
-      <button type="button" className="primary-action" disabled={starting} onClick={async()=>{setStarting(true);try{await onStart(track,{selectedWorkout:next})}finally{setStarting(false)}}}>{starting?'Starting…':'Start'}</button>
-      <button type="button" className="today-hero-link" onClick={onChangeDay}>Change day</button>
-      <button type="button" className="today-hero-link" onClick={onPrograms}>Programs</button>
+      <button type="button" className="primary-action" disabled={starting||readOnly} onClick={async()=>{setStarting(true);try{await onStart(track,{selectedWorkout:next})}finally{setStarting(false)}}}>{starting?'Starting…':'Start'}</button>
+      <button type="button" className="today-hero-link" disabled={readOnly} onClick={onChangeDay}>Change day</button>
+      <button type="button" className="today-hero-link" disabled={readOnly} onClick={onPrograms}>Programs</button>
     </div>
   </section>
 }
@@ -1234,20 +1238,43 @@ function StartupTodayShell({userId}){
     const own=row=>row&&(row.user_id==null||row.user_id===userId)
     const active=own(recovered.plannedToday)?recovered.plannedToday:own(recovered.resumeStandalonePlan)?recovered.resumeStandalonePlan:null
     return {active,completed:recovered.todayCompletedWorkouts.filter(own),
-      track:cached?.trackedProgramsInfo?.[0]||null,hasCache:Boolean(cached||active||recovered.todayCompletedWorkouts.length)}
+      tracks:cached?.trackedProgramsInfo||[],hasCache:Boolean(cached||active||recovered.todayCompletedWorkouts.length)}
   })
-  return <main className="app startup-today-shell">
-    <header className="app-header compact-app-header header-today"><div><div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/><span>Work<b>set</b></span></div><h1>Today</h1></div></header>
-    <section className="page-section" aria-label="Saved Today preview">
-      <div className="today-choice-heading"><h2>What are we doing today?</h2>
-        <p role="status">{snapshot.hasCache?'Showing your last saved workouts while checking for updates.':'Checking your workouts for the first time.'}</p>
-      </div>
-      {snapshot.active&&<article className="simple-card"><span className="card-label">SAVED WORKOUT</span><h3>{snapshot.active.title||'Unfinished workout'}</h3><p>Your saved workout is kept while WorkSet checks for updates.</p></article>}
-      {snapshot.track&&<article className="simple-card"><span className="card-label">LAST SAVED PROGRAM</span><h3>{snapshot.track.name||'Training program'}</h3>{snapshot.track.nextTitle&&<p>{snapshot.track.nextTitle}</p>}</article>}
-      {snapshot.completed.length>0&&<article className="simple-card"><span className="card-label">SAVED COMPLETIONS TODAY</span>{snapshot.completed.slice(0,5).map(row=><p key={row.id}>{row.title||'Completed workout'}</p>)}</article>}
-      <p className="helper-text">Workout controls will be available after saved changes are reconciled. Your history is not being cleared.</p>
-    </section>
-  </main>
+  const [online,setOnline]=useState(()=>navigator.onLine!==false)
+  useEffect(()=>{
+    const update=()=>setOnline(navigator.onLine!==false)
+    window.addEventListener('online',update);window.addEventListener('offline',update)
+    return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}
+  },[])
+  return <>
+    <main className="app startup-today-shell">
+      <header className="app-header compact-app-header header-today"><div><div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/><span>Work<b>set</b></span></div><h1>Today</h1></div><div className="ws-header-actions startup-header-placeholder" aria-hidden="true">{['◷','▦','♧','▤'].map((icon,i)=><span key={i}>{icon}</span>)}</div></header>
+      <nav className="primary-nav">{[['●','Today'],['⇄','Together'],['▦','Plan'],['□','Board'],['♙','Me']].map(([icon,label])=><button key={label} type="button" disabled className={label==='Today'?'active':''} aria-current={label==='Today'?'page':undefined}><b>{icon}</b><span>{label}</span></button>)}</nav>
+      <section className="page-section tracked-today-state" aria-label="Saved Today preview" aria-busy="true">
+        <section className="today-choice-screen">
+          <div className="today-choice-heading"><div className="today-heading-row"><h2>What are we doing today?</h2>{snapshot.completed.length>0&&<span className="today-completion-pill">✓ {snapshot.completed.length} completed</span>}</div>
+            <p role="status">{snapshot.hasCache?(online?'Checking saved workouts…':'Opening saved workouts offline…'):'Opening your workouts…'}</p>
+          </div>
+          {snapshot.hasCache&&<div className="today-choice-grid batch-c-today-grid batch-d-today-grid batch-e-today-grid startup-today-grid">
+            {snapshot.active&&<button type="button" disabled className="today-choice-resume"><span className="quick-start-icon">↻</span><strong>Resume {snapshot.active.title||'workout'}</strong><small>Saved workout</small></button>}
+            <TodayProgramHero tracks={snapshot.tracks} readOnly/>
+            {[
+              ['wod','★','Workout of the Day',"Today's shared workout"],
+              ['free','＋','Free workout','Build or add exercises yourself'],
+              ['run','🏃','Run','Easy run or any distance'],
+              ['bike','🚴','Bike','Outdoor or stationary'],
+              ['walk','🚶','Walk','Time, distance or both'],
+              ['conditioning','◇','Other cardio','Row, elliptical, sled, intervals'],
+              ['mobility','◌','Warm-up / Cool-down','Agile 8 mobility · recovery'],
+              ['nutrition','◈','Food & Water','Log meals and hydration']
+            ].map(([key,icon,title,description])=><button key={key} type="button" className={'today-choice-'+key} disabled><span className="quick-start-icon">{icon}</span><strong>{title}</strong><small>{description}</small></button>)}
+          </div>}
+        </section>
+      </section>
+      <div className="bottom-space"/>
+    </main>
+    <nav className="mobile-bottom-nav app-level-mobile-nav" aria-label="Workset mobile navigation">{[['●','Today'],['⇄','Together'],['▦','Plan'],['□','Board'],['♙','Me']].map(([icon,label])=><button key={label} type="button" disabled className={label==='Today'?'active':''} aria-current={label==='Today'?'page':undefined}><b>{icon}</b><span>{label}</span></button>)}</nav>
+  </>
 }
 function App() {
   const [rawSession,setSession] = useState(null)
@@ -1268,6 +1295,8 @@ function App() {
   const workoutReadOwnerRef=useRef(null)
   workoutReadOwnerRef.current=session?.user?.id||null
   const [authLoading,setAuthLoading] = useState(true)
+  const [authSlow,setAuthSlow]=useState(false)
+  useEffect(()=>{if(!authLoading){setAuthSlow(false);return}const timer=setTimeout(()=>setAuthSlow(true),8000);return()=>clearTimeout(timer)},[authLoading])
   const [tourReplayFor,setTourReplayFor]=useState(null)
   const [passwordRecovery,setPasswordRecovery] = useState(false)
   const [dataLoadingState,setDataLoading] = useState(true)
@@ -1441,7 +1470,7 @@ function App() {
   useEffect(()=>{clearTogetherSwipe();togetherSuppressClick.current=false},[activeTab])
   useEffect(()=>{
     sharedRefreshGuard.current.invalidate();lobbyRefreshGuard.current.invalidate();friendsRefreshGuard.current.invalidate()
-    setActiveSession(null);setParticipants([]);setSessionResults([]);setSessionOneRms({});setFriends([]);setIncomingFriendRequests([]);setOutgoingFriendRequests([]);setSelectedFriendIds([]);setIncomingTogetherInvites([]);setRecentTogetherSessions([]);setTogetherReady(false);setSharedWorkoutActive(false)
+    setActiveSession(null);setParticipants([]);setSessionResults([]);setSessionOneRms({});setFriends([]);setIncomingFriendRequests([]);setOutgoingFriendRequests([]);setSelectedFriendIds([]);setIncomingTogetherInvites([]);setRecentTogetherSessions([]);setTogetherReady(null);setSharedWorkoutActive(false)
   },[session?.user?.id])
   const [conditioningOpen,setConditioningOpen] = useState(false)
   const [completionSummary,setCompletionSummary] = useState(null)
@@ -1951,6 +1980,10 @@ function App() {
     })
     const {data:listener} = supabase.auth.onAuthStateChange((event,nextSession) => {
       if(!mounted)return
+      // A null initial notification can precede the result (and error) of
+      // getSession. Let that authoritative read distinguish a missing session
+      // from a failed network/storage recovery. Never ignore SIGNED_OUT.
+      if(event==='INITIAL_SESSION'&&!nextSession)return
       authRevision++
       if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true)
       if(event==='SIGNED_OUT'){
@@ -2011,12 +2044,12 @@ function App() {
       setOfflineStatus(v=>({...v,online:true,syncing:true,pending:getPendingOfflineCount(userId)}))
       try{
         const result=await syncOfflineQueue(supabase,userId)
-        if(!cancelled){if(result.error)recordDiagnostic('sync',result.error?.name);setOfflineStatus({online:true,syncing:false,pending:result.pending||0,error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})}
+        if(!cancelled){if(result.error)recordDiagnostic('sync',result.error?.name);setOfflineStatus({online:navigator.onLine!==false,syncing:false,pending:result.pending||0,error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})}
       }catch(error){
         if(!cancelled)setOfflineStatus(v=>({...v,syncing:false,error:error?.message||'Sync unavailable'}))
       }
     }
-    const onOnline=()=>sync()
+    const onOnline=()=>{refreshStatus();void sync()}
     const onManualRetry=()=>sync()
     const onOffline=()=>refreshStatus()
     const onQueue=()=>refreshStatus()
@@ -2056,7 +2089,8 @@ function App() {
     return ()=>{mounted=false;supabase.removeChannel(channel)}
   },[session?.user?.id,isAdmin])
 
-  const loadOpenSession = async userId => {
+  const loadOpenSession = async (userId,isCurrent=()=>true) => {
+    if(navigator.onLine===false||localOnly||!rawSessionRef.current?.access_token||workoutReadOwnerRef.current!==userId)return
     const {data:memberships,error} = await supabase
       .from('session_participants')
       .select('session_id,joined_at')
@@ -2064,14 +2098,8 @@ function App() {
       .order('joined_at',{ascending:false})
       .limit(10)
 
-    if(workoutReadOwnerRef.current!==userId)return
-    if (error) {
-      setTogetherReady(false)
-      return
-    }
-
-    setTogetherReady(true)
-    if (!memberships?.length) return
+    if(!isCurrent()||workoutReadOwnerRef.current!==userId)return
+    if(error||navigator.onLine===false||!memberships?.length)return
 
     const ids = memberships.map(item => item.session_id)
     const {data:sessions} = await supabase
@@ -2082,8 +2110,8 @@ function App() {
       .order('created_at',{ascending:false})
       .limit(1)
 
-    if(workoutReadOwnerRef.current!==userId)return
-    if (sessions?.[0]&&!selectedSharedSessionRef.current) setActiveSession(sessions[0])
+    if(!isCurrent()||workoutReadOwnerRef.current!==userId)return
+    if (navigator.onLine!==false&&sessions?.[0]&&!selectedSharedSessionRef.current) setActiveSession(sessions[0])
   }
 
   useEffect(() => {
@@ -2092,6 +2120,8 @@ function App() {
 
     const userId = session.user.id
     const startupController=new AbortController()
+    const onStartupOffline=()=>startupController.abort()
+    window.addEventListener('offline',onStartupOffline)
     const load = async () => {
       setDataLoading(true)
       setStartupError('')
@@ -2137,7 +2167,7 @@ function App() {
         setDataLoading(false)
         return true
       }
-      if(navigator.onLine===false){
+      if(navigator.onLine===false||!session.access_token||localOnly){
         await capturePendingWorkoutReads(userId).catch(()=>{})
         if(cancelled)return
         if(!restoreCached())setStartupError('No saved workout data is available offline. Reconnect and try again.')
@@ -2148,6 +2178,10 @@ function App() {
       const adminCheck=Promise.resolve(supabase.rpc('is_workout_admin')).catch(()=>({data:false}))
       const before=await capturePendingWorkoutReads(userId)
       if(cancelled)return
+      if(navigator.onLine===false||startupController.signal.aborted){
+        if(!restoreCached())setStartupError('No saved workout data is available offline. Reconnect and try again.')
+        return
+      }
       const [{data:profileData,error:profileError},{data:oneRmData,error:oneRmError},{data:tmData,error:tmError},{data:logsData,error:logsError},{data:todayPlans,error:plansError},{data:overnightPlans,error:overnightError},{data:trackingData,error:trackingError},{data:flexCompleted,error:historyError},{data:libraryRows,error:libraryError}] = await readStartupBatch(signal=>Promise.all([
         supabase.from('profiles').select('*').eq('id',userId).single().abortSignal(signal),
         supabase.from('one_rep_maxes').select('*').eq('user_id',userId).maybeSingle().abortSignal(signal),
@@ -2158,7 +2192,7 @@ function App() {
         supabase.from('user_program_tracking').select('*').eq('user_id',userId).eq('status','tracking').order('updated_at',{ascending:false}).abortSignal(signal),
         supabase.from('training_sessions').select('id,planned_workout_id,title,program,week,primary_lift,workout,session_date,completed_at,total_volume,estimated_1rm,legacy_log_id').eq('user_id',userId).not('completed_at','is',null).order('completed_at',{ascending:false}).limit(1000).abortSignal(signal),
         supabase.from('program_library').select('id,owner_user_id,name,description,status,weeks_count,plan').eq('owner_user_id',userId).eq('status','active').abortSignal(signal),
-      ]),{signal:startupController.signal})
+      ].map(read=>Promise.resolve(read).then(result=>{if(isOfflineError(result?.error))throw result.error;return result}))),{signal:startupController.signal})
 
       // Captive portals and interrupted connections can report navigator.onLine=true.
       // Never replace a usable recovery snapshot with empty failed network reads.
@@ -2277,7 +2311,6 @@ function App() {
       if(cancelled)return
       setLoadedDataOwner(userId)
       setDataLoading(false)
-      void loadOpenSession(userId).catch(()=>{})
       void adminCheck.then(({data:adminFlag})=>{if(!cancelled&&workoutReadOwnerRef.current===userId)setIsAdmin(Boolean(adminFlag))})
       const obsolete=new Map([...emptyStandalone,...staleAutoRows].filter(row=>row.id!==resolvedTodayPlan?.id&&row.updated_at&&row.user_id===userId).map(row=>[row.id,row]))
       for(const row of obsolete.values()){
@@ -2291,7 +2324,7 @@ function App() {
     }
 
     void load().catch(()=>{if(!cancelled)setStartupError('Could not load your workouts. Try again.')})
-    return () => { cancelled = true; startupController.abort() }
+    return () => { cancelled = true; startupController.abort();window.removeEventListener('offline',onStartupOffline) }
   },[session?.user?.id,startupRetry])
 
   useEffect(()=>{
@@ -3071,7 +3104,7 @@ function App() {
         setTogetherMessage('No open session found with that code.')
         return
       }
-      const displayName=profile?.display_name||session.user.email?.split('@')[0]||'You'
+      const displayName=socialDisplayName(profile?.display_name)
       const {error:joinError}=await supabase.from('session_participants').upsert({
         session_id:found.id,
         user_id:session.user.id,
@@ -3193,7 +3226,7 @@ function App() {
   },[session?.user?.id,activeSession?.id,togetherReady,activeTab,sharedWorkoutActive])
 
   const refreshFriends = async () => {
-    if(!session?.user)return
+    if(!session?.user||!session.access_token||localOnly||navigator.onLine===false)return
     const userId=session.user.id
     if(workoutReadOwnerRef.current!==userId)return
     const current=friendsRefreshGuard.current.begin(userId,'friends')
@@ -3214,7 +3247,7 @@ function App() {
       const other={
         friendship_id:row.id,
         user_id:requesterIsMe?row.addressee_user_id:row.requester_user_id,
-        display_name:requesterIsMe?row.addressee_display_name:row.requester_display_name,
+        display_name:socialDisplayName(requesterIsMe?row.addressee_display_name:row.requester_display_name),
         status:row.status,
         created_at:row.created_at,
       }
@@ -3256,11 +3289,11 @@ function App() {
     const result=data?.[0]
     setFriendEmail('')
     if(result?.friendship_status==='accepted'){
-      setFriendMessage((result.friend_display_name||'That user')+' is now in your friends.')
+      setFriendMessage(socialDisplayName(result.friend_display_name,'That user')+' is now in your friends.')
       setFriendAddOpen(false)
     }else{
       const emailStatus=await attemptWorksetInviteEmail('friend_request',result?.friendship_id)
-      setFriendMessage('Friend request sent to '+(result?.friend_display_name||email)+'. '+emailStatus)
+      setFriendMessage('Friend request sent to '+socialDisplayName(result?.friend_display_name)+'. '+emailStatus)
     }
     await refreshFriends()
   }
@@ -3289,9 +3322,9 @@ function App() {
 
   const refreshTogetherLobby = async () => {
     const userId=session?.user?.id
-    if(!userId||workoutReadOwnerRef.current!==userId)return
+    if(!userId||!session.access_token||localOnly||navigator.onLine===false||workoutReadOwnerRef.current!==userId)return
     const current=lobbyRefreshGuard.current.begin(userId,'lobby')
-    const [{data:invites},{data:memberships}]=await Promise.all([
+    const [{data:invites,error:invitesError},{data:memberships,error:membershipsError}]=await Promise.all([
       supabase.from('together_invites').select('*')
         .eq('recipient_user_id',session.user.id)
         .eq('status','pending')
@@ -3303,12 +3336,15 @@ function App() {
         .limit(8),
       refreshFriends(),
     ])
-    if(!current(workoutReadOwnerRef.current,'lobby'))return
+    if(!current(workoutReadOwnerRef.current,'lobby')||navigator.onLine===false)return
+    if(invitesError||membershipsError){setTogetherReady(togetherReadFailure(invitesError||membershipsError));return}
     setIncomingTogetherInvites(invites||[])
     const ids=[...new Set((memberships||[]).map(row=>row.session_id).filter(Boolean))]
-    if(!ids.length){setRecentTogetherSessions([]);return}
-    const {data:sessions}=await supabase.from('shared_sessions').select('*').in('id',ids)
-    if(!current(workoutReadOwnerRef.current,'lobby'))return
+    if(!ids.length){setRecentTogetherSessions([]);setTogetherReady(true);return}
+    const {data:sessions,error:sessionsError}=await supabase.from('shared_sessions').select('*').in('id',ids)
+    if(!current(workoutReadOwnerRef.current,'lobby')||navigator.onLine===false)return
+    if(sessionsError){setTogetherReady(togetherReadFailure(sessionsError));return}
+    setTogetherReady(true)
     const order=new Map(ids.map((id,index)=>[id,index]))
     setRecentTogetherSessions((sessions||[])
       .filter(row=>row.id!==selectedSharedSessionRef.current?.id)
@@ -3317,9 +3353,20 @@ function App() {
   }
 
   useEffect(()=>{
-    if(!session?.user)return
-    return createVisiblePoll(refreshTogetherLobby,{intervalMs:activeTab==='together'?10000:30000})
-  },[session?.user?.id,activeTab,activeSession?.id])
+    if(!session?.user||!session.access_token||localOnly||dataLoading)return
+    const userId=session.user.id
+    let live=true,revision=0
+    const reconnect=()=>{const request=++revision;void loadOpenSession(userId,()=>live&&request===revision).catch(()=>{})}
+    window.addEventListener('online',reconnect)
+    // Recover an open session once on startup or on reconnect, not on every tab change.
+    reconnect()
+    return()=>{live=false;window.removeEventListener('online',reconnect)}
+  },[session?.user?.id,Boolean(session?.access_token),localOnly,dataLoading])
+  useEffect(()=>{
+    if(!session?.user||!session.access_token||localOnly)return
+    const stop=createVisiblePoll(refreshTogetherLobby,{intervalMs:activeTab==='together'?10000:30000})
+    return()=>{stop();lobbyRefreshGuard.current.invalidate()}
+  },[session?.user?.id,Boolean(session?.access_token),localOnly,activeTab,activeSession?.id])
 
   const sendTogetherInvite = async () => {
     if(!activeSession?.id||activeSession.host_user_id!==session?.user?.id)return
@@ -3331,7 +3378,7 @@ function App() {
       target_email:email,
     })
     if(error){setTogetherMessage(error.message);return}
-    const person=data?.[0]?.recipient_display_name||email
+    const person=socialDisplayName(data?.[0]?.recipient_display_name)
     setInviteEmail('')
     const emailStatus=await attemptWorksetInviteEmail('live_invite',data?.[0]?.invite_id)
     setTogetherMessage('Invite sent to '+person+'. '+emailStatus)
@@ -3585,7 +3632,7 @@ function App() {
       try{await supabase.from('community_activity').upsert({
         user_id:session.user.id,
         training_session_id:durableSession.id,
-        display_name:profile?.community_display_name || profile?.display_name || session.user.email?.split('@')[0] || 'Member',
+        display_name:profilePublicName(profile)||'Member',
         activity_date:localDateKey(),
         title:lift + ' Day',
         summary:{
@@ -3850,7 +3897,7 @@ function App() {
       return
     }
 
-    const displayName = profile?.display_name || session.user.email?.split('@')[0] || 'You'
+    const displayName = socialDisplayName(profile?.display_name)
     await supabase.from('session_participants').insert({
       session_id:created.id,
       user_id:session.user.id,
@@ -3909,7 +3956,7 @@ function App() {
       return
     }
 
-    const displayName = profile?.display_name || session.user.email?.split('@')[0] || 'You'
+    const displayName = socialDisplayName(profile?.display_name)
     const {error:joinError} = await supabase.from('session_participants').upsert({
       session_id:found.id,
       user_id:session.user.id,
@@ -4115,7 +4162,7 @@ function App() {
       if(!error) created=data
     }
     if(!created){setTogetherMessage('Could not create repeat session. Try again.');return}
-    const displayName=profile?.display_name||session.user.email?.split('@')[0]||'You'
+    const displayName=socialDisplayName(profile?.display_name)
     await supabase.from('session_participants').insert({session_id:created.id,user_id:session.user.id,display_name:displayName})
     const priorHostResult=sessionResults.find(result=>result.user_id===activeSession.host_user_id)
     if(priorHostResult?.workout?.shared_template){
@@ -4143,7 +4190,7 @@ function App() {
 
   const secondary = plan.secondary
   const secondaryTarget = secondary?.pct != null ? targetWeight(tm,secondary.pct,workoutProgram.basis,classic531TrainingMaxOffset(workoutProgramId,week,lift)) : null
-  const displayName = profile?.display_name || session?.user?.email?.split('@')[0] || 'You'
+  const displayName = socialDisplayName(profile?.display_name,'You')
   const ownSessionResult = sessionResults.find(result => result.user_id === session?.user?.id)
   const sharedHostResult = activeSession ? sessionResults.find(result => result.user_id === activeSession.host_user_id) : null
   const sharedMeta = sharedHostResult?.workout?.shared_meta || null
@@ -4171,7 +4218,7 @@ function App() {
 
   useTeamProgressPublisher({userId:session?.user?.id,ready:!dataLoading&&!isGuestAccount(session?.user),tracks:trackedProgramsInfo,planned:plannedToday})
   const meNavActive=['me','history','progress','admin'].includes(activeTab)||(activeTab==='nutrition'&&window.history.state?.nutritionFrom==='me')
-  if (authLoading) return <div className="loading-screen">Loading Workset…</div>
+  if (authLoading) return <div className="loading-screen"><div role="status">Restoring your WorkSet session…</div>{authSlow&&<div><p>Session recovery is taking longer than expected. Your saved workouts are unchanged.</p><button type="button" className="secondary-action" onClick={()=>window.location.reload()}>Retry session recovery</button></div>}</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
   if(rawSession&&accountAccess.route!=='active'&&!localOnly)return <AccountAccessScreen access={accountAccess} onSignOut={async()=>{const {error}=await supabase.auth.signOut({scope:'local'});if(error)throw error;clearOfflineSession();setWorksetAccountOwner(null);setSession(null)}}/>
   if (!session) return <AuthScreen />
@@ -4181,11 +4228,11 @@ function App() {
   return (
     <>
       <main className={'app'+(activeTab==='together'?' app-together':'')} {...togetherSwipeHandlers}>
-        <header className={'app-header compact-app-header'+(activeTab==='today'?' header-today':'')}>
+        <header className={'app-header compact-app-header'+(activeTab==='today'?' header-today':activeTab==='admin'?' header-admin':'')}>
           <div>
             <button type="button" className="brand-lockup" aria-label="Workset home" onClick={openBrandHome}><img src={import.meta.env.BASE_URL+'icon.svg'} alt="" /><span>Work<b>set</b></span></button>
-            <h1>{activeTab === 'today' ? 'Today' : activeTab === 'together' ? 'Together' : activeTab === 'program' ? 'Plan' : activeTab === 'whiteboard' ? 'Whiteboard' : activeTab === 'progress' ? 'Progress' : activeTab === 'history' ? 'History' : activeTab === 'nutrition' ? 'Nutrition' : activeTab === 'mobility' ? 'Warm-up & Cool-down' : activeTab === 'admin' ? 'Admin' : 'Me'}</h1>
-            {appNavDepth>0&&activeTab!=='history'&&activeTab!=='me'&&activeTab!=='nutrition'&&activeTab!=='mobility'&&<button type="button" className="app-history-back workset-back-control" onClick={navigateBack}>← Back</button>}
+            {activeTab!=='admin'&&<h1>{activeTab === 'today' ? 'Today' : activeTab === 'together' ? 'Together' : activeTab === 'program' ? 'Plan' : activeTab === 'whiteboard' ? 'Whiteboard' : activeTab === 'progress' ? 'Progress' : activeTab === 'history' ? 'History' : activeTab === 'nutrition' ? 'Nutrition' : activeTab === 'mobility' ? 'Warm-up & Cool-down' : 'Me'}</h1>}
+            {appNavDepth>0&&activeTab!=='admin'&&activeTab!=='history'&&activeTab!=='me'&&activeTab!=='nutrition'&&activeTab!=='mobility'&&<button type="button" className="app-history-back workset-back-control" onClick={navigateBack}>← Back</button>}
           </div>
           <div className="ws-header-actions">
             <TrainingTimer key={session.user.id} activeTab={activeTab}/>
@@ -4193,7 +4240,7 @@ function App() {
               <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h3m2 0h3m-8 3h3"/></svg>
             </button>
             {!isGuestAccount(session.user)&&<>
-            <InboxBell session={session} onOpenInbox={openMeInbox}/>
+            <InboxBell session={session} people={[...friends,...incomingFriendRequests,...outgoingFriendRequests]} onOpenInbox={openMeInbox}/>
             <button type="button" className="ws-messages-header-button" title="Messages"
               aria-label="Open messages" onClick={()=>openMeInbox({view:'messages'})}>
               <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"
@@ -4205,6 +4252,7 @@ function App() {
             </button>
             </>}
           </div>
+          {activeTab==='admin'&&<div className="admin-header-detail"><button type="button" className="app-history-back workset-back-control" onClick={navigateBack}>← Back</button><h1>Admin</h1></div>}
         </header>
 
         <nav className="primary-nav">
@@ -4479,7 +4527,7 @@ function App() {
 
                       <div className="tracked-next-workout">
                         <div className="tracked-next-label">
-                          {selectedIsNext?<b>NEXT</b>:<b className="alternate-day-badge">SELECTED</b>}
+                          {selectedChoice.completed?<b className="alternate-day-badge">✓ DONE</b>:selectedIsNext?<b>NEXT</b>:<b className="alternate-day-badge">SELECTED</b>}
                           <span>Week {selectedChoice.week} · Day {Number(selectedChoice.dayIndex||0)+1}</span>
                         </div>
                         <div className="tracked-next-content">
@@ -4773,7 +4821,7 @@ function App() {
             ) : togetherView==='feed' ? (
               <>
               <button type="button" className="community-wod-entry" aria-label="Workout of the Day" onClick={openDailyWorkout}><strong>★ Workout of the Day</strong><small>Today's shared workout ›</small></button>
-              <LiveSessionRecaps session={session}/>
+              <LiveSessionRecaps session={session} profile={profile}/>
               <PlatformProgress
                 view="community"
                 session={session}
@@ -4794,11 +4842,12 @@ function App() {
               />
               </>
             ) : <>
-            {togetherReady === false ? (
-              <div className="setup-needed">
-                <span className="card-label">ONE DATABASE UPDATE NEEDED</span>
-                <h2>Enable Workout Together</h2>
-                <p>The app code is ready. Run the new shared-workouts SQL migration in Supabase once, then refresh.</p>
+            {!offlineStatus.online||!session.access_token||localOnly||togetherReady!==true ? (
+              <div className="simple-card" role="status">
+                <h2>{!offlineStatus.online||!session.access_token||localOnly||togetherReady==='offline'?'Together is offline':togetherReady===null?'Connecting to Together…':'Together is temporarily unavailable'}</h2>
+                <p>{!offlineStatus.online||!session.access_token||localOnly||togetherReady==='offline'?'Reconnect to refresh friends, invitations and live sessions. Your saved workouts are still available in Today.':togetherReady===null?'Checking your friends and sessions.':togetherReady==='schema'?'The live workout service is unavailable. Contact WorkSet support if this continues.':'Could not refresh live workout information. Try again.'}</p>
+                {friends.length>0&&<small>{friends.length} friend{friends.length===1?'':'s'} at last refresh · not live</small>}
+                {offlineStatus.online&&session.access_token&&!localOnly&&togetherReady!==null&&<button type="button" className="secondary-action" onClick={()=>void refreshTogetherLobby()}>Retry Together</button>}
               </div>
             ) : !activeSession ? (
               <>
@@ -4806,7 +4855,7 @@ function App() {
                   <div className="section-heading"><div><span className="card-label">INVITES</span><h3>Workout invitations</h3></div><b>{incomingTogetherInvites.length}</b></div>
                   <div className="together-invite-list">
                     {incomingTogetherInvites.map(invite=><article key={invite.id}>
-                      <div><strong>{invite.sender_display_name}</strong><span>invited you to train together</span></div>
+                      <div><strong>{socialDisplayName(invite.sender_display_name)}</strong><span>invited you to train together</span></div>
                       <div>
                         <button type="button" className="secondary-action" onClick={()=>respondTogetherInvite(invite,'declined')}>Dismiss</button>
                         <button type="button" className="primary-action" onClick={()=>respondTogetherInvite(invite,'accepted')}>Join</button>
@@ -4842,7 +4891,7 @@ function App() {
                   </div>:<p className="helper-text">No Workset friends yet. Add someone by their exact username or email.</p>}
 
                   {friendAddOpen&&<div className="friend-add-panel">
-                    <UsernameFriendPanel key={session.user.id} session={session} onChanged={refreshFriends}/>
+                    <UsernameFriendPanel key={session.user.id} session={session} displayName={profile?.display_name} onChanged={refreshFriends}/>
                     <h4 className="friend-email-heading">Or find by email</h4>
                     <label><span>Friend's email</span><input type="email" value={friendEmail} onChange={e=>{setFriendEmail(e.target.value);setFriendInviteAddress('');setFriendMessage('')}} placeholder="name@example.com"/></label>
                     <div><button type="button" className="secondary-action" onClick={()=>{setFriendAddOpen(false);setFriendEmail('');setFriendMessage('');setFriendInviteAddress('')}}>Cancel</button><button type="button" className="primary-action" onClick={requestWorksetFriend}>Find friend</button></div>
@@ -4998,7 +5047,7 @@ function App() {
                       return (
                         <div className="partner-row" key={person.user_id}>
                           <div>
-                            <strong>{person.display_name}{person.user_id === session.user.id ? ' (You)' : ''}</strong>
+                            <strong>{person.user_id===session.user.id?socialDisplayName(profile?.display_name,'You'):socialDisplayName(person.display_name)}{person.user_id === session.user.id ? ' (You)' : ''}</strong>
                             <span>{result?.completed_at ? 'Finished' : result ? 'Working' : 'Not started'}</span>
                           </div>
                           <div>

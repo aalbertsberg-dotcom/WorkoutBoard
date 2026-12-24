@@ -5,6 +5,10 @@ import {confirmWorkset} from './worksetDialogs'
 import {BlockMember} from './BlockMember.jsx'
 import {emptyWod,draftFromBoardText,validateWod,WOD_FORMATS} from './reviewedWod.js'
 import {recognizeWhiteboard} from './whiteboardOcr.js'
+import {readOfflineState,writeOfflineState} from './offline.js'
+export const WHITEBOARD_PREVIEW_KEY='whiteboard-workout-preview-v1'
+const safeDraft=value=>value&&typeof value.title==='string'&&typeof value.steps==='string'&&WOD_FORMATS.includes(value.format)?{title:value.title.slice(0,100),steps:value.steps.slice(0,8000),format:value.format,minutes:String(value.minutes??'').slice(0,4)}:null
+const shortFilename=name=>String(name||'Photo').length>48?String(name).slice(0,30)+'…'+String(name).slice(-12):String(name||'Photo')
 
 const table='workset_wod_templates'
 const fields='id,user_id,title,format,minutes,steps,status,created_at,reviewed_at'
@@ -13,15 +17,20 @@ const verified=user=>!isGuestAccount(user)&&Boolean(user?.email&&user?.email_con
 function WorkoutSummary({row}){
  return <><strong>{row.title}</strong><small>{row.format}{row.minutes?' · '+row.minutes+' min':''}</small><ol>{(row.steps||[]).map((step,i)=><li key={i}>{step}</li>)}</ol></>
 }
-export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create',recognizePhoto=recognizeWhiteboard}){
+export default function WhiteboardWorkoutStudio(props){
+ return <AccountWhiteboardWorkoutStudio key={props.session.user.id} {...props}/>
+}
+function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create',recognizePhoto=recognizeWhiteboard}){
  const user=session.user,canShare=verified(user),admin=canShare&&isAdmin
  const [section,setSection]=useState(initialSection==='public'&&canShare?'public':'create')
- const [draft,setDraft]=useState(()=>initialDraft||emptyWod()),[reviewed,setReviewed]=useState(false)
+ const [draft,setDraft]=useState(()=>safeDraft(initialDraft)||safeDraft(readOfflineState(user.id,WHITEBOARD_PREVIEW_KEY))||emptyWod()),[reviewed,setReviewed]=useState(false)
  const [photo,setPhoto]=useState(null),[photoUrl,setPhotoUrl]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState(null)
  const [message,setMessage]=useState(''),[rows,setRows]=useState([]),[reports,setReports]=useState([]),[reporting,setReporting]=useState(null),[reason,setReason]=useState(''),[loading,setLoading]=useState(false)
  const scanRef=useRef(null),revision=useRef(0),lock=useRef(false),mounted=useRef(true)
  const editRevision=useRef(0)
- const [scanSuggestion,setScanSuggestion]=useState(null)
+ const [scanSuggestion,setScanSuggestion]=useState(null),[phase,setPhase]=useState(''),[scanNotice,setScanNotice]=useState('')
+ const ownerRef=useRef(user.id);ownerRef.current=user.id
+ useEffect(()=>{writeOfflineState(user.id,WHITEBOARD_PREVIEW_KEY,draft)},[user.id,draft])
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;scanRef.current?.abort();revision.current++}},[])
  useEffect(()=>{if(!photo){setPhotoUrl('');return}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url)},[photo])
  const load=async view=>{
@@ -49,7 +58,7 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
  useEffect(()=>{const changed=e=>{if(e.detail?.userId===user.id&&section==='public')void load('public')};window.addEventListener('workset:block-changed',changed);return()=>window.removeEventListener('workset:block-changed',changed)},[section,user.id])
  const change=(key,value)=>{editRevision.current++;setDraft(v=>({...v,[key]:value}));setReviewed(false);if(!scanRef.current)setMessage('')}
  const selectPhoto=file=>{
-  scanRef.current?.abort();setScanSuggestion(null);setReviewed(false);setProgress(null)
+  scanRef.current?.abort();setScanSuggestion(null);setReviewed(false);setProgress(null);setPhase('');setScanNotice('')
   if(file&&(!/^image\/(?:jpeg|png|webp)$/i.test(file.type)||file.size>12*1024*1024)){setPhoto(null);setMessage('Choose a JPG, PNG or WebP photo up to 12 MB. If your camera saves HEIC, export it as JPG.');return}
   setPhoto(file||null);setMessage('')
  }
@@ -65,25 +74,29 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
   if(!photo||lock.current)return
   lock.current=true
   try{
-   if((draft.steps.trim()||draft.title.trim())&&!await confirmWorkset('Scan this photo again? A new transcription can replace the current preview. Saved workouts will not change.',{title:'Scan another photo',confirmLabel:'Scan',danger:false}))return
+   if((draft.steps.trim()||draft.title.trim()||draft.format!=='Other'||draft.minutes)&&!await confirmWorkset('Scan this photo? Your existing preview stays unchanged until you explicitly apply the new transcription.',{title:'Scan another photo',confirmLabel:'Scan',danger:false}))return
    if(!mounted.current)return
-   const controller=new AbortController(),startRevision=editRevision.current
-   scanRef.current=controller;setBusy('scan');setScanSuggestion(null);setReviewed(false);setProgress(null);setMessage(enhanced?'Enhancing contrast and reading photo on this device…':'Reading photo on this device…')
+   const controller=new AbortController(),startRevision=editRevision.current,hasDraft=Boolean(draft.steps.trim()||draft.title.trim()||draft.format!=='Other'||draft.minutes),scanOwner=user.id
+   scanRef.current=controller;setBusy('scan');setScanSuggestion(null);setReviewed(false);setProgress(null);setMessage('');setScanNotice('');setPhase('Opening photo')
    try{
-    const result=await recognizePhoto(photo,{signal:controller.signal,enhanced,onProgress:n=>{if(mounted.current&&scanRef.current===controller&&!controller.signal.aborted)setProgress(n)}})
-    if(!mounted.current||scanRef.current!==controller||controller.signal.aborted)return
+    const current=()=>mounted.current&&ownerRef.current===scanOwner&&scanRef.current===controller&&!controller.signal.aborted
+    let onAbort
+    const aborted=new Promise((_,reject)=>{onAbort=()=>reject(Error('Scan cancelled.'));controller.signal.addEventListener('abort',onAbort,{once:true})})
+    let result
+    try{result=await Promise.race([aborted,recognizePhoto(photo,{signal:controller.signal,enhanced,onPhase:value=>{if(current())setPhase(value)},onProgress:n=>{if(current())setProgress(n)}})])}finally{controller.signal.removeEventListener('abort',onAbort)}
+    if(!current())return
     const text=typeof result?.text==='string'?result.text.trim():''
-    if(!text){setMessage('No readable text found. Your instructions are unchanged. Try Enhanced scan, crop the board, use better lighting, or type the workout below.');return}
+    if(!text){setScanNotice('No readable text found. Your instructions are unchanged. Try Enhanced scan, crop the board, use better lighting, or type the workout below.');return}
     const next=draftFromBoardText(text)
-    if(editRevision.current!==startRevision){
+    if(hasDraft||editRevision.current!==startRevision){
      setScanSuggestion(next)
-     setMessage('Photo transcribed. Your manual edits are unchanged. Review the separate scan result before choosing to replace them.')
+     setScanNotice('Photo transcribed. Your manual edits are unchanged. Review the separate scan result before choosing to replace them.')
      return
     }
     setDraft(next)
-    setMessage(Number(result?.confidence)<70?'Some text may be incomplete or incorrect. Try Enhanced scan for faint writing, or correct every instruction, weight and repetition before continuing.':'Photo transcribed. Compare it against the image and correct every instruction before continuing.')
-   }catch(error){if(mounted.current&&scanRef.current===controller)setMessage(controller.signal.aborted?'Scan cancelled. Your preview is unchanged.':(error?.message||'Photo could not be read.')+' Your instructions are unchanged. Try another photo or type the workout.')}
-   finally{if(scanRef.current===controller)scanRef.current=null;if(mounted.current){setBusy('');setProgress(null)}}
+    setScanNotice(Number(result?.confidence)<70?'Some text may be incomplete or incorrect. Try Enhanced scan for faint writing, or correct every instruction, weight and repetition before continuing.':'Photo transcribed. Compare it against the image and correct every instruction before continuing.')
+   }catch(error){if(mounted.current&&ownerRef.current===scanOwner&&scanRef.current===controller)setScanNotice(controller.signal.aborted?'Scan cancelled. Your preview is unchanged.':(error?.message||'Photo could not be read.')+' Your instructions are unchanged. Try another photo or type the workout.')}
+   finally{if(scanRef.current===controller)scanRef.current=null;if(mounted.current){setBusy('');setProgress(null);setPhase('')}}
   }finally{lock.current=false}
  }
  const applyScanSuggestion=async()=>{
@@ -91,11 +104,11 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
   if(!suggestion||lock.current)return
   lock.current=true
   try{
-   if(!await confirmWorkset('Replace your current manual preview with this scan transcription? Saved workouts will not change.',{title:'Use scan transcription',confirmLabel:'Use transcription',danger:false}))return
+   if(!await confirmWorkset('Replace your current instructions with this scan transcription? Your name, format and duration are retained. Saved workouts will not change.',{title:'Use scan transcription',confirmLabel:'Use transcription',danger:false}))return
    if(!mounted.current||editRevision.current!==at)return
    editRevision.current++
-   setDraft(suggestion);setScanSuggestion(null);setReviewed(false)
-   setMessage('Scan transcription applied. Review every instruction before continuing.')
+   setDraft(v=>({...v,steps:suggestion.steps}));setScanSuggestion(null);setReviewed(false)
+   setScanNotice('Scan transcription applied. Review every instruction before continuing.')
   }finally{lock.current=false}
  }
  const run=async action=>{
@@ -104,7 +117,7 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
   if(result.error){setMessage(result.error);return}
   if(action==='pending'&&!canShare){setMessage('Verify your email before submitting public workouts.');return}
   if(action==='pending'&&!await confirmWorkset('Submit this reviewed workout for public sharing? Only the title, format, duration and instructions are submitted. Remove personal details and athlete-specific scores. It stays private until an administrator approves it.',{title:'Submit for approval',confirmLabel:'Submit for review',danger:false}))return
-  lock.current=true;setBusy(action);setMessage('')
+  lock.current=true;setBusy(action);setMessage('');setScanNotice('')
   try{
    if(action==='start'){
     const ok=await onStart(result.value)
@@ -119,8 +132,8 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
  }
  const edit=async row=>{
   if(lock.current)return
-  if(draft.steps.trim()&&!await confirmWorkset('Replace the current unsaved preview? Saved workouts remain unchanged.',{title:'Open workout',confirmLabel:'Open',danger:false}))return
-  editRevision.current++;setScanSuggestion(null);setDraft(toDraft(row));setReviewed(false);setPhoto(null);setSection('create');setMessage('Review this copy before starting or saving.')
+  if((draft.steps.trim()||draft.title.trim()||draft.format!=='Other'||draft.minutes)&&!await confirmWorkset('Replace the current unsaved preview? Saved workouts remain unchanged.',{title:'Open workout',confirmLabel:'Open',danger:false}))return
+  editRevision.current++;setScanSuggestion(null);setScanNotice('');setDraft(toDraft(row));setReviewed(false);setPhoto(null);setSection('create');setMessage('Review this copy before starting or saving.')
  }
  const moderate=async(row,status)=>{
   if(!admin||lock.current)return
@@ -148,23 +161,33 @@ export default function WhiteboardWorkoutStudio({session,isAdmin=false,onStart,s
   catch{setMessage('Report could not be confirmed. Try again or contact support.')}
   finally{lock.current=false;setBusy('')}
  }
+ const clearPreview=async()=>{
+  if(lock.current||busy)return
+  lock.current=true
+  try{
+   if(!await confirmWorkset('Clear the unsaved workout preview and selected photo? Saved workouts will not change.',{title:'Clear workout preview',confirmLabel:'Clear preview'}))return
+   if(!mounted.current)return
+   editRevision.current++;setDraft(emptyWod());selectPhoto(null);setReviewed(false)
+  }finally{lock.current=false}
+ }
  const validation=validateWod(draft)
  return <section className="simple-card wod-studio" aria-label="Whiteboard workouts">
   <h2>Whiteboard workouts</h2>
   <div className="wod-studio-tabs" role="group" aria-label="Workout views">{[['create','Scan / Create'],['mine','My workouts'],...(canShare?[['public','Public workouts']]:[]),...(admin?[['review','Review queue']]:[])].map(([key,label])=><button type="button" key={key} className={'secondary-action'+(section===key?' active':'')} aria-pressed={section===key} disabled={Boolean(busy)} onClick={()=>setSection(key)}>{label}</button>)}</div>
   {section==='create'?<>
-   <p className="helper-text">Take or choose a photo of the whiteboard, or create a workout manually. Photo text recognition runs on your device. Only reviewed text is saved.</p>
+   <p className="helper-text">Take or choose a photo of the whiteboard, or create a workout manually. Photo text recognition runs on your device. Your unsaved text stays on this device for recovery; only reviewed workouts can be saved to your library.</p>
    <div className="wod-photo-inputs">
-    <label>Choose photo<input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
-    <label>Take photo<input type="file" accept="image/*" capture="environment" aria-label="Take whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
+    <label className="wod-photo-picker"><span>Choose photo</span><input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
+    <label className="wod-photo-picker"><span>Take photo</span><input type="file" accept="image/*" capture="environment" aria-label="Take whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
    </div>
-   {photo&&<p className="helper-text" aria-label="Selected photo filename">Selected photo: {photo.name}</p>}
+   {photo&&<p className="helper-text" aria-label="Selected photo filename">Selected photo: <span title={photo.name}>{shortFilename(photo.name)}</span></p>}
    {photoUrl&&<img className="wod-photo-preview" src={photoUrl} alt="Selected whiteboard photo"/>}
    {photo&&<div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>scan(false)}>{busy==='scan'?'Scanning…':'Scan photo'}</button><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>scan(true)}>Enhanced scan</button>{busy==='scan'?<button type="button" className="secondary-action" onClick={()=>scanRef.current?.abort()}>Cancel scan</button>:<button type="button" className="secondary-action" onClick={()=>selectPhoto(null)}>Remove photo</button>}</div>}
-   {photo&&<p className="helper-text">Enhanced scan increases contrast and tries scattered text. Compare against the original photo; it may change the reading order.</p>}
-   {progress!=null&&<progress aria-label="Photo text recognition" value={progress} max="100"/>}
-   <h3>Editable workout preview</h3>
-   {scanSuggestion&&<section className="simple-card" aria-label="Separate scan transcription"><strong>New photo transcription</strong><p className="helper-text">Your manual instructions have not changed.</p><pre className="wod-scan-transcription">{scanSuggestion.steps}</pre><div className="wod-studio-actions"><button type="button" className="secondary-action" onClick={()=>void applyScanSuggestion()}>Use scan transcription</button><button type="button" className="secondary-action" onClick={()=>{setScanSuggestion(null);setMessage('Manual instructions kept.')}}>Keep manual instructions</button></div></section>}
+   {photo&&<p className="helper-text">Enhanced scan increases contrast, checks board rotation and tries scattered text. Compare against the original photo; it may change the reading order.</p>}
+   {busy==='scan'&&<div className="wod-scan-progress"><p role="status">{phase||'Preparing recognition'}{progress!=null?' · '+progress+'%':'…'}</p><progress aria-label="Photo text recognition" {...(progress==null?{}:{value:progress})} max="100"/></div>}
+   {scanNotice&&busy!=='scan'&&<p role="status" className="status-message wod-scan-notice">{scanNotice}</p>}
+   <div className="wod-preview-heading"><h3>Editable workout preview</h3><button type="button" className="secondary-action" disabled={Boolean(busy)||(!draft.title&&!draft.steps&&!draft.minutes&&draft.format==='Other'&&!photo)} onClick={()=>void clearPreview()}>Clear preview</button></div>
+   {scanSuggestion&&<section className="simple-card" aria-label="Separate scan transcription"><strong>New photo transcription</strong><p className="helper-text">Your manual instructions have not changed.</p><pre className="wod-scan-transcription">{scanSuggestion.steps}</pre><div className="wod-studio-actions"><button type="button" className="secondary-action" onClick={()=>void applyScanSuggestion()}>Use scan transcription</button><button type="button" className="secondary-action" onClick={()=>{setScanSuggestion(null);setScanNotice('Manual instructions kept.')}}>Keep manual instructions</button></div></section>}
    <label>Workout name<input aria-label="Workout name" maxLength={100} disabled={Boolean(busy)&&busy!=='scan'} value={draft.title} onChange={e=>change('title',e.target.value)} placeholder="Name your workout"/></label>
    <div className="builder-two"><label>Workout format<select aria-label="Workout format" value={draft.format} disabled={Boolean(busy)&&busy!=='scan'} onChange={e=>change('format',e.target.value)}>{WOD_FORMATS.map(format=><option key={format}>{format}</option>)}</select></label><label>Duration (minutes, optional)<input type="number" min="1" max="240" aria-label="Workout duration" disabled={Boolean(busy)&&busy!=='scan'} value={draft.minutes} onChange={e=>change('minutes',e.target.value)}/></label></div>
    <label>Workout instructions (one per line)<textarea aria-label="Workout instructions" rows={8} maxLength={8000} disabled={Boolean(busy)&&busy!=='scan'} value={draft.steps} onChange={e=>change('steps',e.target.value)} placeholder="Type your workout instructions here" spellCheck={false}/></label>

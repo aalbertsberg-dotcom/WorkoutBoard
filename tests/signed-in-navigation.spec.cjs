@@ -8,7 +8,7 @@ async function expandTodayCompleted(page){
  if(!await sheet.isVisible())await pill.click()
  await expect(sheet).toBeVisible()
 }
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0,communityGeneratedIdentity=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted,withGuest,seedAuthOnce})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -342,7 +342,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       return
     }
     if(withCommunity&&url.includes('/rpc/workset_community_members')){
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([{post_id:'community-test-post',user_id:peerId,username:'community-teammate',status:communityRelationship}])});return
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([{post_id:'community-test-post',user_id:peerId,username:communityGeneratedIdentity?'member-1ae4d9f1186844d5':'community-teammate',status:communityRelationship}])});return
     }
     if(withCommunity&&url.includes('/rpc/workset_community_friend')){
       const {p_post,p_peer,p_action}=req.postDataJSON()
@@ -353,12 +353,12 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       if(p_action==='accept'&&communityRelationship==='incoming')communityRelationship='accepted'
       if(p_action==='decline'&&communityRelationship==='incoming')communityRelationship='declined'
       if(p_action==='remove'&&communityRelationship==='accepted')communityRelationship='none'
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({post_id:p_post,user_id:p_peer,username:'community-teammate',status:communityRelationship})});return
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({post_id:p_post,user_id:p_peer,username:communityGeneratedIdentity?'member-1ae4d9f1186844d5':'community-teammate',status:communityRelationship})});return
     }
     if(withCommunity&&url.includes('/rest/v1/community_activity')){
       if(method==='DELETE'){communityWrites.push('delete');await route.fulfill({status:204,headers});return}
       if(communityDelay)await new Promise(resolve=>setTimeout(resolve,communityDelay))
-      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:'Member',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:communityGeneratedIdentity?'Andy':'Member',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
     }
     if(withCommunity&&url.includes('/rpc/workset_report_content')){
       const body=req.postDataJSON();expect(body.p_target).toBe('community-test-post');expect(body.p_expected_user).toBe(userId)
@@ -977,8 +977,17 @@ test('Batch H Admin filters only confirmed zero-workout guests and keeps deletio
   await expect(rows.filter({hasText:'Guest-ABCD1234'})).toBeVisible()
   await page.getByRole('checkbox',{name:/Show zero-workout guests/}).uncheck()
   await expect(rows).toHaveCount(3)
+  const queue=page.getByRole('region',{name:'Account deletion requests'})
+  await expect(queue.getByText('Not enabled in production',{exact:true})).toBeVisible()
+  await expect(queue.getByRole('button',{name:'Load deletion requests'})).toBeDisabled()
   await rows.filter({hasText:'Test Athlete'}).click()
-  await expect(page.getByRole('button',{name:'Request user deletion'})).toBeDisabled()
+  const deletion=page.getByRole('region',{name:'Delete user',exact:true})
+  await expect(deletion.getByText('Not enabled in production',{exact:true})).toBeVisible()
+  const disabled=deletion.getByRole('button',{name:'Request user deletion'})
+  await expect(disabled).toBeDisabled()
+  await expect(disabled).toHaveCSS('background-color','rgb(38, 51, 68)')
+  await expect(disabled).toHaveCSS('cursor','not-allowed')
+  await expect(disabled).toHaveAccessibleDescription(/requests and fulfillment are disabled/i)
 })
 
 test('Admin 1RM save confirms persisted weights directly under Save button',async({page})=>{
@@ -1159,6 +1168,8 @@ test('Five equal navigation destinations fit on phone and desktop; Me is last',a
   const nav=mobile?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
   const buttons=nav.locator('button')
   await expect(buttons).toHaveCount(5)
+  // The cached Today preview deliberately holds navigation read-only until reconciliation.
+  await expect(buttons.last()).toBeEnabled({timeout:15000})
   expect(await buttons.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Today'),expect.stringContaining('Together'),expect.stringContaining('Plan'),expect.stringContaining('Board'),'Me']))
   await expect(buttons.last()).toHaveAccessibleName('Me')
   const boxes=await buttons.evaluateAll(items=>items.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,right:r.right,width:r.width,height:r.height,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}}))
@@ -1815,14 +1826,30 @@ test('iPhone regression: Today program day previews show readable full prescript
  const homePreview=page.locator('.today-next-program-preview')
  await expect(homePreview.locator('.today-hero-preview')).toBeVisible()
  await expect(homePreview.getByRole('button',{name:'Start',exact:true})).toBeVisible()
+ await expect(homePreview).toHaveCSS('background-color','rgb(36, 50, 71)')
+ await expect(homePreview).toHaveCSS('background-image','none')
+ await expect(homePreview.getByRole('button',{name:'Start',exact:true})).toHaveCSS('background-color','rgb(101, 163, 13)')
  await homePreview.getByRole('button',{name:'Change day',exact:true}).click()
  const cards=page.locator('.continue-program-card')
  await expect(cards).toHaveCount(2)
  const card=cards.first(),days=card.locator('.tracked-week-preview-days button')
  await expect(days.first()).toHaveAttribute('aria-pressed','true')
+ await expect(card).toHaveCSS('background-color','rgb(36, 50, 71)')
+ await expect(card).toHaveCSS('background-image','none')
+ await expect(card.locator('.tracked-next-workout')).toHaveCSS('background-color','rgb(25, 38, 56)')
+ await expect(card.locator('.tracked-next-workout')).toHaveCSS('background-image','none')
+ await expect(days.first()).toHaveCSS('background-color','rgb(38, 58, 50)')
+ await expect(days.nth(1)).toHaveCSS('background-color','rgb(25, 38, 56)')
+ await expect(card.locator('.tracked-next-label b')).toHaveText('NEXT')
+ await expect(card.getByRole('button',{name:'Start next workout',exact:true})).toHaveCSS('background-color','rgb(101, 163, 13)')
  const firstTitle=await card.locator('.tracked-next-content>strong').innerText()
  await days.nth(1).click()
  await expect(days.nth(1)).toHaveAttribute('aria-pressed','true')
+ await expect(days.first()).toHaveAttribute('aria-pressed','false')
+ await expect(days.nth(1)).toHaveCSS('background-color','rgb(38, 58, 50)')
+ await expect(days.first()).toHaveCSS('background-color','rgb(25, 38, 56)')
+ await expect(card.locator('.tracked-next-label b')).toHaveText('SELECTED')
+ await expect(card.getByRole('button',{name:'Start this day',exact:true})).toBeEnabled()
  await expect(card.locator('.tracked-next-content>strong')).not.toHaveText(firstTitle)
  const layout=await card.evaluate(el=>({w:el.clientWidth,s:el.scrollWidth,labels:[...el.querySelectorAll('.tracked-day-summary b,.tracked-day-summary small')].map(x=>({size:parseFloat(getComputedStyle(x).fontSize),wrap:getComputedStyle(x).whiteSpace,w:x.clientWidth,s:x.scrollWidth}))}))
  expect(layout.s).toBeLessThanOrEqual(layout.w+2)
@@ -2189,6 +2216,10 @@ test('Startup stalled read restores last known workout snapshot within a bounded
  try{
   await page.reload()
   await expect(page.getByRole('region',{name:'Saved Today preview'})).toBeVisible({timeout:5000})
+  const preview=page.getByRole('region',{name:'Saved Today preview'})
+  await expect(preview.getByRole('button',{name:/Free workout/})).toBeDisabled()
+  await expect(preview.getByRole('button',{name:/Workout of the Day/})).toBeVisible()
+  await expect(page.locator('nav.primary-nav:visible, nav.app-level-mobile-nav:visible').first()).toBeVisible()
   await expect(page.locator('.app-header h1')).toHaveText('Today')
   await expect(page.getByText('Loading your workouts…',{exact:true})).toHaveCount(0)
   await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
@@ -3142,6 +3173,9 @@ test('Verified member changes a seeded username, rejects conflicts and searches 
  const panel=page.getByRole('region',{name:'Find friends by username'})
  const own=panel.getByRole('region',{name:'Your username'})
  const search=panel.getByRole('region',{name:'Search by exact username'})
+ await expect(own.getByText('Display name:',{exact:false})).toContainText('Test Athlete')
+ await expect(own.getByText('@member-1234567890abcdef',{exact:true})).toBeHidden()
+ await own.getByText('Current assigned username',{exact:true}).click()
  await expect(own.getByText('@member-1234567890abcdef',{exact:true})).toBeVisible()
  await own.getByRole('button',{name:'Change',exact:true}).click()
  const input=own.getByLabel('New username')
@@ -3360,5 +3394,292 @@ test('Whiteboard editor stays mounted when a delayed cards read finishes',async(
   await finished
   await expect(instructions).toHaveValue('Keep these edits during the cards read')
   await expect(instructions).toHaveAttribute('data-editor-instance','original')
+  await page.getByRole('button',{name:'Cards',exact:true}).click()
+  await page.getByRole('button',{name:'Workouts',exact:true}).click()
+  await expect(instructions).toHaveValue('Keep these edits during the cards read')
  }finally{release()}
+})
+
+test('Offline cold startup uses the owned saved Today and Together recovers on reconnect',async({page})=>{
+ test.setTimeout(45000)
+ await signedIn(page,{withStrengthSession:true})
+ const nav=page.locator('nav.primary-nav:visible, nav.app-level-mobile-nav:visible').first()
+ await expect(nav.getByRole('button',{name:'Today',exact:true})).toBeEnabled()
+ const key='workset-offline-state-v1:'+userId+':app-core'
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
+ // Mock the WebView connectivity signal without preventing the local dev shell
+ // from loading. The separate production service-worker regression tests real offline assets.
+ await page.addInitScript(()=>{
+  window.__worksetTestOffline=true
+  Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>!window.__worksetTestOffline})
+ })
+ let offlinePlanReads=0,observingOffline=true
+ await page.route(url=>url.pathname.endsWith('/rest/v1/planned_workouts'),async route=>{
+  if(observingOffline)offlinePlanReads++
+  await route.fallback()
+ })
+ await page.reload()
+ await expect(nav.getByRole('button',{name:'Today',exact:true})).toBeEnabled({timeout:5000})
+ expect(offlinePlanReads).toBe(0)
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.value?.completedTrainingSessions?.some(x=>x.title==='Bench workout'),key)).toBe(true)
+ await nav.getByRole('button',{name:'Together',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Together is offline'})).toBeVisible()
+ await expect(page.getByText('Enable Workout Together',{exact:true})).toHaveCount(0)
+ observingOffline=false
+ await page.evaluate(()=>{window.__worksetTestOffline=false;window.dispatchEvent(new Event('online'))})
+ await expect(page.getByRole('button',{name:'Start together',exact:true})).toBeVisible({timeout:15000})
+})
+
+test('Together transient read failure preserves service distinction and retry',async({page})=>{
+ await signedIn(page)
+ await page.locator('nav.primary-nav:visible, nav.app-level-mobile-nav:visible').first().getByRole('button',{name:'Together',exact:true}).click()
+ await expect(page.getByRole('button',{name:'Start together',exact:true})).toBeVisible()
+ let mode='network'
+ await page.route(url=>url.pathname.endsWith('/rest/v1/together_invites'),async route=>{
+  if(route.request().method()!=='GET'||mode==='ok')return route.fallback()
+  if(mode==='network')return route.abort('failed')
+  return route.fulfill({status:404,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({code:'PGRST205',message:'Table not found in schema cache'})})
+ })
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+ await expect(page.getByRole('heading',{name:'Together is offline'})).toBeVisible({timeout:15000})
+ mode='schema'
+ await page.getByRole('button',{name:'Retry Together'}).click()
+ await expect(page.getByRole('heading',{name:'Together is temporarily unavailable'})).toBeVisible()
+ await expect(page.getByText('Enable Workout Together',{exact:true})).toHaveCount(0)
+ mode='ok'
+ await page.getByRole('button',{name:'Retry Together'}).click()
+ await expect(page.getByRole('button',{name:'Start together',exact:true})).toBeVisible()
+})
+
+test('Community uses published display name instead of generated handle and retains direct relationship actions',async({page})=>{
+ const {communityActions,setCommunityRelationship}=await signedIn(page,{withCommunity:true,communityGeneratedIdentity:true})
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ const card=page.locator('.community-feed').getByRole('button',{name:'Andy',exact:true})
+ await expect(card).toBeVisible()
+ await expect(page.locator('.community-feed')).not.toContainText('member-1ae4d9f1186844d5')
+ await card.click()
+ const modal=page.getByRole('dialog',{name:'Andy'})
+ await modal.getByRole('button',{name:'Add Friend'}).click()
+ await expect(modal.getByText('Request sent to Andy.',{exact:true})).toBeVisible()
+ await modal.getByRole('button',{name:'Cancel Request'}).click()
+ await expect(modal.getByRole('button',{name:'Add Friend'})).toBeEnabled()
+ await modal.getByRole('button',{name:'Close profile'}).click()
+ setCommunityRelationship('incoming')
+ await card.click()
+ await modal.getByRole('button',{name:'Decline',exact:true}).click()
+ await expect(modal.getByText('Friend request declined.',{exact:true})).toBeVisible()
+ await modal.getByRole('button',{name:'Close profile'}).click()
+ setCommunityRelationship('accepted')
+ await card.click()
+ await expect(modal.getByRole('button',{name:'Friends',exact:true})).toBeDisabled()
+ await modal.getByRole('button',{name:'More member actions'}).click()
+ await modal.getByRole('button',{name:'Remove Friend'}).click()
+ await page.getByRole('alertdialog',{name:'Confirm action'}).getByRole('button',{name:'Confirm',exact:true}).click()
+ await expect(modal.getByText('Friend removed.',{exact:true})).toBeVisible()
+ await expect(modal.getByRole('button',{name:'Add Friend'})).toBeEnabled()
+ await modal.getByRole('button',{name:'Close profile'}).click()
+ expect(communityActions.filter(x=>x!=='status')).toEqual(['send','cancel','decline','remove'])
+ await expect(page.getByText('Or find by email')).toHaveCount(0)
+})
+
+test('Whiteboard preserves manual draft across reload and another account never sees it',async({page})=>{
+ await page.goto('/tests/fixtures/whiteboard-scan-race.html')
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ await studio.getByLabel('Workout name').fill('My manual workout')
+ await studio.getByLabel('Workout format',{exact:true}).selectOption('AMRAP')
+ await studio.getByLabel('Workout duration').fill('12')
+ await studio.getByLabel('Workout instructions').fill('8 push ups')
+ await page.reload()
+ await expect(studio.getByLabel('Workout name')).toHaveValue('My manual workout')
+ await expect(studio.getByLabel('Workout format',{exact:true})).toHaveValue('AMRAP')
+ await expect(studio.getByLabel('Workout duration')).toHaveValue('12')
+ await expect(studio.getByLabel('Workout instructions')).toHaveValue('8 push ups')
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+ await page.goto('/tests/fixtures/whiteboard-scan-race.html?owner=second')
+ await expect(studio.getByLabel('Workout instructions')).toHaveValue('')
+ await page.goto('/tests/fixtures/whiteboard-scan-race.html')
+ await expect(studio.getByLabel('Workout instructions')).toHaveValue('8 push ups')
+ await studio.getByRole('button',{name:'Clear preview',exact:true}).click()
+ await page.getByRole('alertdialog',{name:'Clear workout preview'}).getByRole('button',{name:'Clear preview',exact:true}).click()
+ await expect(studio.getByLabel('Workout instructions')).toHaveValue('')
+ await page.reload()
+ await expect(studio.getByLabel('Workout instructions')).toHaveValue('')
+})
+
+test('Whiteboard cancel and retry never overwrite a preexisting manual preview or metadata',async({page})=>{
+ await page.goto('/tests/fixtures/whiteboard-scan-race.html')
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ const instructions=studio.getByLabel('Workout instructions')
+ const photo=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=64;c.height=64;return c.toDataURL('image/png').split(',')[1]})
+ const longName='camera_'+('1234567890'.repeat(8))+'.png'
+ await studio.getByLabel('Take whiteboard photo').setInputFiles({name:longName,mimeType:'image/png',buffer:Buffer.from(photo,'base64')})
+ await expect(studio.getByLabel('Selected photo filename')).toContainText('…')
+ await expect(studio.getByLabel('Selected photo filename').locator('span')).toHaveAttribute('title',longName)
+ await studio.getByLabel('Workout name').fill('Keep title')
+ await studio.getByLabel('Workout format',{exact:true}).selectOption('Other')
+ await studio.getByLabel('Workout duration').fill('9')
+ await instructions.fill('Manual movements')
+ await studio.getByRole('button',{name:'Scan photo',exact:true}).click()
+ await page.getByRole('alertdialog',{name:'Scan another photo'}).getByRole('button',{name:'Scan',exact:true}).click()
+ await expect(studio.getByLabel('Photo text recognition')).toBeVisible()
+ await studio.getByRole('button',{name:'Cancel scan'}).click()
+ await expect(studio.getByRole('status')).toContainText('Scan cancelled')
+ await page.getByRole('button',{name:'Resolve OCR'}).click()
+ await expect(instructions).toHaveValue('Manual movements')
+ await studio.getByRole('button',{name:'Enhanced scan',exact:true}).click()
+ await page.getByRole('alertdialog',{name:'Scan another photo'}).getByRole('button',{name:'Scan',exact:true}).click()
+ await expect(studio.getByRole('button',{name:'Cancel scan'})).toBeVisible()
+ await page.getByRole('button',{name:'Resolve OCR'}).click()
+ await expect(studio.getByRole('region',{name:'Separate scan transcription'})).toContainText('13 WALL BALLS')
+ await expect(instructions).toHaveValue('Manual movements')
+ await studio.getByRole('button',{name:'Use scan transcription'}).click()
+ await page.getByRole('alertdialog',{name:'Use scan transcription'}).getByRole('button',{name:'Use transcription'}).click()
+ await expect(instructions).toHaveValue(/13 WALL BALLS/)
+ await expect(studio.getByLabel('Workout name')).toHaveValue('Keep title')
+ await expect(studio.getByLabel('Workout format',{exact:true})).toHaveValue('Other')
+ await expect(studio.getByLabel('Workout duration')).toHaveValue('9')
+ await expect(studio.getByRole('button',{name:'Save privately'})).toBeDisabled()
+})
+
+test('Admin Back matches detail controls without overlapping header utilities or activating deletion',async({page})=>{
+ const requests=[]
+ page.on('request',request=>{if(/\/rest\/v1\/(?:rpc\/[^/?]*deletion[^/?]*|account_deletion_requests)(?:[/?]|$)/i.test(request.url()))requests.push(request.url())})
+ await signedIn(page,{withAdmin:true,withBatchH:true})
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Administration/}).click()
+ const header=page.locator('.header-admin')
+ const back=header.getByRole('button',{name:'← Back',exact:true})
+ await expect(header.getByRole('heading',{name:'Admin',exact:true})).toBeVisible()
+ await expect(back).toBeEnabled()
+ await expect(page.getByRole('button',{name:'Load deletion requests'})).toBeDisabled()
+ for(const width of [320,390,1200]){
+  await page.setViewportSize({width,height:844})
+  const geometry=await header.evaluate(el=>{
+   const bounds=node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}}
+   return {header:bounds(el),brand:bounds(el.querySelector('.brand-lockup')),actions:bounds(el.querySelector('.ws-header-actions')),back:bounds(el.querySelector('.app-history-back')),title:bounds(el.querySelector('h1')),viewport:innerWidth}
+  })
+  expect(geometry.back.height).toBeGreaterThanOrEqual(44)
+  expect(geometry.back.top).toBeGreaterThanOrEqual(geometry.actions.bottom-1)
+  expect(geometry.brand.right).toBeLessThanOrEqual(geometry.actions.left+1)
+  expect(geometry.back.right).toBeLessThanOrEqual(geometry.title.left)
+  expect(Math.abs((geometry.back.top+geometry.back.bottom)/2-(geometry.title.top+geometry.title.bottom)/2)).toBeLessThanOrEqual(2)
+  expect(geometry.actions.right).toBeLessThanOrEqual(geometry.viewport+1)
+  expect(geometry.back.left).toBeGreaterThanOrEqual(geometry.header.left)
+ }
+ await page.locator('.admin-user-row').first().click()
+ await expect(page.getByRole('button',{name:'Request user deletion'})).toBeDisabled()
+ await page.getByRole('button',{name:'← All users'}).click()
+ await expect(page.getByRole('button',{name:'Load deletion requests'})).toBeDisabled()
+ await back.click()
+ await expect(page.locator('.app-header h1')).toHaveText('Me')
+ expect(requests).toEqual([])
+})
+
+test('Community refresh does not wait on personal history, coalesces focus, and distinguishes offline and empty states',async({page,context})=>{
+ await signedIn(page,{withCommunity:true,communityDelay:650})
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ let historyReads=0,feedReads=0,empty=false,fail=false
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+ await page.route(url=>url.pathname.endsWith('/rest/v1/body_measurements')||url.pathname.endsWith('/rest/v1/one_rep_max_history'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  historyReads++
+  await route.fulfill({status:503,headers,contentType:'application/json',body:'{"message":"Personal history unavailable"}'})
+ })
+ await page.route(url=>url.pathname.endsWith('/rest/v1/community_activity'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  feedReads++
+  await new Promise(resolve=>setTimeout(resolve,900))
+  await route.fulfill({status:fail?503:200,headers,contentType:'application/json',body:fail?'{"message":"Feed unavailable"}':JSON.stringify(empty?[]:[{id:'community-test-post',user_id:'00000000-0000-4000-8000-000000000302',display_name:'Member',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])})
+ })
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ const feed=page.locator('.community-feed')
+ await expect(feed).toHaveAttribute('aria-busy','true')
+ await expect(feed).not.toContainText('No community workouts yet')
+ await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('pageshow'))})
+ await expect(feed.getByText('Bench day')).toBeVisible()
+ expect(historyReads).toBe(0)
+ expect(feedReads).toBe(1)
+ await context.setOffline(true)
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
+ await expect(feed).toContainText('Reconnect to view current community posts')
+ await expect(feed.getByText('Bench day')).toHaveCount(0)
+ await expect(feed).not.toContainText('No community workouts yet')
+ fail=true
+ await context.setOffline(false)
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+ await expect(page.getByText('Community could not be loaded.',{exact:false})).toBeVisible({timeout:15000})
+ await expect(feed).not.toContainText('No community workouts yet')
+ fail=false;empty=true
+ await page.getByRole('button',{name:'Retry feed',exact:true}).click()
+ await expect(feed).toContainText('No community workouts yet')
+ empty=false
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect(feed.getByText('Bench day')).toBeVisible()
+})
+
+test('Explicit account switch signs out locally, shows slow sign-in feedback and restores only the new web session',async({page})=>{
+ test.setTimeout(55000)
+ await signedIn(page,{withAdmin:true,seedAuthOnce:true})
+ const ownerB='00000000-0000-4000-8000-000000000093'
+ const identityB={id:ownerB,aud:'authenticated',role:'authenticated',email:'second@example.test',email_confirmed_at:'2026-01-01T00:00:00Z',is_anonymous:false,user_metadata:{},app_metadata:{}}
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+ const json=(route,data,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(data)})
+ let logoutScope=null,attempts=0,second=false
+ await page.route(url=>url.pathname==='/auth/v1/logout',async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  logoutScope=new URL(route.request().url()).searchParams.get('scope')
+  return route.fulfill({status:204,headers})
+ })
+ await page.route(url=>url.pathname==='/auth/v1/token'&&url.searchParams.get('grant_type')==='password',async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  attempts++
+  if(attempts===1)return json(route,{code:'invalid_credentials',message:'Invalid login credentials'},400)
+  await new Promise(resolve=>setTimeout(resolve,6000))
+  second=true
+  return json(route,{access_token:'e2e.mock.second',refresh_token:'e2e-second-refresh',expires_in:86400,token_type:'bearer',user:identityB})
+ })
+ await page.route(url=>url.pathname==='/auth/v1/user',async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(!second)return route.fallback()
+  return json(route,identityB)
+ })
+ await page.route(url=>url.pathname.endsWith('/rest/v1/profiles')||url.pathname.endsWith('/rpc/is_workout_admin'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(!second)return route.fallback()
+  if(route.request().url().includes('/rpc/'))return json(route,false)
+  const row={id:ownerB,display_name:'Second Athlete',active_program:'andy-hybrid-12',current_week:1,community_opt_in:false,community_share_bodyweight:false}
+  return json(route,(route.request().headers()['accept']||'').includes('application/vnd.pgrst.object+json')?row:[row])
+ })
+ const readOwner=()=>page.evaluate(()=>{
+  const key=['4174','4175'].includes(location.port)?'sb-127-auth-token':'sb-example-auth-token'
+  return JSON.parse(localStorage.getItem(key)||'null')?.user?.id||null
+ })
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Test Athlete',exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Sign out',exact:true}).click()
+ await page.getByRole('alertdialog',{name:'Sign out?'}).getByRole('button',{name:'Sign out',exact:true}).click()
+ const form=page.getByRole('form',{name:'Sign in form'})
+ await expect(form).toBeVisible()
+ expect(logoutScope).toBe('local')
+ expect(await readOwner()).toBeNull()
+ await form.getByLabel('Email').fill('second@example.test')
+ await form.getByLabel('Password',{exact:true}).fill('synthetic-test-password')
+ await form.getByRole('button',{name:'Sign in',exact:true}).click()
+ await expect(page.getByText('Invalid login credentials',{exact:false})).toBeVisible()
+ await form.getByRole('button',{name:'Sign in',exact:true}).click()
+ await expect(form.getByRole('button',{name:'Signing in…'})).toBeDisabled()
+ await expect(page.getByText('This is taking longer than expected.',{exact:false})).toBeVisible({timeout:7000})
+ await expect(page.locator('.app-header')).toBeVisible({timeout:15000})
+ expect(await readOwner()).toBe(ownerB)
+ expect(attempts).toBe(2)
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Second Athlete',exact:true})).toBeVisible()
+ await expect(page.getByRole('button',{name:/Administration/})).toHaveCount(0)
+ await page.reload()
+ await expect(page.locator('.app-header')).toBeVisible({timeout:15000})
+ expect(await readOwner()).toBe(ownerB)
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Second Athlete',exact:true})).toBeVisible()
+ await expect(form).toHaveCount(0)
 })

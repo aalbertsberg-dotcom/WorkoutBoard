@@ -1,3 +1,4 @@
+import {socialDisplayName} from './publicIdentity.js'
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {createVisiblePoll} from './visiblePoll.js'
 import {supabase} from './supabase'
@@ -146,7 +147,7 @@ function AccountProgramGroups({session,profile,friends=[],programOptions=[],trac
     if(!name.trim()||!program){setError('Choose a program and enter a group name.');return}
     const id=await execute(()=>supabase.rpc('create_program_group',{
       group_name:name.trim(),group_program:program,
-      member_name:profile?.display_name||session.user.email?.split('@')[0]||'Member'
+      member_name:socialDisplayName(profile?.display_name)
     }),'Group created. Share its private join code.')
     if(id){setName('');setForm('')}
   }
@@ -155,7 +156,7 @@ function AccountProgramGroups({session,profile,friends=[],programOptions=[],trac
     if(!joinCode){setError('Enter the group join code.');return}
     const id=await execute(()=>supabase.rpc('join_program_group',{
       group_code:joinCode,
-      member_name:profile?.display_name||session.user.email?.split('@')[0]||'Member'
+      member_name:socialDisplayName(profile?.display_name)
     }),'Joined. Your future completed workouts for this program will appear in the private group.')
     if(id){setCode('');setForm('')}
   }
@@ -274,7 +275,7 @@ function AccountProgramGroups({session,profile,friends=[],programOptions=[],trac
             const status=statuses.find(row=>row.user_id===member.user_id)
             const last=member.share_workouts?latestSharedTeamWorkout(member,posts,results):null
             return <article key={member.user_id} className="team-progress-member">
-              <strong>{member.display_name}{member.user_id===userId?' (You)':''}</strong>
+              <strong>{member.user_id===userId?socialDisplayName(profile?.display_name,socialDisplayName(member.display_name)):socialDisplayName(member.display_name)}{member.user_id===userId?' (You)':''}</strong>
               {status?<div className="team-member-current">
                 <span>{status.activity==='started'?'Last reported: workout started':status.activity==='complete'?'Program complete':status.activity==='next'?'Next workout':'No active program reported'}</span>
                 {(status.week||status.day_number)&&<b>{[status.week&&'Week '+status.week,status.day_number&&'Day '+status.day_number].filter(Boolean).join(' · ')}</b>}
@@ -308,9 +309,9 @@ function AccountProgramGroups({session,profile,friends=[],programOptions=[],trac
               <div className="program-group-progress"><span>{finishers.length} of {sharingCount} sharing members shared</span><div><i style={{width:((sharingCount?finishers.length/sharingCount:0)*100)+'%'}}/></div></div>
               <div className="program-group-finishers">{finishers
                 .sort((a,b)=>String(a.completed_at).localeCompare(String(b.completed_at)))
-                .map(row=><div key={row.user_id}><span>✓ {row.display_name}</span><small>{Number(row.total_volume||0).toLocaleString()} lb volume{Number(row.estimated_1rm)>0?' · e1RM '+Math.round(Number(row.estimated_1rm))+' lb':''} · {new Date(row.completed_at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</small></div>)}
+                .map(row=><div key={row.user_id}><span>✓ {socialDisplayName(row.display_name)}</span><small>{Number(row.total_volume||0).toLocaleString()} lb volume{Number(row.estimated_1rm)>0?' · e1RM '+Math.round(Number(row.estimated_1rm))+' lb':''} · {new Date(row.completed_at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</small></div>)}
                 {members.filter(member=>member.share_workouts&&!finishers.some(row=>row.user_id===member.user_id))
-                  .map(member=><div key={member.user_id}><span>○ {member.display_name}</span><small>No shared result yet</small></div>)}
+                  .map(member=><div key={member.user_id}><span>○ {socialDisplayName(member.display_name)}</span><small>No shared result yet</small></div>)}
               </div>
             </article>
           })}

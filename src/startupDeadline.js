@@ -11,5 +11,5 @@ export function readStartupBatch(read,{timeoutMs=8000,signal}={}){
  return Promise.race([cancelled,Promise.resolve().then(()=>{
   if(controller.signal.aborted)throw Error('Startup read cancelled')
   return read(controller.signal)
- })]).finally(()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort)})
+ })]).finally(()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.abort()})
 }

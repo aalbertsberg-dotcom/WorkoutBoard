@@ -1,3 +1,4 @@
+import {socialNotification} from './publicIdentity.js'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import {supabase} from './supabase'
@@ -6,8 +7,9 @@ import {supabase} from './supabase'
 export default function InboxBell(props){
   return <AccountBell key={props.session?.user?.id||'signed-out'} {...props}/>
 }
-function AccountBell({session,onOpenInbox}){
+function AccountBell({session,onOpenInbox,people=[]}){
   const userId=session?.user?.id
+  const peopleRef=useRef(people);peopleRef.current=people
   const activeUserRef=useRef(userId)
   activeUserRef.current=userId
   const requestVersion=useRef(0)
@@ -25,7 +27,7 @@ function AccountBell({session,onOpenInbox}){
     if(!userId)return
     const version=++requestVersion.current
     const {data,error:loadError}=await supabase.from('workset_notifications')
-      .select('id,kind,title,body,created_at,read_at,related_id')
+      .select('id,actor_user_id,kind,title,body,created_at,read_at,related_id')
       .eq('recipient_user_id',userId).order('created_at',{ascending:false}).limit(100)
     // A slower request for account A must not reappear after sign-out or
     // switching to account B on this device.
@@ -35,7 +37,7 @@ function AccountBell({session,onOpenInbox}){
     if(initialized.current && typeof Notification!=='undefined' &&
       Notification.permission==='granted' && document.visibilityState==='hidden'){
       incoming.filter(row=>!row.read_at&&!previouslySeen.current.has(row.id)).slice(0,2)
-        .forEach(row=>{try{new Notification(row.title,{body:row.body,tag:row.id})}catch{}})
+        .forEach(row=>{try{new Notification(socialNotification(row,peopleRef.current).title,{body:socialNotification(row,peopleRef.current).body,tag:row.id})}catch{}})
     }
     previouslySeen.current=new Set(incoming.map(row=>row.id))
     initialized.current=true
@@ -123,7 +125,7 @@ function AccountBell({session,onOpenInbox}){
         className={'ws-bell-preview '+(!row.read_at?'unread':'')}
         onClick={()=>navigate(row.kind==='message'||row.kind==='chat_added'?'messages':'notifications',
           row.kind==='message'||row.kind==='chat_added'?row.related_id:null)}>
-        <strong>{row.title}</strong><span>{row.body}</span>
+        <strong>{socialNotification(row,people).title}</strong><span>{socialNotification(row,people).body}</span>
       </button>)}
       <div className="ws-bell-preview-actions">
         {rows.length?<>

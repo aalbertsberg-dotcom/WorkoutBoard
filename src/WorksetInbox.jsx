@@ -1,3 +1,4 @@
+import {socialDisplayName,socialNotification} from './publicIdentity.js'
 import {ContentReport} from './ContentReport.jsx'
 import {BlockMember} from './BlockMember.jsx'
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
@@ -124,8 +125,8 @@ function AccountInbox({
     followLatest.current=nearBottom;setAwayFromLatest(!nearBottom)
   }
   useEffect(()=>setEmailEnabled(profile?.workset_email_invites!==false),[profile?.workset_email_invites])
-  const ownName=profile?.display_name||'You'
-  const friendName=id=>friends.find(f=>f.user_id===id)?.display_name||'Member'
+  const ownName=socialDisplayName(profile?.display_name,'You')
+  const friendName=id=>socialDisplayName(friends.find(f=>f.user_id===id)?.display_name)
 
   const loadNotifications=useCallback(async()=>{
     if(!userId||!mounted.current)return
@@ -139,7 +140,7 @@ function AccountInbox({
     if(initialized.current && typeof Notification!=='undefined' &&
       Notification.permission==='granted' && document.visibilityState==='hidden'){
       const incoming=rows.filter(row=>!row.read_at&&!known.current.has(row.id))
-      incoming.slice(0,2).forEach(row=>{try{new Notification(row.title,{body:row.body,tag:row.id})}catch{}})
+      incoming.slice(0,2).forEach(row=>{try{new Notification(socialNotification(row).title,{body:socialNotification(row).body,tag:row.id})}catch{}})
     }
     known.current=new Set(rows.map(row=>row.id))
     initialized.current=true
@@ -451,7 +452,7 @@ function AccountInbox({
           {!notifications.length&&<p className="ws-inbox-empty">No notifications yet.</p>}
           {notifications.map(row=><article className={'ws-notification '+(!row.read_at?'unread':'')} key={row.id}>
             <button type="button" className="ws-notification-content" onClick={()=>openFromNotification(row)}>
-              <strong>{row.title}</strong><span>{row.body}</span><small>{formatTime(row.created_at)}</small>
+              <strong>{socialNotification(row,friends).title}</strong><span>{socialNotification(row,friends).body}</span><small>{formatTime(row.created_at)}</small>
             </button>
             {!row.resolved_at&&(row.kind==='friend_request'||row.kind==='live_invite'||row.kind==='program_invite')&&
               <div className="ws-notification-actions">

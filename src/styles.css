@@ -10336,3 +10336,138 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 
 .startup-today-shell .page-section{display:grid;gap:12px}
 .wod-scan-transcription{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto;font:inherit}
+
+/* Preserve the real Today geometry while startup reconciliation holds writes. */
+.startup-today-shell .startup-today-grid button:disabled{opacity:1;cursor:default}
+.startup-header-placeholder>span{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;border:1px solid rgba(148,163,184,.22);color:rgba(203,213,225,.65);background:rgba(148,163,184,.08)}
+
+/* v2.16.37 acceptance: Today program surfaces use slate, not the full-card
+   active-workout tint. Keep other workout families and Plan library unchanged. */
+.app .batch-d-today-grid>section.today-program-hero,
+.app .today-program-continue-panel .simple-card.tracked-program-today-card.continue-program-card{
+  background:#243247;
+  border:1px solid #43536a;
+  color:#edf3fb;
+}
+.app .batch-d-today-grid>section.today-program-hero{
+  gap:8px;
+  border-inline-start:3px solid #82b446;
+}
+.app .today-program-hero .today-hero-heading .card-label{
+  color:#b9dd85;
+  letter-spacing:.07em;
+}
+.app .today-program-hero .today-hero-heading small,
+.app .today-program-hero .today-hero-preview{color:#b9c8db}
+.app .today-program-hero .today-hero-link{color:#d4dfed}
+.app .today-program-hero .today-hero-link:focus-visible,
+.app .today-program-continue-panel button:focus-visible{
+  outline:2px solid #b9dd85;outline-offset:2px
+}
+.app .today-program-continue-panel .continue-program-card{
+  gap:12px;margin:0;padding:14px;min-width:0;
+}
+.app .today-program-continue-panel .continue-program-card .section-heading{
+  align-items:flex-start;gap:10px;min-width:0
+}
+.app .today-program-continue-panel .continue-program-card .section-heading>div:first-child{min-width:0;overflow-wrap:anywhere}
+.app .today-program-continue-panel .continue-program-card .section-heading small{
+  color:#b9c8db;font-size:12px;line-height:1.4
+}
+.app .today-program-continue-panel .tracked-week-preview{margin-top:2px}
+.app .today-program-continue-panel .tracked-week-preview-head span{color:#d4dfed}
+.app .today-program-continue-panel .tracked-week-preview-head small{color:#b9c8db}
+.app .today-program-continue-panel .tracked-week-preview-days button:not(.selected):not(.completed),
+.app .today-program-continue-panel .tracked-week-preview-days button{
+  background:#192638;border:1px solid #495b73;color:#e0e9f6;
+  min-height:66px;min-width:0
+}
+.app .today-program-continue-panel .tracked-week-preview-days button.completed{
+  background:#202b3b;border-color:#526176;color:#b5c4d6;opacity:1
+}
+.app .today-program-continue-panel .tracked-week-preview-days button.next{
+  border-color:#82b446
+}
+.app .today-program-continue-panel .tracked-week-preview-days button.selected{
+  background:#263a32;border-color:#a1cb71;
+  box-shadow:inset 0 0 0 1px #a1cb71;color:#f0f7e7
+}
+.app .today-program-continue-panel .tracked-week-preview-days button.completed em{
+  background:#35465b;color:#d4dfed
+}
+.app .today-program-continue-panel .tracked-next-workout{
+  background:#192638;border:1px solid #43536a;
+  margin-top:2px;padding:14px;gap:12px;min-width:0
+}
+.app .today-program-continue-panel .tracked-next-label b{
+  background:#365322;color:#e0f4c4;border:1px solid #799d50
+}
+.app .today-program-continue-panel .tracked-next-label b.alternate-day-badge{
+  background:#30445b!important;color:#dbe8f7;border-color:#536b87
+}
+.app .today-program-continue-panel .tracked-next-label span{color:#b9c8db}
+.app .today-program-continue-panel .tracked-next-content>strong{font-size:18px;overflow-wrap:anywhere}
+.app .today-program-continue-panel .tracked-day-summary em,
+.app .today-program-continue-panel .tracked-more-exercises>summary{color:#c5d5e8}
+.app .today-program-continue-panel .tracked-day-complete-note{
+  background:#253246;border-color:#526176;color:#d4dfed;font-size:12px
+}
+.app .today-program-continue-panel .tracked-next-start,
+.app .today-program-hero .today-hero-actions>.primary-action{
+  background:#65a30d;color:#101b0a;min-height:44px
+}
+@media(max-width:390px){
+  .app .today-program-continue-panel .continue-program-card,
+  .app .today-program-continue-panel .tracked-next-workout{padding:12px}
+}
+
+/* Whiteboard pickers have one visible selected filename, not native stale labels. */
+.wod-studio .wod-photo-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.wod-studio .wod-photo-picker{position:relative;display:grid;place-items:center;min-height:44px;padding:8px;border:1px solid #465b74;border-radius:10px;background:#17263a;color:#e0eaf7;cursor:pointer;text-align:center;overflow:hidden}
+.wod-studio .wod-photo-picker input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;margin:0}
+.wod-studio .wod-photo-picker:focus-within{outline:2px solid #b9dd85;outline-offset:2px}
+.wod-studio .wod-photo-picker:has(input:disabled){opacity:.55;cursor:default}
+.wod-studio [aria-label="Selected photo filename"]{overflow-wrap:anywhere;min-width:0}
+.wod-studio .wod-scan-progress{display:grid;gap:4px;padding:8px 10px;border:1px solid #43536a;border-radius:10px;background:#17263a}
+.wod-studio .wod-scan-progress p{margin:0;font-size:13px}
+.wod-studio .wod-scan-notice{margin:0;overflow-wrap:anywhere}
+.wod-studio .wod-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.wod-studio .wod-preview-heading button{width:auto;min-height:40px;padding:6px 10px}
+
+/* Admin detail header: the utility row never competes with the Back/title row. */
+.app .compact-app-header.header-admin{
+ display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:44px auto;gap:8px 10px;align-items:center;padding-bottom:10px
+}
+.app .header-admin>div:first-child{display:block;grid-column:1;grid-row:1;min-width:0}
+.app .header-admin>.ws-header-actions{grid-column:2;grid-row:1;justify-self:end;margin:0}
+.app .header-admin>.admin-header-detail{
+ grid-column:1/-1;grid-row:2;display:flex;align-items:center;gap:12px;min-width:0
+}
+.app .header-admin .admin-header-detail>.app-history-back{
+ display:inline-flex;align-items:center;justify-content:center;align-self:center;flex:0 0 auto;
+ margin:0;min-height:44px!important;padding:8px 12px!important;white-space:nowrap
+}
+.app .header-admin .admin-header-detail>h1{
+ position:static;flex:1 1 auto;min-width:0;margin:0;line-height:1.2;overflow-wrap:normal
+}
+.app .header-admin .app-history-back:focus-visible{outline:2px solid #b8df9d;outline-offset:2px}
+@media(min-width:701px){
+ .app .header-admin+.primary-nav{top:114px}
+}
+@media(max-width:355px){
+ .app .compact-app-header.header-admin{column-gap:5px}
+ .app .header-admin>.admin-header-detail{gap:10px}
+}
+/* Disabled account deletion is a neutral status, never an active danger action. */
+.app .account-deletion-disabled{border:1px solid #43536a;background:#192638;color:#d0dbea}
+.app .account-deletion-disabled h3,.app .account-deletion-disabled h4{margin:0;color:#dce6f2}
+.app .account-deletion-disabled p{margin:0;line-height:1.45;color:#b9c8d9}
+.app .account-deletion-disabled .deletion-disabled-label{
+ display:inline-flex;align-self:start;justify-self:start;width:max-content;max-width:100%;
+ border:1px solid #526176;border-radius:6px;padding:4px 8px;background:#2b3749;color:#d7e1ed;font-size:12px;font-weight:750
+}
+.app .account-deletion-disabled .deletion-disabled-button:disabled{
+ display:block;width:100%;min-height:44px;border:1px solid #526176;border-radius:10px;
+ background:#263344;color:#a9b7c8;font-weight:700;font-size:13px;padding:9px 12px;
+ opacity:1;cursor:not-allowed;box-shadow:none;transform:none
+}

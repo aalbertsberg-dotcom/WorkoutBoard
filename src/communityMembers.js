@@ -1,9 +1,8 @@
-import {validFriendUsername} from './usernameFriends.js'
+import {publicDisplayName,publicHandle} from './publicIdentity.js'
 export const communityMemberLabel=(item,member)=>{
- if(validFriendUsername(member?.username))return '@'+member.username
- const name=String(item?.display_name||'').trim()
- // Previously published display names only; never infer a username from an email.
- return name&&!/^(member|workset member|community member)$/i.test(name)&&!name.includes('@')?name:'Username not set'
+ // A chosen handle is current and authoritative; generated handles are not
+ // prominent labels. Published display names are already consented snapshots.
+ return publicHandle(member?.username)||publicDisplayName(item?.display_name)||'Username not set'
 }
 export const communityRelationshipActions=status=>({
  none:{primary:['send'],menu:['report','block']},

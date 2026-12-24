@@ -2,7 +2,7 @@ import React,{useState,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import WhiteboardWorkoutStudio from '../../src/WhiteboardWorkoutStudio.jsx'
 import '../../src/styles.css'
-const session={user:{id:'00000000-0000-4000-8000-000000000001',email:'fixture@example.test',email_confirmed_at:'2026-01-01T00:00:00Z',is_anonymous:false}}
+const session={user:{id:new URLSearchParams(location.search).get('owner')==='second'?'00000000-0000-4000-8000-000000000002':'00000000-0000-4000-8000-000000000001',email:'fixture@example.test',email_confirmed_at:'2026-01-01T00:00:00Z',is_anonymous:false}}
 function Fixture(){
  const pending=useRef(null),[renders,setRenders]=useState(0)
  const recognizePhoto=()=>new Promise((resolve,reject)=>{pending.current={resolve,reject}})

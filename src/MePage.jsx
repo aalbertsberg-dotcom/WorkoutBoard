@@ -1,3 +1,4 @@
+import UsernameFriendPanel from './UsernameFriendPanel.jsx'
 import {AccountDeletionRequest} from './AccountDeletionRequest.jsx'
 import GuestDeletionPanel from './GuestDeletionPanel.jsx'
 import {guestDeletionPreview} from './guestDeletionClient.js'
@@ -352,6 +353,7 @@ export default function MePage({
         <WorkoutSettingsPanel session={session}/>
       </MeSection>
       <h3 className="me-section-group-label">Account &amp; data</h3>
+      {!isGuestAccount(session.user)&&<MeSection id="public-username" title="Public username" description="Manage your exact friend lookup handle" icon="@"><UsernameFriendPanel key={session.user.id} session={session} displayName={profile?.display_name} manageOnly/></MeSection>}
       <MeSection id="security" title="Account & Security"
         description="Email confirmation and password access" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
         {isGuestAccount(session.user)?<GuestEmailBanner key={session.user.id} session={session} appUrl={appUrl}/>:<AccountSecurityPanel session={session} appUrl={appUrl}/>}

@@ -7,6 +7,9 @@ import {resolve} from 'node:path'
 const ocrAssets={
  'worker.min.js':'node_modules/tesseract.js/dist/worker.min.js',
  'eng.traineddata.gz':'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
+ // Android packaging can transform .gz assets. Preserve the identical gzip
+ // bytes under an opaque extension for the native document-side transport.
+ 'eng-model.bin':'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
  ...Object.fromEntries(['','-simd','-lstm','-simd-lstm'].flatMap(suffix=>['.wasm.js','.wasm'].map(ext=>['tesseract-core'+suffix+ext,'node_modules/tesseract.js-core/tesseract-core'+suffix+ext]))),
 }
 for(const [name,path] of [['tesseract-license.txt','node_modules/tesseract.js/LICENSE.md'],['core-license.txt','node_modules/tesseract.js-core/LICENSE'],['english-model-license.txt','node_modules/@tesseract.js-data/eng/LICENSE']])if(existsSync(path))ocrAssets[name]=path
@@ -24,7 +27,10 @@ const ocrPlugin={
   })
  },
  generateBundle(){
-  for(const [name,path] of Object.entries(ocrAssets))this.emitFile({type:'asset',fileName:'ocr-v6/'+name,source:readFileSync(resolve(path))})
+  for(const [name,path] of Object.entries(ocrAssets)){
+   if(name==='eng-model.bin'&&process.env.WORKSET_NATIVE_BUILD!=='true')continue
+   this.emitFile({type:'asset',fileName:'ocr-v6/'+name,source:readFileSync(resolve(path))})
+  }
  }
 }
 
@@ -50,6 +56,8 @@ export default defineConfig({
       },
     },
   ],
+  // This entry is only packaged in the isolated Android debug validation build.
+  ...(process.env.WORKSET_ANDROID_OCR_PROBE==='true'?{build:{rollupOptions:{input:{main:resolve('index.html'),ocrProbe:resolve('ocr-engine-probe.html')}}}}:{}),
   define:{
     __WORKSET_BUILD_ID__:JSON.stringify(buildId),
     __WORKSET_APP_VERSION__:JSON.stringify(pkg.version),
