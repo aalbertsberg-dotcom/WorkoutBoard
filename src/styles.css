@@ -10516,3 +10516,18 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
     running but temporarily hide its floating presentation in chat. */
  html.workset-chat-keyboard .automatic-rest-float{visibility:hidden}
 }
+
+/* Double the width of the active Rest button only; the other header controls,
+   the inactive timer and other modes keep their existing size and behavior. */
+.compact-app-header .header-training-timer.header-rest-active{flex:0 0 88px}
+.compact-app-header .ws-header-actions .header-rest-active>summary{
+ width:88px;min-width:88px;flex-basis:88px;flex-direction:row;gap:4px
+}
+.compact-app-header .header-rest-active>summary:has(.header-timer-live) svg{width:19px;height:19px;flex-shrink:0}
+.compact-app-header .header-rest-active>summary .header-timer-live{font-size:18px;letter-spacing:-.4px}
+@media(max-width:355px){
+ .compact-app-header .header-training-timer.header-rest-active{flex-basis:80px}
+ .compact-app-header .ws-header-actions .header-rest-active>summary{width:80px;min-width:80px;flex-basis:80px;gap:3px}
+ .compact-app-header .header-rest-active>summary:has(.header-timer-live) svg{width:16px;height:16px}
+ .compact-app-header .header-rest-active>summary .header-timer-live{font-size:16px}
+}

@@ -3954,3 +3954,40 @@ test('Automatic rest completion stays visible; zero rest and other timer modes n
  await rest(120);await expect(float).toHaveCount(0)
  await expect(timer.locator('.header-timer-live')).toContainText('AMRAP')
 })
+
+test('Active Rest doubles the header width and remains readable without covering other header controls',async({page})=>{
+ await signedIn(page)
+ const timer=page.locator('.training-timer-panel'),summary=timer.locator('summary')
+ const float=page.getByRole('region',{name:'Automatic rest timer'})
+ for(const width of [320,390,1200]){
+  await page.setViewportSize({width,height:844})
+  await page.evaluate(()=>window.dispatchEvent(new Event('workoutboard:stop-rest-timer')))
+  await expect(timer).not.toHaveClass(/header-rest-active/)
+  const idle=await summary.boundingBox()
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:120}})))
+  await expect(float).toBeVisible()
+  await expect(timer).toHaveClass(/header-rest-active/)
+  const active=await summary.boundingBox()
+  expect(Math.abs(active.width-idle.width*2)).toBeLessThanOrEqual(1)
+  expect(Math.abs(active.height-idle.height)).toBeLessThanOrEqual(1)
+  const font=await timer.locator('.header-timer-live strong').evaluate(el=>parseFloat(getComputedStyle(el).fontSize))
+  expect(font).toBeGreaterThanOrEqual(16)
+  const geometry=await page.locator('.app-header').evaluate(header=>{
+   const brand=header.querySelector('.brand-lockup'),actions=header.querySelector('.ws-header-actions')
+   const b=brand.getBoundingClientRect(),a=actions.getBoundingClientRect()
+   const controls=[...actions.querySelectorAll(':scope > button,:scope > .header-training-timer > summary,.ws-bell')].filter(el=>el.getClientRects().length)
+   return {brandRight:b.right,actionsLeft:a.left,actionsRight:a.right,viewport:innerWidth,controlsReachable:controls.every(el=>{
+    const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+   })}
+  })
+  expect(geometry.brandRight).toBeLessThanOrEqual(geometry.actionsLeft+1)
+  expect(geometry.actionsRight).toBeLessThanOrEqual(geometry.viewport)
+  expect(geometry.controlsReachable).toBe(true)
+  await float.getByRole('button',{name:'Dismiss floating rest timer'}).click()
+  await expect(timer).toHaveClass(/header-rest-active/)
+  await expect(float).toHaveCount(0)
+  await page.evaluate(()=>window.dispatchEvent(new Event('workoutboard:stop-rest-timer')))
+  await expect(timer).not.toHaveClass(/header-rest-active/)
+  expect(Math.abs((await summary.boundingBox()).width-idle.width)).toBeLessThanOrEqual(1)
+ }
+})

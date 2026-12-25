@@ -257,7 +257,7 @@ export function TrainingTimer({activeTab='today'}) {
 
   const showFloatingRest=mode==='Rest'&&floatingRest
   const restComplete=!running&&target!=null&&elapsed>=target
-  return <><details ref={timerRoot} className="training-timer-panel header-training-timer" open={expanded}>
+  return <><details ref={timerRoot} className={'training-timer-panel header-training-timer'+(mode==='Rest'&&timerActive?' header-rest-active':'')} open={expanded}>
     {/* React is the sole source of open state. Prevent delayed native toggle
         events from reopening a panel after Start, Escape, or Close. */}
     <summary onClick={e=>{e.preventDefault();setExpanded(v=>!v)}} aria-label="Timer" title={timerActive?mode+' · '+(mode==='Beats'?beatsTempo+' BPM':fmt(display)):'Timer'} aria-expanded={expanded}>
