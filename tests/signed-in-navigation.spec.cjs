@@ -3936,6 +3936,15 @@ test('Automatic two-minute rest floats above navigation, dismisses without stopp
 test('Automatic rest completion stays visible; zero rest and other timer modes never start a floating countdown',async({page})=>{
  await signedIn(page)
  const timer=page.locator('.training-timer-panel'),float=page.getByRole('region',{name:'Automatic rest timer'})
+ // signedIn installs routes and navigates, but does not wait for the live
+ // account screen. Wait for the real Today controls, then interact with
+ // the mounted header timer before dispatching synthetic timer events.
+ await expect(page.getByRole('button',{name:/Free workout/})).toBeEnabled()
+ await expect(timer).toBeVisible()
+ await timer.locator('summary').click()
+ await expect(timer).toHaveAttribute('open','')
+ await timer.locator('summary').click()
+ await expect(timer).not.toHaveAttribute('open','')
  const rest=seconds=>page.evaluate(seconds=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds}})),seconds)
  await rest(0);await expect(float).toHaveCount(0)
  await rest(1);await expect(float).toBeVisible()
