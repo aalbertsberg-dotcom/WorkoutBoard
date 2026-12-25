@@ -1,0 +1,31 @@
+name: WorkSet isolated PaddleOCR prototype
+on:
+  pull_request:
+    paths:
+      - 'experiments/whiteboard-ocr/**'
+      - '.github/workflows/whiteboard-ocr-experiment.yml'
+permissions:
+  contents: read
+jobs:
+  offline-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: experiments/whiteboard-ocr
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare experiment dependencies and public pinned models
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m pip check
+          .venv/bin/python prepare_models.py --models Models
+      - name: Geometry, scoring and actual model smoke with OS network isolation
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups "$PWD/.venv/bin/python" -m unittest -v test_board_benchmark.py
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups "$PWD/.venv/bin/python" board_benchmark.py --models Models --synthetic --out results-synthetic.json

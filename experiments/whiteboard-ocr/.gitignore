@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+Models/
+images/
+manifest.json
+results*.json
+*.onnx
