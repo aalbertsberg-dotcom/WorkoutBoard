@@ -5,3 +5,5 @@ images/
 manifest.json
 results*.json
 *.onnx
+
+wasm-dist/

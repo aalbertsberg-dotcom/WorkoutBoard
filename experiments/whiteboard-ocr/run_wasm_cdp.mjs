@@ -1,0 +1,101 @@
+// Same probe runner for desktop Chromium and installed Android WebView.
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {writeFileSync} from 'node:fs'
+import {setTimeout as sleep} from 'node:timers/promises'
+const [url,output,platform='browser',rootPid]=process.argv.slice(2)
+assert.ok(url&&output)
+let target
+for(let i=0;i<60;i++){
+ try{target=(await (await fetch('http://127.0.0.1:9222/json/list')).json()).find(p=>p.type==='page'&&p.webSocketDebuggerUrl);if(target)break}catch{}
+ await sleep(500)
+}
+assert.ok(target,'DevTools target not available')
+const ws=new URL(target.webSocketDebuggerUrl);ws.hostname='127.0.0.1'
+const socket=new WebSocket(ws)
+await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true})})
+let id=0
+const pending=new Map(),external=[],failed=[],requests=new Map()
+const allowed=new URL(url).origin
+socket.addEventListener('message',ev=>{
+ const p=JSON.parse(ev.data),r=pending.get(p.id)
+ if(r){pending.delete(p.id);clearTimeout(r.timer);p.error?r.reject(Error(p.error.message)):r.resolve(p.result)}
+ if(p.method==='Network.requestWillBeSent'){
+  const u=p.params.request.url
+  requests.set(p.params.requestId,u)
+  if(/^https?:/.test(u)&&new URL(u).origin!==allowed)external.push(u)
+ }
+ if(p.method==='Network.loadingFailed'&&requests.has(p.params.requestId))failed.push({url:requests.get(p.params.requestId),error:p.params.errorText})
+})
+const send=(method,params={})=>new Promise((resolve,reject)=>{
+ const n=++id,timer=setTimeout(()=>{pending.delete(n);reject(Error('CDP timeout '+method))},240000)
+ pending.set(n,{resolve,reject,timer});socket.send(JSON.stringify({id:n,method,params}))
+})
+const evaluate=async expression=>{
+ const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true})
+ if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text)
+ return r.result.value
+}
+const samples=[]
+function sample(){
+ try{
+  if(platform==='android'){
+   // App + all sandboxed WebView renderers on this disposable emulator.
+   // Includes non-probe WebViews if present: conservative sampled upper bound.
+   const ps=execFileSync('adb',['shell','ps','-A','-o','PID,NAME'],{encoding:'utf8',timeout:10000})
+   const processes=ps.split('\n').map(s=>s.trim().split(/\s+/)).filter(([pid,name])=>/^\d+$/.test(pid)&&(/^(com\.workset\.mobile)(:|$)/.test(name)||/webview.*sandboxed_process/i.test(name)))
+   const rows=processes.map(([pid,name])=>{
+    const data=execFileSync('adb',['shell','dumpsys','meminfo','-s',pid],{encoding:'utf8',timeout:10000})
+    const pss=Number(data.match(/TOTAL PSS:\s*(\d+)/)?.[1]??NaN)
+    return {pid,name,pssKiB:pss}
+   })
+   if(rows.length&&rows.every(r=>Number.isFinite(r.pssKiB)))samples.push({at:Date.now(),bytes:1024*rows.reduce((n,r)=>n+r.pssKiB,0),rows})
+  }else{
+   const rows=execFileSync('ps',['-eo','pid=,ppid=,rss='],{encoding:'utf8'}).trim().split('\n').map(s=>s.trim().split(/\s+/).map(Number))
+   const ids=new Set([Number(rootPid)])
+   let changed=true
+   while(changed){changed=false;for(const [pid,ppid] of rows)if(ids.has(ppid)&&!ids.has(pid)){ids.add(pid);changed=true}}
+   const rss=rows.filter(([pid])=>ids.has(pid))
+   if(rss.length)samples.push({at:Date.now(),bytes:rss.reduce((n,r)=>n+r[2],0)*1024,processes:rss.length})
+  }
+ }catch(error){console.warn('Memory sample unavailable:',error.message)}
+}
+let interval,report
+try{
+ await send('Network.enable')
+ await send('Network.setCacheDisabled',{cacheDisabled:true})
+ await send('Page.enable')
+ const nav=await send('Page.navigate',{url})
+ assert.ok(!nav.errorText,nav.errorText)
+ let ready=false
+ for(let i=0;i<60;i++){try{ready=await evaluate("typeof window.runOnnxProbe==='function'")}catch{}if(ready)break;await sleep(500)}
+ assert.ok(ready,'Local WASM probe failed to load')
+ sample()
+ const baseline=samples.at(-1)?.bytes??null
+ interval=setInterval(sample,750)
+ const result=await evaluate('window.runOnnxProbe({repeats:5})')
+ clearInterval(interval);sample()
+ const peak=samples.length?Math.max(...samples.map(s=>s.bytes)):null
+ const timings=Object.fromEntries(['det','rec'].map(k=>{const v=result.results.filter(r=>r.model===k).map(r=>r.inferenceMs);return [k,{count:v.length,meanMs:v.reduce((a,b)=>a+b,0)/v.length,maxMs:Math.max(...v)}]}))
+ report={platform,...result,timings,baselineBytes:baseline,sampledPeakBytes:peak,deltaBytes:peak!==null&&baseline!==null?peak-baseline:null,
+         memoryMethod:platform==='android'?'sampled app plus WebView sandbox PSS (upper bound)':'sampled entire Chromium process-tree RSS (shared pages may be counted more than once)',
+         samples,external,failed}
+ console.log(JSON.stringify({...report,samples:undefined,results:undefined,resources:undefined},null,2))
+ assert.equal(result.passed,true)
+ assert.equal(result.results.length,25)
+ assert.equal(external.length,0,'External HTTP(S) dependency')
+ assert.ok(result.resources.every(u=>!/^https?:/.test(u)||new URL(u).origin===allowed),'Unexpected resource origin')
+ assert.equal(failed.length,0,'Local request failure')
+ assert.ok(samples.length>=2&&peak>0,'Missing process memory measurements')
+ if(platform==='android')assert.ok(samples.some(s=>s.rows.some(r=>/sandboxed_process/i.test(r.name))),'No WebView renderer memory sample')
+ // Diagnostic budgets for investigation, not release certification.
+ report.provisionalBudget={coldInitUnder30s:result.coldInitMs<=30000,
+   maxInferenceUnder10s:Object.values(timings).every(v=>v.maxMs<=10000),
+   sampledDeltaUnder256MiB:report.deltaBytes!==null&&report.deltaBytes<=256*1024*1024}
+ console.log('Provisional resource budget:',JSON.stringify(report.provisionalBudget))
+ assert.ok(Object.values(report.provisionalBudget).every(Boolean),'Provisional resource budget exceeded')
+}finally{
+ clearInterval(interval)
+ if(report)writeFileSync(output,JSON.stringify(report,null,2))
+ socket.close()
+}

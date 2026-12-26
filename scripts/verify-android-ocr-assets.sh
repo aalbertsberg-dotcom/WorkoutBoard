@@ -13,6 +13,10 @@ for asset in worker.min.js tesseract-core-lstm.wasm.js eng-model.bin; do
   unzip -p "$apk" "assets/public/ocr-v6/$asset" | cmp - "dist/ocr-v6/$asset"
 done
 entries="$(unzip -Z1 "$apk")"
+if [ "$mode" = release ] && grep -q '^assets/public/onnx-probe/' <<< "$entries"; then
+  echo 'Refusing to publish APK containing isolated ONNX experiment assets'
+  exit 1
+fi
 if [ "$mode" = debug ]; then
   grep -Fxq 'assets/public/ocr-engine-probe.html' <<< "$entries"
 elif grep -Fxq 'assets/public/ocr-engine-probe.html' <<< "$entries"; then

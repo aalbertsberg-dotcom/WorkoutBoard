@@ -41,3 +41,117 @@ jobs:
           path: experiments/whiteboard-ocr/results-synthetic.json
           if-no-files-found: ignore
           retention-days: 7
+  onnx-export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/whiteboard-ocr
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated conversion dependencies and pinned public assets
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt -r onnx-requirements.txt
+          .venv/bin/python -m pip check
+          .venv/bin/python prepare_models.py --models Models
+      - name: Convert both models and verify Paddle versus ONNX CPU tensor parity offline
+        run: |
+          probe_home="$(mktemp -d "$RUNNER_TEMP/workset-onnx-home.XXXXXX")"
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env HOME="$probe_home" XDG_CACHE_HOME="$probe_home/.cache" "$PWD/.venv/bin/python" export_onnx_probe.py --models Models --out wasm-dist
+      - name: Package only the pinned WASM runtime and report exact asset sizes
+        run: bash package_wasm.sh wasm-dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist/
+          if-no-files-found: error
+          retention-days: 7
+  wasm-browser:
+    needs: onnx-export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - name: Actual Chromium WASM with loopback only and sampled process memory
+        run: |
+          sudo unshare --net -- bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --init-groups -- env HOME="$3" PATH="$4" bash experiments/whiteboard-ocr/run_browser_offline.sh experiments/whiteboard-ocr/wasm-dist experiments/whiteboard-ocr/results-wasm-browser.json' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workset-wasm-browser-diagnostics
+          path: experiments/whiteboard-ocr/results-wasm-browser.json
+          if-no-files-found: ignore
+          retention-days: 7
+  wasm-android:
+    needs: onnx-export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - run: npm ci
+      - name: Build existing WorkSet debug wrapper with isolated test assets
+        env:
+          WORKSET_NATIVE_BUILD: 'true'
+          WORKSET_ANDROID_OCR_PROBE: 'true'
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_workset_native_validation_only
+        run: |
+          npm run build:native
+          mkdir -p dist/onnx-probe
+          cp -a experiments/whiteboard-ocr/wasm-dist/. dist/onnx-probe/
+          npx cap add android
+          npx cap sync android
+          node scripts/prepare-android-native.mjs
+          node scripts/verify-android-back-config.mjs
+      - name: Compile unsigned debug APK
+        working-directory: android
+        run: bash ../scripts/run-android-gradle.sh assembleDebug
+      - name: Verify all experiment assets survive APK packaging byte for byte
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import zipfile
+          with zipfile.ZipFile('android/app/build/outputs/apk/debug/app-debug.apk') as apk:
+              for p in Path('dist/onnx-probe').iterdir():
+                  assert apk.read('assets/public/onnx-probe/'+p.name)==p.read_bytes(),p.name
+          PY
+      - name: Install emulator runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0 libasound2t64 libnss3 libglib2.0-0t64 libdbus-1-3 libx11-6 libx11-xcb1 libxext6 libxi6 libxrender1 libxrandr2 libxfixes3 libxcomposite1 libxdamage1 libxtst6 libxss1 libxcb1 libxcb-cursor0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libfreetype6 libgl1 libegl1 libgbm1 libdrm2 libvulkan1 libgl1-mesa-dri libsm6 libice6 libwayland-client0
+      - name: Offline installed Capacitor WebView runtime probe
+        env:
+          WORKSET_ISOLATED_ONNX_PROBE: 'true'
+        run: bash scripts/test-android-ocr-webview.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workset-wasm-android-diagnostics
+          path: experiments/whiteboard-ocr/results-wasm-android.json
+          if-no-files-found: ignore
+          retention-days: 7

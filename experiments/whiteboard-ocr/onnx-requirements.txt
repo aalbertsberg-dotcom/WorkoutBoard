@@ -1,0 +1,4 @@
+# Conversion experiment only; installed after the existing Paddle environment.
+paddle2onnx==2.1.0
+onnx==1.19.1
+onnxruntime==1.23.2
