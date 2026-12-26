@@ -25,26 +25,36 @@ const decode=(data,dims,dict)=>{
 const status=document.querySelector('#status')
 window.runOnnxProbe=async({repeats=5}={})=>{
  check(repeats>=1&&repeats<=10,'Invalid repeat count')
- const start=performance.now(),sessions={},results=[]
+ const start=performance.now(),results=[],cycles=[]
  const manifest=await load('manifest.json','json'),dictionary=await load('dictionary.json','json')
  const memory=()=>performance.memory?.usedJSHeapSize??null
  let peakJSHeap=memory()
  const sample=()=>{const v=memory();if(v!==null)peakJSHeap=Math.max(peakJSHeap??0,v)}
- try{
-  for(const [key,m] of Object.entries(manifest.models)){
-   const bytes=await load(m.file)
-   sessions[key]=await ort.InferenceSession.create(bytes,{executionProviders:['wasm'],graphOptimizationLevel:'all'})
-   sample()
-  }
-  const coldInitMs=performance.now()-start
-  status.textContent='Running offline tensor parity'
-  // Reuse one input and oracle at a time; dispose every tensor immediately.
-  for(let round=0;round<repeats;round++)for(const c of manifest.cases){
-   const m=manifest.models[c.model],input=new ort.Tensor('float32',new Float32Array(await load(c.input)),c.input_shape)
+ const metadataInitMs=performance.now()-start
+ // Model sessions no longer overlap. Each repeated scan opens the detector,
+ // processes both shapes, releases it, then opens the recognizer for all
+ // three crops. Keep the same 25 parity checks and measure the extra init
+ // and teardown cost, not just warm inference. WASM may retain a high-water
+ // allocation even after release, so memory reduction is not assumed.
+ status.textContent='Running offline staged tensor parity'
+ for(let round=0;round<repeats;round++){
+  const cycleStart=performance.now(),stages=[]
+  for(const key of ['det','rec']){
+   const m=manifest.models[key],initStart=performance.now()
+   let session
+   try{
+    session=await ort.InferenceSession.create(await load(m.file),{executionProviders:['wasm'],graphOptimizationLevel:'all'})
+    const initMs=performance.now()-initStart
+    sample()
+    const stage={model:key,initMs,releaseMs:null}
+    stages.push(stage)
+    // Preserve every original fixture, shape, tolerance and decoded text.
+    for(const c of manifest.cases.filter(c=>c.model===key)){
+   const input=new ort.Tensor('float32',new Float32Array(await load(c.input)),c.input_shape)
    let outputs
    try{
     const t=performance.now()
-    outputs=await sessions[c.model].run({[m.input]:input})
+    outputs=await session.run({[m.input]:input})
     const inferenceMs=performance.now()-t,actual=outputs[m.output]
     const expected=new Float32Array(await load(c.output))
     check(JSON.stringify(actual.dims)===JSON.stringify(c.output_shape),'Output shape mismatch: '+c.name)
@@ -60,11 +70,22 @@ window.runOnnxProbe=async({repeats=5}={})=>{
     results.push({round,name:c.name,model:c.model,inferenceMs,maxAbs,text})
     sample()
    }finally{input.dispose();for(const tensor of Object.values(outputs??{}))tensor.dispose()}
+    }
+   }finally{
+    if(session){
+     const t=performance.now()
+     await session.release()
+     stages.at(-1).releaseMs=performance.now()-t
+     sample()
+    }
+   }
   }
-  status.textContent='Passed tensor parity'
-  return {passed:true,coldInitMs,results,peakJSHeapBytes:peakJSHeap,
-          jsHeapExcludesWasm:true,scope:manifest.scope,userAgent:navigator.userAgent,
-          resources:performance.getEntriesByType('resource').map(r=>r.name)}
- }finally{for(const session of Object.values(sessions))await session.release()}
+  cycles.push({round,stages,initMs:stages.reduce((n,s)=>n+s.initMs,0),elapsedMs:performance.now()-cycleStart})
+ }
+ const coldInitMs=metadataInitMs+cycles[0].initMs
+ status.textContent='Passed tensor parity'
+ return {passed:true,coldInitMs,results,cycles,metadataInitMs,sessionPolicy:'staged-per-scan',
+         peakJSHeapBytes:peakJSHeap,jsHeapExcludesWasm:true,scope:manifest.scope,userAgent:navigator.userAgent,
+         resources:performance.getEntriesByType('resource').map(r=>r.name)}
 }
 status.textContent='Ready'

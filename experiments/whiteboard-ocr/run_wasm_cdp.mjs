@@ -83,13 +83,21 @@ try{
  console.log(JSON.stringify({...report,samples:undefined,results:undefined,resources:undefined},null,2))
  assert.equal(result.passed,true)
  assert.equal(result.results.length,25)
+ assert.equal(result.sessionPolicy,'staged-per-scan')
+ assert.equal(result.cycles.length,5)
+ for(const cycle of result.cycles){
+  assert.deepEqual(cycle.stages.map(s=>s.model),['det','rec'])
+  assert.ok(cycle.stages.every(s=>Number.isFinite(s.initMs)&&Number.isFinite(s.releaseMs)))
+  assert.equal(result.results.filter(r=>r.round===cycle.round).length,5)
+ }
+
  assert.equal(external.length,0,'External HTTP(S) dependency')
  assert.ok(result.resources.every(u=>!/^https?:/.test(u)||new URL(u).origin===allowed),'Unexpected resource origin')
  assert.equal(failed.length,0,'Local request failure')
  assert.ok(samples.length>=2&&peak>0,'Missing process memory measurements')
  if(platform==='android')assert.ok(samples.some(s=>s.rows.some(r=>/sandboxed_process/i.test(r.name))),'No WebView renderer memory sample')
  // Diagnostic budgets for investigation, not release certification.
- report.provisionalBudget={coldInitUnder30s:result.coldInitMs<=30000,
+ report.provisionalBudget={coldInitUnder30s:result.coldInitMs<=30000&&result.cycles.every(c=>c.initMs<=30000),
    maxInferenceUnder10s:Object.values(timings).every(v=>v.maxMs<=10000),
    sampledDeltaUnder256MiB:report.deltaBytes!==null&&report.deltaBytes<=256*1024*1024}
  console.log('Provisional resource budget:',JSON.stringify(report.provisionalBudget))
