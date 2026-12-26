@@ -65,8 +65,29 @@ jobs:
         run: |
           probe_home="$(mktemp -d "$RUNNER_TEMP/workset-onnx-home.XXXXXX")"
           sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env HOME="$probe_home" XDG_CACHE_HOME="$probe_home/.cache" "$PWD/.venv/bin/python" export_onnx_probe.py --models Models --out wasm-dist
+      - name: Report converted model byte counts before packaging
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("wasm-dist")
+          manifest=json.loads((root/"manifest.json").read_text())
+          sizes={k:(root/v["file"]).stat().st_size for k,v in manifest["models"].items()}
+          assert all(sizes[k]==v["bytes"] for k,v in manifest["models"].items())
+          print(json.dumps({"converted_model_bytes":sizes,"combined_converted_model_bytes":sum(sizes.values())},indent=2))
+          PY
       - name: Package only the pinned WASM runtime and report exact asset sizes
         run: bash package_wasm.sh wasm-dist
+      - name: Retain conversion metadata even if runtime packaging fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workset-onnx-export-diagnostics
+          path: |
+            experiments/whiteboard-ocr/wasm-dist/manifest.json
+            experiments/whiteboard-ocr/wasm-dist/asset-report.json
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: workset-isolated-onnx-probe
