@@ -149,6 +149,8 @@ def synthetic():
 
 def run(args):
     hashes=verify_weights(args.models)
+    # These are native Python experiment sizes, not converted web assets.
+    asset_bytes={name: {file: (args.models/name/file).stat().st_size for file in files} for name,files in hashes.items()}
     from paddleocr import TextDetection,TextRecognition
     start=time.perf_counter()
     detector=TextDetection(model_name="PP-OCRv5_mobile_det",model_dir=str(args.models/"PP-OCRv5_mobile_det"),device="cpu")
@@ -175,6 +177,18 @@ def run(args):
                 model_init_seconds=round(init,3),rows=rows,
                 notes="Diagnostic only. Full-photo target scores count unrelated writing as insertions. Human-selected regions are not auto-crop. All variants reported separately; reference never passed to inference.",
                 summary={v:summary([r for r in rows if r["variant"]==v]) for v in sorted({r["variant"] for r in rows})})
+    report["asset_bytes"]=asset_bytes
+    report["total_model_asset_bytes"]=sum(sum(files.values()) for files in asset_bytes.values())
+    report["weight_bytes"]=sum(files["inference.pdiparams"] for files in asset_bytes.values())
+    try:
+        import resource
+        import sys
+        # Linux reports KiB; macOS reports bytes. Windows has no resource.
+        report["peak_process_rss_bytes"]=int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)*(1 if sys.platform=="darwin" else 1024)
+    except ImportError:
+        import psutil
+        report["peak_process_rss_bytes"]=getattr(psutil.Process().memory_info(),"peak_wset",None)
+    print(json.dumps({key:report[key] for key in ("weight_bytes","total_model_asset_bytes","peak_process_rss_bytes","model_init_seconds")},indent=2))
     args.out.write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
     print(json.dumps(report["summary"],indent=2))
     if args.synthetic:

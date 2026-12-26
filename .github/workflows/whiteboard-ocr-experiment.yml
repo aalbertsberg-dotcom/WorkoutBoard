@@ -27,5 +27,9 @@ jobs:
       - name: Geometry, scoring and actual model smoke with OS network isolation
         run: |
           set -euo pipefail
-          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups "$PWD/.venv/bin/python" -m unittest -v test_board_benchmark.py
-          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups "$PWD/.venv/bin/python" board_benchmark.py --models Models --synthetic --out results-synthetic.json
+          # sudo supplies root HOME. Drop privileges and explicitly supply a
+          # fresh runner-owned home; keep OS network isolation intact.
+          probe_home="$(mktemp -d "$RUNNER_TEMP/workset-ocr-home.XXXXXX")"
+          offline=(sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env HOME="$probe_home" XDG_CACHE_HOME="$probe_home/.cache" "$PWD/.venv/bin/python")
+          "${offline[@]}" -m unittest -v test_board_benchmark.py
+          "${offline[@]}" board_benchmark.py --models Models --synthetic --out results-synthetic.json
