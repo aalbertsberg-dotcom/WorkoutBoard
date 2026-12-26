@@ -30,7 +30,7 @@ export default function MePage({
   onOpenWeight,onOpenPrograms,onReplayWelcomeTour,onWorkoutConflictResolved,accountAccess,
   profile,setProfile,progress,lifts,formatWeight,programs,dbNameToProgram,
   communitySharing,onCommunitySharingChange,
-  oneRepMaxes,onSaveOneRm,oneRmWeight,setOneRmWeight,oneRmReps,setOneRmReps,
+  oneRepMaxes,onSaveOneRm,strengthPending=false,oneRmWeight,setOneRmWeight,oneRmReps,setOneRmReps,
   oneRmEstimate,oneRmRounded,oneRmTrainingMax,oneRmLift,setOneRmLift,oneRmNotice,
   calculatedOneRms,baselineTestChoice,setBaselineTestChoice,onStartBaseline,
   trackedProgramsInfo,personalProgramName,shareInvite,inviteState,
@@ -227,6 +227,7 @@ export default function MePage({
             <h4>Your current 1RMs</h4>
           </div>
           <p>Enter your full actual or estimated 1RM, not your training max. Programs using TM calculate 85% automatically; other programs use the full saved 1RM. See each program's weight calculation in Plan.</p>
+          {strengthPending&&<p role="status" className="helper-text">1RM and training max changes saved on this device. Pending synchronization.</p>}
           <MeOneRmEditor lifts={lifts} values={oneRepMaxes} onSave={onSaveOneRm}/>
         </section>
       </MeSection>
@@ -255,6 +256,7 @@ export default function MePage({
             <div><span>Estimated 1RM</span><strong>{oneRmRounded} lb</strong></div>
             <div><span>85% training max</span><strong>{oneRmTrainingMax} lb</strong></div>
           </div>}
+          {strengthPending&&<p role="status" className="helper-text">1RM changes saved on this device. Pending synchronization.</p>}
           {oneRmEstimate>0&&<div className="one-rm-apply">
             <label className="one-rm-add-to"><span>Add estimate to</span>
               <select value={oneRmLift} onChange={e=>setOneRmLift(e.target.value)}>
@@ -265,7 +267,7 @@ export default function MePage({
             <button type="button" className="wide-button" disabled={!oneRmLift||!oneRmRounded}
               onClick={()=>onSaveOneRm(oneRmLift,oneRmRounded)}>
               {oneRmNotice?.type==='success'&&oneRmNotice.name===oneRmLift&&Number(oneRmNotice.value)===Number(oneRmRounded)
-                ?'✓ Saved '+oneRmLift+' at '+oneRmRounded+' lb'
+                ?(oneRmNotice.pending&&strengthPending?'✓ Saved on device; pending sync':'✓ Saved '+oneRmLift+' at '+oneRmRounded+' lb')
                 :oneRmLift?'Add '+oneRmRounded+' lb to '+oneRmLift+' 1RM':'Choose a lift to save this estimate'}
             </button>
           </div>}

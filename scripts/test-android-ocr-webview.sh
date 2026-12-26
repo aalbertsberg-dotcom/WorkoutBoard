@@ -120,6 +120,12 @@ launch_probe(){
   adb forward tcp:9222 "localabstract:webview_devtools_remote_$pid"
 }
 launch_probe
+# Explicit experiment-only path. Normal native CI continues unchanged below.
+if [ "${WORKSET_ISOLATED_ONNX_PROBE:-false}" = true ]; then
+  test -s dist/onnx-probe/index.html
+  node experiments/whiteboard-ocr/run_wasm_cdp.mjs https://localhost/onnx-probe/index.html experiments/whiteboard-ocr/results-wasm-android.json android
+  exit 0
+fi
 node scripts/verify-android-ocr-probe.mjs
 node scripts/verify-android-ocr-probe.mjs seed
 adb shell am force-stop com.workset.mobile

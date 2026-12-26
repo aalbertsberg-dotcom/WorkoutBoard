@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
+import {createPortal} from 'react-dom'
 import BeatTimer from './BeatTimer.jsx'
 import {keepTimerPanelVisible,canSwitchTimerMode,timerIsActive,resolveRestSeconds} from './timerPolicies'
 import {buildPersonalRecords} from './personalRecords'
@@ -52,6 +53,10 @@ export function TrainingTimer({activeTab='today'}) {
   const [keepAwake,setKeepAwake]=useState(()=>localStorage.getItem('wb-setting-wake-lock')!=='false')
   const [wakeActive,setWakeActive]=useState(false)
   const [expanded,setExpanded]=useState(false)
+  // Presentation only: the floating card shares the header's existing clock.
+  // Dismissal lasts for this rest period; the next accepted automatic rest
+  // brings it back. Reset, Finish Workout and account unmount clear it.
+  const [floatingRest,setFloatingRest]=useState(false)
   const timerRoot=useRef(null)
   const previousTab=useRef(activeTab)
   useEffect(()=>{
@@ -180,6 +185,7 @@ export function TrainingTimer({activeTab='today'}) {
     releaseWake()
   }
   const reset=()=>{
+    setFloatingRest(false)
     setRunning(false)
     setElapsed(0)
     baseElapsed.current=0
@@ -188,16 +194,17 @@ export function TrainingTimer({activeTab='today'}) {
     setModeMessage('')
     releaseWake()
   }
-  const startRest=(seconds=restSeconds)=>{
+  const startRest=(seconds=restSeconds,{automatic=false}={})=>{
     // An auto-rest event must not replace an ongoing AMRAP/EMOM/Metcon workout.
     const state=restGuardRef.current
     if(beatsActiveRef.current||(state?.mode!=='Rest'&&(state?.running||state?.elapsed>0)))return
+    if(automatic)setFloatingRest(true)
     setMode('Rest');setRestSeconds(seconds);localStorage.setItem('wb-rest-seconds',String(seconds))
     setElapsed(0);baseElapsed.current=0;startAt.current=Date.now();endBeeped.current=false;setRunning(true);setExpanded(keepTimerPanelVisible('Rest'))
   }
 
   useEffect(()=>{
-    const listener=e=>{const seconds=resolveRestSeconds(e.detail?.seconds,restSeconds);if(seconds>0)startRest(seconds)}
+    const listener=e=>{const seconds=resolveRestSeconds(e.detail?.seconds,restSeconds);if(seconds>0)startRest(seconds,{automatic:true})}
     window.addEventListener('workoutboard:rest-timer',listener)
     return()=>window.removeEventListener('workoutboard:rest-timer',listener)
   },[restSeconds])
@@ -222,7 +229,7 @@ export function TrainingTimer({activeTab='today'}) {
       setExpanded(true)
       return
     }
-    setModeMessage('');setMode(next)
+    setFloatingRest(false);setModeMessage('');setMode(next)
   }
   let display=elapsed
   let phase=''
@@ -248,7 +255,9 @@ export function TrainingTimer({activeTab='today'}) {
   }
   if(mode==='Stopwatch') display=elapsed
 
-  return <details ref={timerRoot} className="training-timer-panel header-training-timer" open={expanded}>
+  const showFloatingRest=mode==='Rest'&&floatingRest
+  const restComplete=!running&&target!=null&&elapsed>=target
+  return <><details ref={timerRoot} className={'training-timer-panel header-training-timer'+(mode==='Rest'&&timerActive?' header-rest-active':'')} open={expanded}>
     {/* React is the sole source of open state. Prevent delayed native toggle
         events from reopening a panel after Start, Escape, or Close. */}
     <summary onClick={e=>{e.preventDefault();setExpanded(v=>!v)}} aria-label="Timer" title={timerActive?mode+' · '+(mode==='Beats'?beatsTempo+' BPM':fmt(display)):'Timer'} aria-expanded={expanded}>
@@ -289,6 +298,17 @@ export function TrainingTimer({activeTab='today'}) {
       <p className="helper-text">Rest mode can start automatically when you mark a set complete. Wake lock only works while WorkSet is visible and the browser/device allows it.</p>
     </div>
   </details>
+  {showFloatingRest&&createPortal(
+    <aside className="automatic-rest-float" role="region" aria-label="Automatic rest timer">
+      <div className="automatic-rest-float-head">
+        <span>REST TIMER</span>
+        <button type="button" aria-label="Dismiss floating rest timer" title="Hide countdown (rest continues)" onClick={()=>setFloatingRest(false)}>×</button>
+      </div>
+      <strong className="automatic-rest-time" role="timer" aria-live="off">{fmt(display)}</strong>
+      <div className="automatic-rest-track" aria-hidden="true"><div style={{width:Math.max(0,Math.min(100,target>0?100*display/target:0))+'%'}}/></div>
+      <small role="status">{restComplete?'Rest complete':running?'Resting':'Paused'}</small>
+    </aside>,document.body)}
+  </>
 }
 
 const circumferenceFields=[

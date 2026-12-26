@@ -10477,3 +10477,57 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .community-identity .community-profile-link{max-width:100%;overflow-wrap:anywhere;text-align:left}
 .community-identity-handle{display:block;font-size:12px;color:#aab8c9;overflow-wrap:anywhere}
 .friend-chips small,.friend-request-list small,.friend-pending-list small{font-size:11px;opacity:.85;overflow-wrap:anywhere}
+
+/* Fixed automatic rest presentation, independent of the compact header.
+   Only the dismiss button receives pointer events; the card is not draggable.
+   Keep it beneath sticky navigation and modal layers, and allow scrolling
+   the last workout controls clear of the overlay. */
+.automatic-rest-float{
+ position:fixed;z-index:18;right:max(12px,env(safe-area-inset-right,0px));bottom:18px;
+ width:146px;max-width:calc(100vw - 24px);padding:6px 10px 9px;
+ display:grid;gap:4px;background:#172638;color:#d8efb8;
+ border:1px solid #789363;border-radius:12px;box-shadow:0 6px 22px #0008;
+ pointer-events:none;user-select:none;
+}
+.automatic-rest-float-head{display:flex;align-items:center;justify-content:space-between;gap:2px;min-width:0}
+.automatic-rest-float-head>span{font-size:10px;font-weight:800;letter-spacing:.04em;white-space:nowrap}
+.automatic-rest-float-head>button{
+ pointer-events:auto;display:grid;place-items:center;flex:0 0 44px;
+ width:44px;height:44px;min-width:44px;margin:-5px -8px -5px 0;
+ padding:0;border:0;border-radius:8px;background:transparent;color:#e0eaf7;font-size:23px;line-height:1
+}
+.automatic-rest-float-head>button:focus-visible{outline:2px solid #b8df9d;outline-offset:-3px}
+.automatic-rest-time{text-align:center;font-size:30px;line-height:1.05;font-weight:850;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.automatic-rest-track{height:4px;overflow:hidden;background:#34465f;border-radius:4px}
+.automatic-rest-track>div{height:100%;background:#b8df9d;border-radius:4px}
+.automatic-rest-float>small{color:#c8d8e8;text-align:center;font-size:11px;line-height:1.2}
+@media(min-width:701px){
+ html:has(.automatic-rest-float){scroll-padding-bottom:144px}
+ html:has(.automatic-rest-float) .app{padding-bottom:144px!important}
+}
+@media(max-width:700px){
+ .automatic-rest-float{bottom:calc(100px + env(safe-area-inset-bottom,0px))}
+ html.workset-native-android .automatic-rest-float{bottom:calc(106px + var(--workset-native-nav-inset,0px))}
+ html:not(.workset-native-android):not(.workset-chat-keyboard):has(.automatic-rest-float){scroll-padding-bottom:calc(230px + env(safe-area-inset-bottom,0px))}
+ html:not(.workset-native-android):not(.workset-chat-keyboard):has(.automatic-rest-float) .app{padding-bottom:calc(230px + env(safe-area-inset-bottom,0px))!important}
+ html.workset-native-android:not(.workset-chat-keyboard):has(.automatic-rest-float){scroll-padding-bottom:calc(236px + var(--workset-native-nav-inset,0px))}
+ html.workset-native-android:not(.workset-chat-keyboard):has(.automatic-rest-float) .app{padding-bottom:calc(236px + var(--workset-native-nav-inset,0px))!important}
+ /* The keyboard can consume most of a short viewport. Keep the timer
+    running but temporarily hide its floating presentation in chat. */
+ html.workset-chat-keyboard .automatic-rest-float{visibility:hidden}
+}
+
+/* Double the width of the active Rest button only; the other header controls,
+   the inactive timer and other modes keep their existing size and behavior. */
+.compact-app-header .header-training-timer.header-rest-active{flex:0 0 88px}
+.compact-app-header .ws-header-actions .header-rest-active>summary{
+ width:88px;min-width:88px;flex-basis:88px;flex-direction:row;gap:4px
+}
+.compact-app-header .header-rest-active>summary:has(.header-timer-live) svg{width:19px;height:19px;flex-shrink:0}
+.compact-app-header .header-rest-active>summary .header-timer-live{font-size:18px;letter-spacing:-.4px}
+@media(max-width:355px){
+ .compact-app-header .header-training-timer.header-rest-active{flex-basis:80px}
+ .compact-app-header .ws-header-actions .header-rest-active>summary{width:80px;min-width:80px;flex-basis:80px;gap:3px}
+ .compact-app-header .header-rest-active>summary:has(.header-timer-live) svg{width:16px;height:16px}
+ .compact-app-header .header-rest-active>summary .header-timer-live{font-size:16px}
+}
