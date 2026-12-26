@@ -8,7 +8,7 @@ async function expandTodayCompleted(page){
  if(!await sheet.isVisible())await pill.click()
  await expect(sheet).toBeVisible()
 }
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0,communityGeneratedIdentity=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withTwoMinuteRest=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0,communityGeneratedIdentity=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted,withGuest,seedAuthOnce})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -150,7 +150,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
         title:'Strength set test',scheduled_date:now.slice(0,10),status:'started',
         created_at:runnerRevision,updated_at:runnerRevision,source_program_name:'Test Workout',
         workout:{version:2,type:'flexible',standalone:true,started_explicitly:true,
-          exercises:[{id:'test-press',name:'Strict press',prescription:'4x4',
+          exercises:[{id:'test-press',name:'Strict press',prescription:'4x4',...(withTwoMinuteRest?{rest_seconds:120}:{}),
             done:false,setProgress:[
               {set:1,reps:4,done:!withUnstartedStrength,weight:withUnstartedStrength?'':'90'},
               {set:2,reps:4,done:!withUnstartedStrength,weight:withUnstartedStrength?'':'105'},
@@ -3894,4 +3894,109 @@ test('Foreground refresh does not replace a mounted workout runner on a failed o
  await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
  await expect(page.locator('.current-set-panel')).toHaveCount(count)
  await expect(page.getByRole('region',{name:'Saved Today preview'})).toHaveCount(0)
+})
+
+test('Automatic two-minute rest floats above navigation, dismisses without stopping and returns on the next set',async({page})=>{
+ await signedIn(page,{withStartedStrength:true,withTwoMinuteRest:true})
+ const panel=page.locator('.current-set-panel').first()
+ // Use an explicit programmed two-minute rest on the owned workout fixture.
+ await expect(panel.getByRole('heading',{name:'Set 3 of 4'})).toBeVisible()
+ const timer=page.locator('.training-timer-panel')
+ const float=page.getByRole('region',{name:'Automatic rest timer'})
+ await expect(float).toHaveCount(0)
+ await panel.getByRole('button',{name:'Complete Set 3'}).click()
+ await expect(float).toBeVisible()
+ await expect(timer).not.toHaveAttribute('open','')
+ const clock=float.getByRole('timer')
+ await expect(clock).toHaveText(/^(02:00|01:59|01:58)$/)
+ // Verify both views reflect the same clock within a single evaluation.
+ expect(await page.evaluate(()=>document.querySelector('.automatic-rest-time').textContent===document.querySelector('.header-timer-live strong').textContent)).toBe(true)
+ const first=await float.boundingBox()
+ expect(first.width).toBeGreaterThanOrEqual(130)
+ expect(first.width).toBeLessThanOrEqual(160)
+ expect(await float.evaluate(el=>getComputedStyle(el).position)).toBe('fixed')
+ if(page.viewportSize().width<=700){
+  const nav=await page.getByRole('navigation',{name:'Workset mobile navigation'}).boundingBox()
+  expect(first.y+first.height).toBeLessThanOrEqual(nav.y-4)
+ }
+ await page.evaluate(()=>window.scrollBy(0,300))
+ const after=await float.boundingBox()
+ expect(Math.abs(after.x-first.x)).toBeLessThan(1)
+ expect(Math.abs(after.y-first.y)).toBeLessThan(1)
+ await float.getByRole('button',{name:'Dismiss floating rest timer'}).click()
+ await expect(float).toHaveCount(0)
+ await expect(timer.locator('.header-timer-live')).toBeVisible()
+ await panel.getByRole('button',{name:'Complete Set 4'}).click()
+ await expect(float).toBeVisible()
+ await expect(timer.locator('.header-timer-live')).toBeVisible()
+ await page.getByRole('button',{name:'FINISH WORKOUT',exact:true}).click()
+ await expect(float).toHaveCount(0)
+ await expect(timer.locator('.header-timer-live')).toHaveCount(0)
+})
+test('Automatic rest completion stays visible; zero rest and other timer modes never start a floating countdown',async({page})=>{
+ await signedIn(page)
+ const timer=page.locator('.training-timer-panel'),float=page.getByRole('region',{name:'Automatic rest timer'})
+ // signedIn installs routes and navigates, but does not wait for the live
+ // account screen. Wait for the real Today controls, then interact with
+ // the mounted header timer before dispatching synthetic timer events.
+ await expect(page.getByRole('button',{name:/Free workout/})).toBeEnabled()
+ await expect(timer).toBeVisible()
+ await timer.locator('summary').click()
+ await expect(timer).toHaveAttribute('open','')
+ await timer.locator('summary').click()
+ await expect(timer).not.toHaveAttribute('open','')
+ const rest=seconds=>page.evaluate(seconds=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds}})),seconds)
+ await rest(0);await expect(float).toHaveCount(0)
+ await rest(1);await expect(float).toBeVisible()
+ await expect(float.getByText('Rest complete',{exact:true})).toBeVisible({timeout:5000})
+ await expect(float.getByRole('timer')).toHaveText('00:00')
+ await float.getByRole('button',{name:'Dismiss floating rest timer'}).click()
+ await expect(float).toHaveCount(0)
+ await rest(120);await expect(float).toBeVisible()
+ await expect(float.getByRole('timer')).toHaveText(/^(02:00|01:59|01:58)$/)
+ await page.evaluate(()=>window.dispatchEvent(new Event('workoutboard:stop-rest-timer')))
+ await expect(float).toHaveCount(0)
+ await timer.locator('summary').click()
+ await timer.getByRole('button',{name:'AMRAP',exact:true}).click()
+ await timer.getByRole('button',{name:'Start',exact:true}).click()
+ await expect(timer.locator('.header-timer-live')).toContainText('AMRAP')
+ await rest(120);await expect(float).toHaveCount(0)
+ await expect(timer.locator('.header-timer-live')).toContainText('AMRAP')
+})
+
+test('Active Rest doubles the header width and remains readable without covering other header controls',async({page})=>{
+ await signedIn(page)
+ const timer=page.locator('.training-timer-panel'),summary=timer.locator('summary')
+ const float=page.getByRole('region',{name:'Automatic rest timer'})
+ for(const width of [320,390,1200]){
+  await page.setViewportSize({width,height:844})
+  await page.evaluate(()=>window.dispatchEvent(new Event('workoutboard:stop-rest-timer')))
+  await expect(timer).not.toHaveClass(/header-rest-active/)
+  const idle=await summary.boundingBox()
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('workoutboard:rest-timer',{detail:{seconds:120}})))
+  await expect(float).toBeVisible()
+  await expect(timer).toHaveClass(/header-rest-active/)
+  const active=await summary.boundingBox()
+  expect(Math.abs(active.width-idle.width*2)).toBeLessThanOrEqual(1)
+  expect(Math.abs(active.height-idle.height)).toBeLessThanOrEqual(1)
+  const font=await timer.locator('.header-timer-live strong').evaluate(el=>parseFloat(getComputedStyle(el).fontSize))
+  expect(font).toBeGreaterThanOrEqual(16)
+  const geometry=await page.locator('.app-header').evaluate(header=>{
+   const brand=header.querySelector('.brand-lockup'),actions=header.querySelector('.ws-header-actions')
+   const b=brand.getBoundingClientRect(),a=actions.getBoundingClientRect()
+   const controls=[...actions.querySelectorAll(':scope > button,:scope > .header-training-timer > summary,.ws-bell')].filter(el=>el.getClientRects().length)
+   return {brandRight:b.right,actionsLeft:a.left,actionsRight:a.right,viewport:innerWidth,controlsReachable:controls.every(el=>{
+    const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+   })}
+  })
+  expect(geometry.brandRight).toBeLessThanOrEqual(geometry.actionsLeft+1)
+  expect(geometry.actionsRight).toBeLessThanOrEqual(geometry.viewport)
+  expect(geometry.controlsReachable).toBe(true)
+  await float.getByRole('button',{name:'Dismiss floating rest timer'}).click()
+  await expect(timer).toHaveClass(/header-rest-active/)
+  await expect(float).toHaveCount(0)
+  await page.evaluate(()=>window.dispatchEvent(new Event('workoutboard:stop-rest-timer')))
+  await expect(timer).not.toHaveClass(/header-rest-active/)
+  expect(Math.abs((await summary.boundingBox()).width-idle.width)).toBeLessThanOrEqual(1)
+ }
 })
