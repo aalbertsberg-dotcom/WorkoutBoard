@@ -1,0 +1,25 @@
+/* Scoped to the Whiteboard workout editor. Keep the native picker and OCR unchanged. */
+.wod-studio :is(input:not([type=file]):not([type=checkbox]),textarea,select){
+ color-scheme:dark;background:#0b1628;color:#f1f5f9;border:1px solid #526783;
+ border-radius:10px;padding:10px 12px;font-size:16px;line-height:1.45;min-height:44px;
+}
+.wod-studio :is(input,textarea)::placeholder{color:#a6b8ce;opacity:1}
+.wod-studio :is(input,select,textarea):focus-visible{outline:2px solid #b9dd85;outline-offset:2px}
+.wod-studio textarea{min-height:8rem;scroll-margin-block:12px;resize:vertical}
+.wod-studio .wod-instructions-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.wod-studio .wod-instructions-heading button{min-height:44px;width:auto}
+.wod-studio .wod-photo-enlarge{display:grid;justify-items:center;gap:6px;width:100%;min-width:0;padding:8px;border:1px solid #465b74;background:#101b2d;color:#e0eaf7;border-radius:12px}
+.wod-studio .wod-photo-enlarge img{display:block;max-width:100%;max-height:260px;object-fit:contain}
+.wod-photo-comparison{box-sizing:border-box;width:min(94vw,900px);max-width:94vw;max-height:90dvh;overflow:auto;overscroll-behavior:contain;padding:14px;color:#f1f5f9;background:#111a2c;border:1px solid #526783;border-radius:16px}
+.wod-photo-comparison::backdrop{background:rgba(0,0,0,.78)}
+.wod-photo-comparison .wod-compare-header{position:sticky;top:-14px;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:#111a2c;padding:8px 0}
+.wod-photo-comparison .wod-compare-header h3,.wod-photo-comparison h4{margin:0}
+.wod-photo-comparison .wod-compare-header button{min-height:44px;width:auto}
+.wod-photo-comparison .wod-compare-image{overflow:auto;background:#0b1628;border-radius:8px}
+.wod-photo-comparison img{display:block;width:100%;height:auto;max-width:none}
+.wod-photo-comparison pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.5;margin:8px 0}
+.wod-photo-comparison .wod-compare-text{margin-top:12px}
+html.workset-wod-keyboard .app-level-mobile-nav{display:none!important}
+html.workset-wod-keyboard .app{padding-bottom:16px!important}
+html.workset-wod-keyboard{scroll-padding-bottom:16px!important}
+html.workset-wod-keyboard .automatic-rest-float{visibility:hidden}

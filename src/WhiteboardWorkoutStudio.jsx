@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
+import './whiteboardEditor.css'
 import {supabase} from './supabase'
 import {isGuestAccount} from './guestOnboarding.js'
 import {confirmWorkset} from './worksetDialogs'
@@ -17,6 +18,20 @@ const verified=user=>!isGuestAccount(user)&&Boolean(user?.email&&user?.email_con
 function WorkoutSummary({row}){
  return <><strong>{row.title}</strong><small>{row.format}{row.minutes?' · '+row.minutes+' min':''}</small><ol>{(row.steps||[]).map((step,i)=><li key={i}>{step}</li>)}</ol></>
 }
+// The original local object URL stays owned by the parent; no upload or OCR rerun.
+function WhiteboardPhotoComparison({url,steps,onClose}){
+ const dialog=useRef(null)
+ useEffect(()=>{
+  const node=dialog.current
+  node.showModal()
+  return()=>{if(node.open)node.close()}
+ },[])
+ return <dialog ref={dialog} className="wod-photo-comparison" aria-label="Compare whiteboard photo" onCancel={e=>{e.preventDefault();onClose()}}>
+  <div className="wod-compare-header"><h3>Compare whiteboard photo</h3><button type="button" className="secondary-action" autoFocus onClick={onClose}>Close photo</button></div>
+  <div className="wod-compare-image"><img src={url} alt="Enlarged whiteboard photo"/></div>
+  <section className="wod-compare-text" aria-label="Current workout instructions"><h4>Current instructions</h4><pre>{steps||'No instructions entered yet.'}</pre></section>
+ </dialog>
+}
 export default function WhiteboardWorkoutStudio(props){
  return <AccountWhiteboardWorkoutStudio key={props.session.user.id} {...props}/>
 }
@@ -30,10 +45,35 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  const editRevision=useRef(0)
  const [scanSuggestion,setScanSuggestion]=useState(null),[phase,setPhase]=useState(''),[scanNotice,setScanNotice]=useState('')
  const [scanAlternative,setScanAlternative]=useState(null)
+ const [comparePhoto,setComparePhoto]=useState(false),studioRef=useRef(null),photoTrigger=useRef(null)
  const ownerRef=useRef(user.id);ownerRef.current=user.id
  useEffect(()=>{writeOfflineState(user.id,WHITEBOARD_PREVIEW_KEY,draft)},[user.id,draft])
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;scanRef.current?.abort();revision.current++}},[])
- useEffect(()=>{if(!photo){setPhotoUrl('');return}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url)},[photo])
+ useEffect(()=>{setComparePhoto(false);if(!photo){setPhotoUrl('');return}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url)},[photo])
+ useEffect(()=>{
+  if(section!=='create')return
+  const root=studioRef.current,html=document.documentElement,vv=window.visualViewport
+  if(!root)return
+  let frame=0,restHeight=vv?.height??window.innerHeight
+  const update=()=>{
+   cancelAnimationFrame(frame)
+   frame=requestAnimationFrame(()=>{
+    const active=document.activeElement
+    const editing=root.contains(active)&&active.matches('textarea,input:not([type=file]):not([type=checkbox]),select')
+    const height=vv?.height??window.innerHeight
+    if(!editing){restHeight=height;html.classList.remove('workset-wod-keyboard');return}
+    const reduced=restHeight-height>100||window.innerHeight-height>100
+    html.classList.toggle('workset-wod-keyboard',reduced)
+    if(!reduced)return
+    const top=vv?.offsetTop??0,rect=active.getBoundingClientRect()
+    if(rect.top<top+8||rect.bottom>top+height-12)active.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})
+   })
+  }
+  root.addEventListener('focusin',update);root.addEventListener('focusout',update)
+  vv?.addEventListener('resize',update);window.addEventListener('resize',update)
+  return()=>{cancelAnimationFrame(frame);html.classList.remove('workset-wod-keyboard');root.removeEventListener('focusin',update);root.removeEventListener('focusout',update);vv?.removeEventListener('resize',update);window.removeEventListener('resize',update)}
+ },[section])
+ const closeComparison=()=>{setComparePhoto(false);requestAnimationFrame(()=>photoTrigger.current?.focus({preventScroll:true}))}
  const load=async view=>{
   const request=++revision.current
   setLoading(true);setRows([]);setReports([]);setReporting(null)
@@ -173,7 +213,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
   }finally{lock.current=false}
  }
  const validation=validateWod(draft)
- return <section className="simple-card wod-studio" aria-label="Whiteboard workouts">
+ return <section ref={studioRef} className="simple-card wod-studio" aria-label="Whiteboard workouts">
   <h2>Whiteboard workouts</h2>
   <div className="wod-studio-tabs" role="group" aria-label="Workout views">{[['create','Scan / Create'],['mine','My workouts'],...(canShare?[['public','Public workouts']]:[]),...(admin?[['review','Review queue']]:[])].map(([key,label])=><button type="button" key={key} className={'secondary-action'+(section===key?' active':'')} aria-pressed={section===key} disabled={Boolean(busy)} onClick={()=>setSection(key)}>{label}</button>)}</div>
   {section==='create'?<>
@@ -183,7 +223,8 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
     <label className="wod-photo-picker"><span>Take photo</span><input type="file" accept="image/*" capture="environment" aria-label="Take whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
    </div>
    {photo&&<p className="helper-text" aria-label="Selected photo filename">Selected photo: <span title={photo.name}>{shortFilename(photo.name)}</span></p>}
-   {photoUrl&&<img className="wod-photo-preview" src={photoUrl} alt="Selected whiteboard photo"/>}
+   {photoUrl&&<button ref={photoTrigger} type="button" className="wod-photo-enlarge" aria-label="Enlarge whiteboard photo" onClick={()=>setComparePhoto(true)}><img className="wod-photo-preview" src={photoUrl} alt="Selected whiteboard photo"/><span>Tap to enlarge and compare</span></button>}
+   {comparePhoto&&photoUrl&&<WhiteboardPhotoComparison url={photoUrl} steps={draft.steps} onClose={closeComparison}/>} 
    {photo&&<div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>scan(false)}>{busy==='scan'?'Scanning…':'Scan photo'}</button><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>scan(true)}>Enhanced scan</button>{busy==='scan'?<button type="button" className="secondary-action" onClick={()=>scanRef.current?.abort()}>Cancel scan</button>:<button type="button" className="secondary-action" onClick={()=>selectPhoto(null)}>Remove photo</button>}</div>}
    {photo&&<p className="helper-text">Enhanced scan compares readings with different lighting and layout preparation. Review the photo and every exercise, repetition and wrapped line. Handwriting may still be incorrect.</p>}
    {busy==='scan'&&<div className="wod-scan-progress"><p role="status">{phase||'Preparing recognition'}{progress!=null?' · '+progress+'%':'…'}</p><progress aria-label="Photo text recognition" {...(progress==null?{}:{value:progress})} max="100"/></div>}
@@ -193,7 +234,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    {scanSuggestion&&<section className="simple-card" aria-label="Separate scan transcription"><strong>New photo transcription</strong><p className="helper-text">Your manual instructions have not changed.</p><pre className="wod-scan-transcription">{scanSuggestion.steps}</pre><div className="wod-studio-actions"><button type="button" className="secondary-action" onClick={()=>void applyScanSuggestion()}>Use scan transcription</button><button type="button" className="secondary-action" onClick={()=>{setScanSuggestion(null);setScanNotice('Manual instructions kept.')}}>Keep manual instructions</button></div></section>}
    <label>Workout name<input aria-label="Workout name" maxLength={100} disabled={Boolean(busy)&&busy!=='scan'} value={draft.title} onChange={e=>change('title',e.target.value)} placeholder="Name your workout"/></label>
    <div className="builder-two"><label>Workout format<select aria-label="Workout format" value={draft.format} disabled={Boolean(busy)&&busy!=='scan'} onChange={e=>change('format',e.target.value)}>{WOD_FORMATS.map(format=><option key={format}>{format}</option>)}</select></label><label>Duration (minutes, optional)<input type="number" min="1" max="240" aria-label="Workout duration" disabled={Boolean(busy)&&busy!=='scan'} value={draft.minutes} onChange={e=>change('minutes',e.target.value)}/></label></div>
-   <label>Workout instructions (one per line)<textarea aria-label="Workout instructions" rows={8} maxLength={8000} disabled={Boolean(busy)&&busy!=='scan'} value={draft.steps} onChange={e=>change('steps',e.target.value)} placeholder="Type your workout instructions here" spellCheck={false}/></label>
+   <div className="wod-instructions-heading"><label htmlFor="wod-workout-instructions">Workout instructions (one per line)</label>{photoUrl&&<button type="button" className="secondary-action" onClick={()=>setComparePhoto(true)}>Compare photo</button>}</div><textarea id="wod-workout-instructions" aria-label="Workout instructions" rows={8} maxLength={8000} disabled={Boolean(busy)&&busy!=='scan'} value={draft.steps} onChange={e=>change('steps',e.target.value)} placeholder="Type your workout instructions here" spellCheck={false}/>
    <p className="helper-text">Check movements, loads, time caps, distances and repetitions. Format and duration are suggestions; ambiguous values may be left blank. The scanner may misread handwriting. Results are logged through the existing workout timer and Conditioning result fields.</p>
    {validation.value&&<div className="wod-confirm-preview" aria-label="Workout preview"><WorkoutSummary row={validation.value}/></div>}
    <label className="wod-review-check"><input type="checkbox" checked={reviewed} disabled={Boolean(busy)||!validation.value} onChange={e=>setReviewed(e.target.checked)}/> I checked the workout and corrected the instructions.</label>

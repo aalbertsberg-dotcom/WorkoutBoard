@@ -2063,7 +2063,7 @@ function App() {
         // A foreground check with no queued writes should not flash a syncing toast.
         if(pending>0)setOfflineStatus(v=>({...v,online:true,syncing:true,pending}))
         const result=await syncOfflineQueue(supabase,userId)
-        if(!cancelled){if(result.error)recordDiagnostic('sync',result.error?.name);setOfflineStatus({online:navigator.onLine!==false,syncing:false,pending:result.pending||0,error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})}
+        if(!cancelled){if(result.error)recordDiagnostic('sync',result.error?.name);setOfflineStatus({online:navigator.onLine!==false,syncing:false,pending:getPendingOfflineCount(userId),error:typeof result.error==='string'?result.error:result.error?.message||null,ready:true})}
       }catch(error){
         if(!cancelled)setOfflineStatus(v=>({...v,syncing:false,error:error?.message||'Sync unavailable'}))
       }finally{syncing=false}
@@ -3568,7 +3568,7 @@ function App() {
     if(notify){
       const notice=result?.error
         ? {type:'error',text:'Could not save '+name+' 1RM: '+(result.error.message||'Try again.')}
-        : {type:'success',name,value,text:(value===''?name+' 1RM cleared':name+' 1RM saved at '+Number(value).toFixed(2)+' lb')+(result?.offline?' — pending synchronization':'')}
+        : {type:'success',name,value,pending:Boolean(result?.offline),text:(value===''?name+' 1RM cleared':name+' 1RM saved at '+Number(value).toFixed(2)+' lb')+(result?.offline?' — pending synchronization':'')}
       setOneRmNotice(notice)
       setTimeout(()=>setOneRmNotice(current=>current===notice?null:current),2800)
     }
@@ -5308,7 +5308,7 @@ function App() {
             communitySharing={communitySharing} onCommunitySharingChange={changeCommunitySharing}
             progress={progress} lifts={lifts} formatWeight={formatWeight}
             programs={programs} dbNameToProgram={dbNameToProgram}
-            oneRepMaxes={oneRepMaxes} onSaveOneRm={(name,value)=>setOneRm(name,value,{notify:true})}
+            oneRepMaxes={oneRepMaxes} strengthPending={Boolean(pendingUpsertsForTable(session.user.id,'one_rep_maxes').length||pendingUpsertsForTable(session.user.id,'training_maxes').length)} onSaveOneRm={(name,value)=>setOneRm(name,value,{notify:true})}
             oneRmWeight={oneRmWeight} setOneRmWeight={setOneRmWeight}
             oneRmReps={oneRmReps} setOneRmReps={setOneRmReps}
             oneRmEstimate={oneRmEstimate} oneRmRounded={oneRmRounded}
