@@ -23,9 +23,12 @@ const decode=(data,dims,dict)=>{
  return text
 }
 const status=document.querySelector('#status')
-window.runOnnxProbe=async({repeats=5}={})=>{
+window.runOnnxProbe=async({repeats=5,policy='staged-per-scan'}={})=>{
  check(repeats>=1&&repeats<=10,'Invalid repeat count')
- const start=performance.now(),results=[],cycles=[]
+ check(['staged-per-scan','resident','staged-no-arena'].includes(policy),'Unknown policy')
+ const start=performance.now(),results=[],cycles=[],phases=[],resident={}
+ const mark=(phase,round,model)=>phases.push({at:Date.now(),phase,round,model,jsHeapBytes:memory()})
+ const options={executionProviders:['wasm'],graphOptimizationLevel:'all',...(policy==='staged-no-arena'?{enableCpuMemArena:false,enableMemPattern:false}:{})}
  const manifest=await load('manifest.json','json'),dictionary=await load('dictionary.json','json')
  const memory=()=>performance.memory?.usedJSHeapSize??null
  let peakJSHeap=memory()
@@ -37,13 +40,17 @@ window.runOnnxProbe=async({repeats=5}={})=>{
  // and teardown cost, not just warm inference. WASM may retain a high-water
  // allocation even after release, so memory reduction is not assumed.
  status.textContent='Running offline staged tensor parity'
+ try{
  for(let round=0;round<repeats;round++){
   const cycleStart=performance.now(),stages=[]
   for(const key of ['det','rec']){
    const m=manifest.models[key],initStart=performance.now()
    let session
    try{
-    session=await ort.InferenceSession.create(await load(m.file),{executionProviders:['wasm'],graphOptimizationLevel:'all'})
+    mark('before-init',round,key)
+    session=resident[key]??await ort.InferenceSession.create(await load(m.file),options)
+    if(policy==='resident')resident[key]=session
+    mark('after-init',round,key)
     const initMs=performance.now()-initStart
     sample()
     const stage={model:key,initMs,releaseMs:null}
@@ -72,19 +79,24 @@ window.runOnnxProbe=async({repeats=5}={})=>{
    }finally{input.dispose();for(const tensor of Object.values(outputs??{}))tensor.dispose()}
     }
    }finally{
-    if(session){
+    if(session&&policy!=='resident'){
+     mark('before-release',round,key)
      const t=performance.now()
      await session.release()
      stages.at(-1).releaseMs=performance.now()-t
+     mark('after-release',round,key)
      sample()
-    }
+    }else if(session){stages.at(-1).releaseMs=0;mark('retained',round,key)}
    }
   }
   cycles.push({round,stages,initMs:stages.reduce((n,s)=>n+s.initMs,0),elapsedMs:performance.now()-cycleStart})
  }
+ }finally{
+  for(const [key,session] of Object.entries(resident)){mark('before-final-release',repeats,key);await session.release();mark('after-final-release',repeats,key)}
+ }
  const coldInitMs=metadataInitMs+cycles[0].initMs
  status.textContent='Passed tensor parity'
- return {passed:true,coldInitMs,results,cycles,metadataInitMs,sessionPolicy:'staged-per-scan',
+ return {passed:true,coldInitMs,results,cycles,metadataInitMs,sessionPolicy:policy,sessionOptions:options,phases,
          peakJSHeapBytes:peakJSHeap,jsHeapExcludesWasm:true,scope:manifest.scope,userAgent:navigator.userAgent,
          resources:performance.getEntriesByType('resource').map(r=>r.name)}
 }

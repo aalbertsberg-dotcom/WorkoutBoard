@@ -1,9 +1,9 @@
 // Same probe runner for desktop Chromium and installed Android WebView.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {writeFileSync} from 'node:fs'
+import {readFileSync,writeFileSync} from 'node:fs'
 import {setTimeout as sleep} from 'node:timers/promises'
-const [url,output,platform='browser',rootPid]=process.argv.slice(2)
+const [url,output,platform='browser',rootPid,policy='staged-per-scan']=process.argv.slice(2)
 assert.ok(url&&output)
 let target
 for(let i=0;i<60;i++){
@@ -37,6 +37,9 @@ const evaluate=async expression=>{
  return r.result.value
 }
 const samples=[]
+let missedSamples=0
+assert.ok(['staged-per-scan','resident','staged-no-arena'].includes(policy),'Unknown session policy')
+if(platform==='browser')assert.ok(Number(rootPid)>0,'Missing Chromium root PID')
 function sample(){
  try{
   if(platform==='android'){
@@ -51,14 +54,24 @@ function sample(){
    })
    if(rows.length&&rows.every(r=>Number.isFinite(r.pssKiB)))samples.push({at:Date.now(),bytes:1024*rows.reduce((n,r)=>n+r.pssKiB,0),rows})
   }else{
-   const rows=execFileSync('ps',['-eo','pid=,ppid=,rss='],{encoding:'utf8'}).trim().split('\n').map(s=>s.trim().split(/\s+/).map(Number))
+   const rows=execFileSync('ps',['-eo','pid=,ppid=,rss=,comm='],{encoding:'utf8'}).trim().split('\n').map(s=>{const [pid,ppid,rss,name]=s.trim().split(/\s+/);return {pid:Number(pid),ppid:Number(ppid),psRssKiB:Number(rss),name}})
    const ids=new Set([Number(rootPid)])
    let changed=true
-   while(changed){changed=false;for(const [pid,ppid] of rows)if(ids.has(ppid)&&!ids.has(pid)){ids.add(pid);changed=true}}
-   const rss=rows.filter(([pid])=>ids.has(pid))
-   if(rss.length)samples.push({at:Date.now(),bytes:rss.reduce((n,r)=>n+r[2],0)*1024,processes:rss.length})
+   while(changed){changed=false;for(const r of rows)if(ids.has(r.ppid)&&!ids.has(r.pid)){ids.add(r.pid);changed=true}}
+   const tree=rows.filter(r=>ids.has(r.pid))
+   assert.ok(tree.some(r=>r.pid===Number(rootPid)),'Chromium root missing')
+   const measured=tree.map(r=>{
+    const data=readFileSync('/proc/'+r.pid+'/smaps_rollup','utf8')
+    const cmd=readFileSync('/proc/'+r.pid+'/cmdline','utf8')
+    const field=k=>Number(data.match(new RegExp('^'+k+':\\s+(\\d+)\\s+kB','m'))?.[1]??NaN)
+    const pssKiB=field('Pss'),rssKiB=field('Rss'),privateKiB=field('Private_Clean')+field('Private_Dirty')
+    assert.ok([pssKiB,rssKiB,privateKiB].every(Number.isFinite),'Incomplete smaps_rollup '+r.pid)
+    return {...r,role:cmd.match(/--type=([^\0 ]+)/)?.[1]??(r.pid===Number(rootPid)?'browser':'other'),pssKiB,rssKiB,privateKiB}
+   })
+   const sum=k=>1024*measured.reduce((n,r)=>n+r[k],0)
+   samples.push({at:Date.now(),bytes:sum('pssKiB'),rssBytes:sum('rssKiB'),legacyRssBytes:sum('psRssKiB'),privateBytes:sum('privateKiB'),rows:measured})
   }
- }catch(error){console.warn('Memory sample unavailable:',error.message)}
+ }catch(error){missedSamples++;console.warn('Memory sample unavailable:',error.message)}
 }
 let interval,report
 try{
@@ -71,19 +84,25 @@ try{
  for(let i=0;i<60;i++){try{ready=await evaluate("typeof window.runOnnxProbe==='function'")}catch{}if(ready)break;await sleep(500)}
  assert.ok(ready,'Local WASM probe failed to load')
  sample()
- const baseline=samples.at(-1)?.bytes??null
- interval=setInterval(sample,750)
- const result=await evaluate('window.runOnnxProbe({repeats:5})')
+ const baselineSample=samples.at(-1)
+ const baseline=baselineSample?.bytes??null
+ assert.ok(baseline>0,'Missing pre-inference baseline')
+ interval=setInterval(sample,platform==='browser'?250:750)
+ const result=await evaluate('window.runOnnxProbe('+JSON.stringify({repeats:5,policy})+')')
+ sample()
+ await sleep(2000) // Observe retained memory after final release, without forcing GC.
  clearInterval(interval);sample()
  const peak=samples.length?Math.max(...samples.map(s=>s.bytes)):null
+ const summarize=k=>{const values=samples.map(s=>s[k]).filter(Number.isFinite);const baseline=baselineSample?.[k]??null;const peak=values.length?Math.max(...values):null;return {baselineBytes:baseline,peakBytes:peak,deltaBytes:baseline!==null&&peak!==null?peak-baseline:null,finalBytes:samples.at(-1)?.[k]??null}}
+ const attribution={pss:summarize('bytes'),rss:summarize('rssBytes'),legacyRss:summarize('legacyRssBytes'),private:summarize('privateBytes')}
  const timings=Object.fromEntries(['det','rec'].map(k=>{const v=result.results.filter(r=>r.model===k).map(r=>r.inferenceMs);return [k,{count:v.length,meanMs:v.reduce((a,b)=>a+b,0)/v.length,maxMs:Math.max(...v)}]}))
  report={platform,...result,timings,baselineBytes:baseline,sampledPeakBytes:peak,deltaBytes:peak!==null&&baseline!==null?peak-baseline:null,
-         memoryMethod:platform==='android'?'sampled app plus WebView sandbox PSS (upper bound)':'sampled entire Chromium process-tree RSS (shared pages may be counted more than once)',
-         samples,external,failed}
+         memoryMethod:platform==='android'?'sampled app plus WebView sandbox PSS (upper bound)':'sampled Chromium process-tree PSS from smaps_rollup; RSS and private bytes retained for comparison',
+         attribution,missedSamples,samples,external,failed}
  console.log(JSON.stringify({...report,samples:undefined,results:undefined,resources:undefined},null,2))
  assert.equal(result.passed,true)
  assert.equal(result.results.length,25)
- assert.equal(result.sessionPolicy,'staged-per-scan')
+ assert.equal(result.sessionPolicy,policy)
  assert.equal(result.cycles.length,5)
  for(const cycle of result.cycles){
   assert.deepEqual(cycle.stages.map(s=>s.model),['det','rec'])
@@ -95,12 +114,18 @@ try{
  assert.ok(result.resources.every(u=>!/^https?:/.test(u)||new URL(u).origin===allowed),'Unexpected resource origin')
  assert.equal(failed.length,0,'Local request failure')
  assert.ok(samples.length>=2&&peak>0,'Missing process memory measurements')
+ if(platform==='browser'){
+  assert.ok(samples.every(s=>s.rows.some(r=>r.pid===Number(rootPid))), 'Missing root process sample')
+  assert.ok(samples.some(s=>s.rows.some(r=>r.role==='renderer')), 'Missing renderer sample')
+  assert.ok(samples.every(s=>Number.isFinite(s.rssBytes)&&Number.isFinite(s.privateBytes)), 'Missing RSS/private attribution')
+ }
  if(platform==='android')assert.ok(samples.some(s=>s.rows.some(r=>/sandboxed_process/i.test(r.name))),'No WebView renderer memory sample')
  // Diagnostic budgets for investigation, not release certification.
  report.provisionalBudget={coldInitUnder30s:result.coldInitMs<=30000&&result.cycles.every(c=>c.initMs<=30000),
    maxInferenceUnder10s:Object.values(timings).every(v=>v.maxMs<=10000),
    sampledDeltaUnder256MiB:report.deltaBytes!==null&&report.deltaBytes<=256*1024*1024}
  console.log('Provisional resource budget:',JSON.stringify(report.provisionalBudget))
+ console.log('Legacy RSS delta (diagnostic only):',attribution.legacyRss.deltaBytes)
  assert.ok(Object.values(report.provisionalBudget).every(Boolean),'Provisional resource budget exceeded')
 }finally{
  clearInterval(interval)
