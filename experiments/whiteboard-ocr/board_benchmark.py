@@ -153,11 +153,28 @@ def run(args):
     asset_bytes={name: {file: (args.models/name/file).stat().st_size for file in files} for name,files in hashes.items()}
     from paddleocr import TextDetection,TextRecognition
     start=time.perf_counter()
-    detector=TextDetection(model_name="PP-OCRv5_mobile_det",model_dir=str(args.models/"PP-OCRv5_mobile_det"),device="cpu")
-    recognizer=TextRecognition(model_name="en_PP-OCRv5_mobile_rec",model_dir=str(args.models/"en_PP-OCRv5_mobile_rec"),device="cpu")
+    # Explicit bounded detector resize and one CPU thread match the intended
+    # low-resource experiment. Keep model-defined DB score thresholds.
+    detector=TextDetection(model_name="PP-OCRv5_mobile_det",model_dir=str(args.models/"PP-OCRv5_mobile_det"),device="cpu",cpu_threads=1,limit_side_len=960,limit_type="max")
+    recognizer=TextRecognition(model_name="en_PP-OCRv5_mobile_rec",model_dir=str(args.models/"en_PP-OCRv5_mobile_rec"),device="cpu",cpu_threads=1)
     init=time.perf_counter()-start
     rows=[]
+    recognition_probe=[]
     for sample,full,region,reference in synthetic() if args.synthetic else corpus(args.manifest):
+        if args.synthetic:
+            # Independent recognition-only control, on the existing printed
+            # fixture. Use ink bounds within each band; no expected text is
+            # passed to inference. Report even if detector returns zero boxes.
+            raster=bgr(full)
+            for index,ref in enumerate(reference.splitlines()):
+                band=raster[index*140:(index+1)*140]
+                yy,xx=np.where(np.min(band,axis=2)<128)
+                if not len(xx):
+                    raise RuntimeError("Empty synthetic line")
+                crop=band[max(0,int(yy.min())-8):min(len(band),int(yy.max())+9),max(0,int(xx.min())-8):min(band.shape[1],int(xx.max())+9)].copy()
+                result=payload(recognizer.predict(input=crop,batch_size=1))
+                recognition_probe.append(dict(reference=ref,text=str(result["rec_text"]),confidence=float(result["rec_score"]),**score(ref,str(result["rec_text"]))))
+            print("Synthetic recognition-only control:",json.dumps(recognition_probe))
         for region_name,source in (("full-photo-target",full),("manual-region-target",region)):
             image=bgr(source)
             t=time.perf_counter()
@@ -189,10 +206,14 @@ def run(args):
         import psutil
         report["peak_process_rss_bytes"]=getattr(psutil.Process().memory_info(),"peak_wset",None)
     print(json.dumps({key:report[key] for key in ("weight_bytes","total_model_asset_bytes","peak_process_rss_bytes","model_init_seconds")},indent=2))
+    if args.synthetic:
+        report["recognition_only_probe"]=recognition_probe
+        print("Synthetic detector and recognition details:",json.dumps([dict(variant=r["variant"],detected_boxes=r["detected_boxes"],text=r["text"],lines=r["lines"]) for r in rows]))
     args.out.write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
     print(json.dumps(report["summary"],indent=2))
     if args.synthetic:
         assert len(rows)==4
+        assert len(recognition_probe)==3 and all(r["exact_numeric_sequence"] and r["char_edits"]==0 for r in recognition_probe), "Synthetic recognition-only control failed"
         assert all(r["exact_numeric_sequence"] and r["char_edits"]==0 for r in rows), "Synthetic printed detection/recognition failed"
 
 def main():

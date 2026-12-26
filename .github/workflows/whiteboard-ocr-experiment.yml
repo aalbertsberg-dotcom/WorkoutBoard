@@ -33,3 +33,11 @@ jobs:
           offline=(sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env HOME="$probe_home" XDG_CACHE_HOME="$probe_home/.cache" "$PWD/.venv/bin/python")
           "${offline[@]}" -m unittest -v test_board_benchmark.py
           "${offline[@]}" board_benchmark.py --models Models --synthetic --out results-synthetic.json
+      - name: Retain synthetic-only diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workset-ocr-synthetic-diagnostics
+          path: experiments/whiteboard-ocr/results-synthetic.json
+          if-no-files-found: ignore
+          retention-days: 7
