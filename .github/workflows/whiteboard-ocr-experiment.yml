@@ -98,7 +98,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        policy: [resident, staged-per-scan, staged-no-arena]
+        policy: [resident, resident-no-arena, resident-no-pattern, resident-basic-graph, resident-url-model, resident-combined]
     needs: onnx-export
     runs-on: ubuntu-24.04
     timeout-minutes: 15

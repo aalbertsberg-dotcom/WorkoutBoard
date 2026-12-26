@@ -38,7 +38,7 @@ const evaluate=async expression=>{
 }
 const samples=[]
 let missedSamples=0
-assert.ok(['staged-per-scan','resident','staged-no-arena'].includes(policy),'Unknown session policy')
+assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined'].includes(policy),'Unknown session policy')
 if(platform==='browser')assert.ok(Number(rootPid)>0,'Missing Chromium root PID')
 function sample(){
  try{
@@ -47,12 +47,23 @@ function sample(){
    // Includes non-probe WebViews if present: conservative sampled upper bound.
    const ps=execFileSync('adb',['shell','ps','-A','-o','PID,NAME'],{encoding:'utf8',timeout:10000})
    const processes=ps.split('\n').map(s=>s.trim().split(/\s+/)).filter(([pid,name])=>/^\d+$/.test(pid)&&(/^(com\.workset\.mobile)(:|$)/.test(name)||/webview.*sandboxed_process/i.test(name)))
+   assert.ok(processes.some(([,name])=>/^com\.workset\.mobile(:|$)/.test(name)),'Missing app process')
+   assert.ok(processes.some(([,name])=>/webview.*sandboxed_process/i.test(name)),'Missing WebView renderer')
    const rows=processes.map(([pid,name])=>{
-    const data=execFileSync('adb',['shell','dumpsys','meminfo','-s',pid],{encoding:'utf8',timeout:10000})
-    const pss=Number(data.match(/TOTAL PSS:\s*(\d+)/)?.[1]??NaN)
-    return {pid,name,pssKiB:pss}
+    // One meminfo call per PID, as before; full table adds private pages and RSS.
+    const data=execFileSync('adb',['shell','dumpsys','meminfo',pid],{encoding:'utf8',timeout:10000})
+    const pssKiB=Number(data.match(/TOTAL PSS:\s*(\d+)/)?.[1]??NaN)
+    const rssKiB=Number(data.match(/TOTAL RSS:\s*(\d+)/)?.[1]??NaN)
+    // Android 15 detail table columns begin Pss Total, Private Dirty, Private Clean.
+    const total=data.match(/^\s*TOTAL\s+(\d+)\s+(\d+)\s+(\d+)(?=\s|$)/m)
+    const privateDirtyKiB=Number(total?.[2]??NaN),privateCleanKiB=Number(total?.[3]??NaN)
+    const privateKiB=privateDirtyKiB+privateCleanKiB
+    assert.ok([pssKiB,rssKiB,privateKiB].every(Number.isFinite)&&pssKiB>0&&rssKiB>0,'Incomplete Android meminfo '+pid)
+    assert.equal(Number(total?.[1]),pssKiB,'Android detail/summary PSS mismatch '+pid)
+    return {pid,name,pssKiB,rssKiB,privateKiB,privateDirtyKiB,privateCleanKiB}
    })
-   if(rows.length&&rows.every(r=>Number.isFinite(r.pssKiB)))samples.push({at:Date.now(),bytes:1024*rows.reduce((n,r)=>n+r.pssKiB,0),rows})
+   const sum=k=>1024*rows.reduce((n,r)=>n+r[k],0)
+   samples.push({at:Date.now(),bytes:sum('pssKiB'),rssBytes:sum('rssKiB'),privateBytes:sum('privateKiB'),rows})
   }else{
    const rows=execFileSync('ps',['-eo','pid=,ppid=,rss=,comm='],{encoding:'utf8'}).trim().split('\n').map(s=>{const [pid,ppid,rss,name]=s.trim().split(/\s+/);return {pid:Number(pid),ppid:Number(ppid),psRssKiB:Number(rss),name}})
    const ids=new Set([Number(rootPid)])
@@ -89,17 +100,20 @@ try{
  assert.ok(baseline>0,'Missing pre-inference baseline')
  interval=setInterval(sample,platform==='browser'?250:750)
  const result=await evaluate('window.runOnnxProbe('+JSON.stringify({repeats:5,policy})+')')
+ const releaseObservedAt=Date.now()
  sample()
- await sleep(2000) // Observe retained memory after final release, without forcing GC.
+ const afterReleaseSample=samples.at(-1)
+ await sleep(platform==='browser'?5000:2000) // No forced GC; Android timing unchanged.
  clearInterval(interval);sample()
+ const finalSample=samples.at(-1)
  const peak=samples.length?Math.max(...samples.map(s=>s.bytes)):null
  const summarize=k=>{const values=samples.map(s=>s[k]).filter(Number.isFinite);const baseline=baselineSample?.[k]??null;const peak=values.length?Math.max(...values):null;return {baselineBytes:baseline,peakBytes:peak,deltaBytes:baseline!==null&&peak!==null?peak-baseline:null,finalBytes:samples.at(-1)?.[k]??null}}
  const attribution={pss:summarize('bytes'),rss:summarize('rssBytes'),legacyRss:summarize('legacyRssBytes'),private:summarize('privateBytes')}
  const timings=Object.fromEntries(['det','rec'].map(k=>{const v=result.results.filter(r=>r.model===k).map(r=>r.inferenceMs);return [k,{count:v.length,meanMs:v.reduce((a,b)=>a+b,0)/v.length,maxMs:Math.max(...v)}]}))
  report={platform,...result,timings,baselineBytes:baseline,sampledPeakBytes:peak,deltaBytes:peak!==null&&baseline!==null?peak-baseline:null,
          memoryMethod:platform==='android'?'sampled app plus WebView sandbox PSS (upper bound)':'sampled Chromium process-tree PSS from smaps_rollup; RSS and private bytes retained for comparison',
-         attribution,missedSamples,samples,external,failed}
- console.log(JSON.stringify({...report,samples:undefined,results:undefined,resources:undefined},null,2))
+         attribution,releaseObservedAt,postReleaseObservationMs:platform==='browser'?5000:2000,afterReleaseSample,finalSample,missedSamples,samples,external,failed}
+ console.log(JSON.stringify({...report,samples:undefined,results:undefined,resources:undefined,afterReleaseSample:undefined,finalSample:undefined},null,2))
  assert.equal(result.passed,true)
  assert.equal(result.results.length,25)
  assert.equal(result.sessionPolicy,policy)
@@ -119,7 +133,12 @@ try{
   assert.ok(samples.some(s=>s.rows.some(r=>r.role==='renderer')), 'Missing renderer sample')
   assert.ok(samples.every(s=>Number.isFinite(s.rssBytes)&&Number.isFinite(s.privateBytes)), 'Missing RSS/private attribution')
  }
- if(platform==='android')assert.ok(samples.some(s=>s.rows.some(r=>/sandboxed_process/i.test(r.name))),'No WebView renderer memory sample')
+ if(platform==='android'){
+  assert.ok(samples.every(s=>s.rows.some(r=>/sandboxed_process/i.test(r.name))),'Missing WebView renderer memory sample')
+  assert.ok(samples.every(s=>Number.isFinite(s.rssBytes)&&Number.isFinite(s.privateBytes)),'Missing Android RSS/private attribution')
+ }
+ assert.ok(finalSample?.at>=releaseObservedAt+(platform==='browser'?5000:2000),'Missing final post-release memory sample')
+ assert.equal(missedSamples,0,'Incomplete memory samples; repeat before selecting a runtime')
  // Diagnostic budgets for investigation, not release certification.
  report.provisionalBudget={coldInitUnder30s:result.coldInitMs<=30000&&result.cycles.every(c=>c.initMs<=30000),
    maxInferenceUnder10s:Object.values(timings).every(v=>v.maxMs<=10000),

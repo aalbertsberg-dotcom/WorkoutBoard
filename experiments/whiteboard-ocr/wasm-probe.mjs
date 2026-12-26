@@ -25,21 +25,24 @@ const decode=(data,dims,dict)=>{
 const status=document.querySelector('#status')
 window.runOnnxProbe=async({repeats=5,policy='staged-per-scan'}={})=>{
  check(repeats>=1&&repeats<=10,'Invalid repeat count')
- check(['staged-per-scan','resident','staged-no-arena'].includes(policy),'Unknown policy')
+ check(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined'].includes(policy),'Unknown policy')
  const start=performance.now(),results=[],cycles=[],phases=[],resident={}
  const mark=(phase,round,model)=>phases.push({at:Date.now(),phase,round,model,jsHeapBytes:memory()})
- const options={executionProviders:['wasm'],graphOptimizationLevel:'all',...(policy==='staged-no-arena'?{enableCpuMemArena:false,enableMemPattern:false}:{})}
+ const isResident=policy.startsWith('resident')
+ const combined=policy==='resident-combined'
+ const modelSource=policy==='resident-url-model'||combined?'url':'bytes'
+ const options={executionProviders:['wasm'],graphOptimizationLevel:policy==='resident-basic-graph'||combined?'basic':'all',
+  ...(policy==='resident-no-arena'||combined?{enableCpuMemArena:false}:{}),
+  ...(policy==='resident-no-pattern'||combined?{enableMemPattern:false}:{})}
+ const modelLoads=[]
  const manifest=await load('manifest.json','json'),dictionary=await load('dictionary.json','json')
  const memory=()=>performance.memory?.usedJSHeapSize??null
  let peakJSHeap=memory()
  const sample=()=>{const v=memory();if(v!==null)peakJSHeap=Math.max(peakJSHeap??0,v)}
  const metadataInitMs=performance.now()-start
- // Model sessions no longer overlap. Each repeated scan opens the detector,
- // processes both shapes, releases it, then opens the recognizer for all
- // three crops. Keep the same 25 parity checks and measure the extra init
- // and teardown cost, not just warm inference. WASM may retain a high-water
- // allocation even after release, so memory reduction is not assumed.
- status.textContent='Running offline staged tensor parity'
+ // Resident variants change one option at a time; combined is exploratory.
+ // Android retains the staged lifecycle. No fixture, tolerance or count changes.
+ status.textContent='Running offline tensor parity'
  try{
  for(let round=0;round<repeats;round++){
   const cycleStart=performance.now(),stages=[]
@@ -48,8 +51,15 @@ window.runOnnxProbe=async({repeats=5,policy='staged-per-scan'}={})=>{
    let session
    try{
     mark('before-init',round,key)
-    session=resident[key]??await ort.InferenceSession.create(await load(m.file),options)
-    if(policy==='resident')resident[key]=session
+    session=resident[key]
+    if(!session){
+     const url=new URL(m.file,location.href)
+     check(url.origin===location.origin,'Remote model forbidden')
+     let payload=modelSource==='url'?url.href:await load(m.file)
+     modelLoads.push({round,model:key,source:modelSource,bytes:modelSource==='bytes'?payload.byteLength:m.bytes,at:Date.now()})
+     try{session=await ort.InferenceSession.create(payload,options)}finally{payload=null}
+     if(isResident)resident[key]=session
+    }
     mark('after-init',round,key)
     const initMs=performance.now()-initStart
     sample()
@@ -79,7 +89,7 @@ window.runOnnxProbe=async({repeats=5,policy='staged-per-scan'}={})=>{
    }finally{input.dispose();for(const tensor of Object.values(outputs??{}))tensor.dispose()}
     }
    }finally{
-    if(session&&policy!=='resident'){
+    if(session&&!isResident){
      mark('before-release',round,key)
      const t=performance.now()
      await session.release()
@@ -92,11 +102,11 @@ window.runOnnxProbe=async({repeats=5,policy='staged-per-scan'}={})=>{
   cycles.push({round,stages,initMs:stages.reduce((n,s)=>n+s.initMs,0),elapsedMs:performance.now()-cycleStart})
  }
  }finally{
-  for(const [key,session] of Object.entries(resident)){mark('before-final-release',repeats,key);await session.release();mark('after-final-release',repeats,key)}
+  for(const [key,session] of Object.entries(resident)){mark('before-final-release',repeats,key);await session.release();delete resident[key];mark('after-final-release',repeats,key)}
  }
  const coldInitMs=metadataInitMs+cycles[0].initMs
  status.textContent='Passed tensor parity'
- return {passed:true,coldInitMs,results,cycles,metadataInitMs,sessionPolicy:policy,sessionOptions:options,phases,
+ return {passed:true,coldInitMs,results,cycles,metadataInitMs,sessionPolicy:policy,sessionOptions:options,modelSource,modelLoads,phases,
          peakJSHeapBytes:peakJSHeap,jsHeapExcludesWasm:true,scope:manifest.scope,userAgent:navigator.userAgent,
          resources:performance.getEntriesByType('resource').map(r=>r.name)}
 }
