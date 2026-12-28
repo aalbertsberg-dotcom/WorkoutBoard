@@ -11,7 +11,7 @@ create table workset_moderation_private.erasure_race_fixture(owner_id uuid, body
 insert into workset_deletion_private.requests(account_id,status,requested_at,purge_at,lease_token,lease_until)
 values('e184cafe-0000-4000-8000-000000000001','purging',now(),now(),'e184cafe-0000-4000-8000-000000000003',clock_timestamp()+interval '10 minutes');
 insert into workset_deletion_private.completion_notices(account_id) values('e184cafe-0000-4000-8000-000000000001');
-do $
+do $race_test$
 declare verification jsonb;
 begin
  verification:=public.workset_verify_erasure_references('e184cafe-0000-4000-8000-000000000001','e184cafe-0000-4000-8000-000000000003');
@@ -21,7 +21,7 @@ begin
  if not exists(select 1 from public.planned_workouts where id='81000000-0000-4000-8000-000000000001')
  or not exists(select 1 from public.training_sessions where planned_workout_id='81000000-0000-4000-8000-000000000001')
  then raise exception 'Earlier independent workout fixture missing';end if;
-end$;
+end $race_test$;
 SQL
 "${db[@]}" <<'SQL' &
 begin;
@@ -39,7 +39,7 @@ for i in {1..40}; do
 done
 [[ "$ready" == true ]]
 "${db[@]}" <<'SQL'
-do $$
+do $race_test$
 begin
  begin
   perform public.workset_complete_deletion_and_notice('e184cafe-0000-4000-8000-000000000001','e184cafe-0000-4000-8000-000000000003');
@@ -49,12 +49,12 @@ begin
  if not exists(select 1 from workset_deletion_private.requests where account_id='e184cafe-0000-4000-8000-000000000001' and status='purging')
  or not exists(select 1 from workset_deletion_private.completion_notices where account_id='e184cafe-0000-4000-8000-000000000001' and state='awaiting_erasure')
  then raise exception 'Failed finalization changed state';end if;
-end$$;
+end $race_test$;
 SQL
 wait "$holder"
 trap - EXIT
 "${db[@]}" <<'SQL'
-do $
+do $race_test$
 declare verification jsonb;
 begin
  verification:=public.workset_verify_erasure_references('e184cafe-0000-4000-8000-000000000001','e184cafe-0000-4000-8000-000000000003');
@@ -67,19 +67,19 @@ begin
  exception when check_violation then null;
  end;
  if not exists(select 1 from workset_moderation_private.erasure_race_fixture where owner_id='e184cafe-0000-4000-8000-000000000002') then raise exception 'Peer record lost';end if;
-end$$;
+end $race_test$;
 update workset_moderation_private.erasure_race_fixture set body='preserved peer record';
 begin isolation level repeatable read;
-do $$
+do $race_test$
 begin
  begin
   perform public.workset_complete_deletion_and_notice('e184cafe-0000-4000-8000-000000000001','e184cafe-0000-4000-8000-000000000003');
   raise exception 'Stale snapshot allowed';
  exception when sqlstate '25001' then null;
  end;
-end$$;
+end $race_test$;
 rollback;
-do $
+do $race_test$
 declare verification jsonb;
 begin
  verification:=public.workset_verify_erasure_references('e184cafe-0000-4000-8000-000000000001','e184cafe-0000-4000-8000-000000000003');
@@ -91,7 +91,7 @@ begin
  or not exists(select 1 from public.training_sessions where planned_workout_id='81000000-0000-4000-8000-000000000001')
  then raise exception 'Independent workout fixture was modified or removed';end if;
  if not exists(select 1 from workset_deletion_private.completion_notices where account_id='e184cafe-0000-4000-8000-000000000001' and state='not_applicable') or not exists(select 1 from workset_moderation_private.erasure_race_fixture where owner_id='e184cafe-0000-4000-8000-000000000002' and body='preserved peer record') then raise exception 'Completion or peer preservation failed';end if;
-end$$;
+end $race_test$;
 drop table workset_moderation_private.erasure_race_fixture;
 SQL
 echo 'PASS canonical completion concurrent writer refusal, committed residual refusal, stale snapshot refusal and safe retry'
