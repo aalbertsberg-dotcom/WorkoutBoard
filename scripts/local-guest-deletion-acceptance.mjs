@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {startGuestBridge} from './local-guest-deletion-bridge.mjs'
+import {prepareLocalErasure,finishLocalErasure} from './local-guest-erasure-provider.mjs'
 const key=process.env.WORKSET_LOCAL_ANON_KEY
 const base='http://127.0.0.1:54321'
 const headers={apikey:key,'Content-Type':'application/json'}
@@ -19,6 +20,7 @@ const server=await startGuestBridge()
 try{
  const a=await signup(),b=await signup(),c=await signup()
  for(const x of [a,b,c])assert.match(x.user.id,/^[0-9a-f-]{36}$/i)
+ const fixture=await prepareLocalErasure({a,b,c,sql})
  const tok=a.access_token,other=b.access_token
  assert.equal((await call(tok,{action:'status'})).body.status,'active')
  assert.equal((await call('invalid',{action:'guest_challenge'})).code,403)
@@ -39,5 +41,6 @@ try{
  assert.equal(sql("select count(*) from auth.users where id in ('"+a.user.id+"','"+b.user.id+"','"+c.user.id+"');"),'3')
  assert.equal(sql("select count(*) from workset_deletion_private.requests where status='purging';"),'1')
  assert.equal(sql('select count(*) from workset_deletion_private.final_erasure_authorizations;'),'0')
- console.log('PASS actual local anonymous Auth signup, exact token verification, owner-bound confirmation, replay and revoked session rejection; all synthetic Auth users retained')
+ console.log('PASS actual local anonymous Auth signup, exact token verification, owner-bound confirmation, replay and revoked session rejection; all synthetic Auth users retained before fulfillment')
+ await finishLocalErasure({a,b,c,sql,fixture})
 }finally{await new Promise(resolve=>server.close(resolve))}
