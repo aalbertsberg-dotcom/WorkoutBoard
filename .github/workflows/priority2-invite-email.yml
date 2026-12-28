@@ -42,7 +42,9 @@ jobs:
           persist-credentials: false
       - uses: supabase/setup-cli@v1
         with:
-          version: 2.75.0
+          # CLI 2.74.4+ local GoTrue JWT env regression (supabase/cli#4817).
+          # Known working local HS256 gateway pairing; production verify_jwt unchanged.
+          version: 2.72.7
       - uses: actions/setup-node@v6
         with:
           node-version: 22

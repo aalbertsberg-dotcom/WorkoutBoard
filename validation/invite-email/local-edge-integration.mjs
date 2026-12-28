@@ -18,6 +18,8 @@ async function create(label){
  assert.equal(created.ok,true,'Synthetic user creation HTTP '+created.http)
  const login=await api('/auth/v1/token?grant_type=password',{body:{email,password}})
  assert.equal(login.ok,true,'Synthetic sign in HTTP '+login.http)
+ const alg=JSON.parse(Buffer.from(login.data.access_token.split('.')[0],'base64url').toString()).alg
+ console.log('Synthetic Auth JWT algorithm: '+alg)
  return {id:login.data.user.id,token:login.data.access_token}
 }
 const rpc=(name,body,token)=>api('/rest/v1/rpc/'+name,{token,body})
