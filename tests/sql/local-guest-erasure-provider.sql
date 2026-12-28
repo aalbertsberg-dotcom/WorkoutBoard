@@ -29,18 +29,49 @@ create policy local_erasure_fixture_upload on storage.objects for insert to auth
  with check(bucket_id='workoutboard-progress' and split_part(name,'/',1)=auth.uid()::text and (select workset_deletion_gate.current_account_active()));
 create trigger workset_guard_canonical_hard_delete before delete on auth.users
  for each row execute function workset_deletion_private.guard_canonical_hard_delete();
+-- The previous least-privilege fixture deliberately preserves historical
+-- service_role DELETE grants. The current production catalog (Dec 28)
+-- denies SELECT/INSERT/UPDATE/DELETE on these five worker-related tables.
+-- Match that observed row-DML boundary here, AFTER the earlier ACL tests.
+-- No change to production or to earlier fixture expectations; no extra grants.
+revoke select,insert,update,delete on public.workset_chats,public.workset_chat_members,public.workset_chat_messages,public.program_groups,public.one_rep_max_history from service_role;
 -- Test-only grants on the two exact functions, never on private tables.
+-- Name each unexpected permission rather than hide the failing predicate.
 do $acl$
+declare role_name text; signature text; table_name text; privilege_name text;
 begin
- if has_function_privilege('anon','public.workset_erasure_worker_dispatch(text,uuid,uuid)','execute')
- or has_function_privilege('authenticated','public.workset_erasure_worker_dispatch(text,uuid,uuid)','execute')
- or has_function_privilege('service_role','public.workset_erasure_worker_dispatch(text,uuid,uuid)','execute')
- or has_function_privilege('service_role','workset_deletion_private.worker_dispatch(text,uuid,uuid)','execute')
- or has_table_privilege('service_role','workset_deletion_private.requests','SELECT,INSERT,UPDATE,DELETE')
- or has_table_privilege('service_role','public.workset_chats','SELECT,INSERT,UPDATE,DELETE')
- then raise exception 'Unexpected worker or table permission before isolated grant';end if;
+ foreach role_name in array array['anon','authenticated','service_role'] loop
+  foreach signature in array array['public.workset_erasure_worker_dispatch(text,uuid,uuid)','workset_deletion_private.worker_dispatch(text,uuid,uuid)'] loop
+   if has_function_privilege(role_name,signature,'execute') then
+    raise exception 'Unexpected pre-grant EXECUTE: % on %',role_name,signature;
+   end if;
+  end loop;
+ end loop;
+ foreach table_name in array array['workset_deletion_private.requests','public.workset_chats','public.workset_chat_members','public.workset_chat_messages','public.program_groups','public.one_rep_max_history'] loop
+  foreach privilege_name in array array['SELECT','INSERT','UPDATE','DELETE'] loop
+   if has_table_privilege('service_role',table_name,privilege_name) then
+    raise exception 'Unexpected pre-grant table access: service_role % on %',privilege_name,table_name;
+   end if;
+  end loop;
+ end loop;
 end $acl$;
 grant execute on function workset_deletion_private.worker_dispatch(text,uuid,uuid) to service_role;
 grant execute on function public.workset_erasure_worker_dispatch(text,uuid,uuid) to service_role;
+-- Assert the exact post-grant boundary, not merely successful GRANT.
+do $post_acl$
+declare table_name text; privilege_name text; signature text; role_name text;
+begin
+ foreach signature in array array['public.workset_erasure_worker_dispatch(text,uuid,uuid)','workset_deletion_private.worker_dispatch(text,uuid,uuid)'] loop
+  if not has_function_privilege('service_role',signature,'execute') then raise exception 'Service dispatcher unavailable: %',signature;end if;
+  foreach role_name in array array['anon','authenticated'] loop
+   if has_function_privilege(role_name,signature,'execute') then raise exception 'Unexpected dispatcher access: % on %',role_name,signature;end if;
+  end loop;
+ end loop;
+ foreach table_name in array array['workset_deletion_private.requests','public.workset_chats','public.workset_chat_members','public.workset_chat_messages','public.program_groups','public.one_rep_max_history'] loop
+  foreach privilege_name in array array['SELECT','INSERT','UPDATE','DELETE'] loop
+   if has_table_privilege('service_role',table_name,privilege_name) then raise exception 'Worker grant exposed table access: % on %',privilege_name,table_name;end if;
+  end loop;
+ end loop;
+end $post_acl$;
 notify pgrst,'reload schema';
 commit;
