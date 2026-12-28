@@ -18,6 +18,7 @@ on:
       - 'tests/sql/erasure-completion-race.sh'
       - 'supabase/functions/_shared/accountDeletionNotice.mjs'
       - 'docs/release-review/erasure-reference-verification-candidate.sql'
+      - 'docs/release-review/erasure-worker-dispatch-candidate.sql'
       - 'docs/release-review/guest-deletion-request-candidate.sql'
       - 'scripts/*guest-deletion*.mjs'
       - 'scripts/local-guest-erasure-provider.mjs'

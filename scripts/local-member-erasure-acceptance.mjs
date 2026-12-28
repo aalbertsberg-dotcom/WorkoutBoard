@@ -43,6 +43,14 @@ export async function testRegisteredMemberErasure({sql}){
  "insert into public.session_participants(session_id,user_id,joined_at) values("+q(session)+","+q(target)+",now()),("+q(session)+","+q(peer)+",now());"+
  "insert into public.session_results(session_id,user_id,workout,total_volume) values("+q(session)+","+q(target)+",'{}',10),("+q(session)+","+q(peer)+",'{}',25);"+
  "update public.training_sessions set shared_session_id="+q(session)+" where id in ("+fixture.historyIds.map(q).join(',')+");")
+ // Real parent cascades for a group chat and a direct conversation.
+ // The production retirement trigger requires the trusted service-role path.
+ const direct=randomUUID(),groupChat=randomUUID(),peerMessage=randomUUID(),targetMessage=randomUUID(),groupPeerMessage=randomUUID(),groupTargetMessage=randomUUID(),maxHistory=randomUUID()
+ const pair=[target,peer].sort().join(':')
+ sql("insert into public.workset_chats(id,kind,created_by,direct_pair,program_group_id) values("+q(direct)+",'direct',"+q(target)+",'"+pair+"',null),("+q(groupChat)+",'group',"+q(target)+",null,"+q(group)+");"+
+ "insert into public.workset_chat_members(chat_id,user_id,joined_at) values("+q(direct)+","+q(target)+",now()),("+q(direct)+","+q(peer)+",now()),("+q(groupChat)+","+q(target)+",now()),("+q(groupChat)+","+q(peer)+",now());"+
+ "insert into public.workset_chat_messages(id,chat_id,sender_user_id,body) values("+q(peerMessage)+","+q(direct)+","+q(peer)+",'Synthetic peer direct message'),("+q(targetMessage)+","+q(direct)+","+q(target)+",'Synthetic departing direct message'),("+q(groupPeerMessage)+","+q(groupChat)+","+q(peer)+",'Synthetic peer group message'),("+q(groupTargetMessage)+","+q(groupChat)+","+q(target)+",'Synthetic departing group message');"+
+ "insert into public.one_rep_max_history(id,user_id,changed_by) values("+q(maxHistory)+","+q(peer)+","+q(target)+");")
  const wodIds=[]
  for(const x of [a,b]){
   const handle=await req('/rest/v1/rpc/workset_username_friend',{token:x.access_token,method:'POST',body:{p_action:'ensure',p_username:null}})
@@ -111,7 +119,18 @@ export async function testRegisteredMemberErasure({sql}){
  assert.equal(sql("select count(*) from workset_username_private.handles where user_id="+q(peer)),'1')
  assert.equal(sql("select count(*) from public.workset_wod_templates where id="+q(wodIds[0])),'0')
  assert.equal(sql("select count(*) from public.workset_wod_templates where id="+q(wodIds[1])+" and user_id="+q(peer)),'1')
+ assert.equal(sql("select count(*) from public.workset_chats where id="+q(direct)+" and created_by="+q(peer)+" and direct_pair='deleted:'||id::text"),'1')
+ assert.equal(sql("select count(*) from public.workset_chats where id="+q(groupChat)+" and created_by="+q(peer)+" and program_group_id="+q(group)),'1')
+ assert.equal(sql("select count(*) from public.workset_chat_members where chat_id in ("+q(direct)+","+q(groupChat)+") and user_id="+q(peer)),'2')
+ assert.equal(sql("select count(*) from public.workset_chat_messages where id="+q(peerMessage)+" and sender_user_id="+q(peer)+" and body='Synthetic peer direct message'"),'1')
+ assert.equal(sql("select count(*) from public.workset_chat_messages where id="+q(groupPeerMessage)+" and sender_user_id="+q(peer)+" and body='Synthetic peer group message'"),'1')
+ assert.equal(sql("select count(*) from public.workset_chat_messages where id in ("+q(targetMessage)+","+q(groupTargetMessage)+")"),'0')
+ assert.equal(sql("select count(*) from public.one_rep_max_history where id="+q(maxHistory)+" and user_id="+q(peer)+" and changed_by is null"),'1')
+ // A retired direct conversation must not accept new contact, even from
+ // the surviving member. Test trigger itself via synthetic owner SQL.
+ sql("do $retired$ begin begin insert into public.workset_chat_messages(id,chat_id,sender_user_id,body) values(gen_random_uuid(),"+q(direct)+","+q(peer)+",'Synthetic later message'); raise exception 'Retired conversation accepted new message'; exception when insufficient_privilege then null; end; end $retired$;")
  assert.equal((await call(b,{action:'status'})).body.status,'active')
+ console.log('PASS group and retired direct chat preservation, departing message removal, peer max actor scrubbing, retired contact denial')
  console.log('PASS real verified member password reauthentication, schedule/restore/immediate request, shared group/session transfer, peer history/results/username/WOD preservation, pending completion email')
  // Exercise the real SQL notice leases and the actual mail adapter together.
  // Provider transport is intentionally injected: no live mail or credentials.

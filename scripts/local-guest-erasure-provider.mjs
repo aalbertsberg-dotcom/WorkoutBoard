@@ -66,52 +66,60 @@ export async function finishLocalErasure({a,b,c,sql,fixture}){
  // Only the exact known synthetic request is eligible. Fail before worker
  // operations if an unrelated request exists, rather than selecting a user.
  assert.equal(sql("select count(*) from workset_deletion_private.requests where status in ('scheduled','purging')"),'1')
- const call=(name,scope=null,action=null)=>{
-  const allow=['workset_deletion_claim','workset_deletion_worker','workset_capture_deletion_receipt','workset_prepare_shared_erasure','workset_scrub_erasure_actor_refs','workset_erasure_inventory','workset_authorize_final_erasure','workset_verify_erasure_references','workset_complete_deletion_and_notice']
-  if(!allow.includes(name))throw Error('Invalid test RPC')
-  let args=''
-  if(scope){
-   if(scope.accountId!==target)throw Error('Unexpected fixture owner')
-   args="'"+ownerId(scope.accountId)+"','"+ownerId(scope.leaseToken)+"'"
-   if(action){if(!['renew','retry'].includes(action))throw Error('Invalid worker action');args+=",'"+action+"'"}
-  }else if(name!=='workset_deletion_claim')throw Error('Missing scope')
-  return JSON.parse(sql('select coalesce(to_jsonb(public.'+name+'('+args+'))::text,\'null\');'))
+ // Real PostgREST service-role transport to the narrow candidate. No
+ // direct table grants or owner SQL for the worker's canonical transitions.
+ const endpoint='/rest/v1/rpc/workset_erasure_worker_dispatch'
+ const invoke=(action,scope=null,token=service)=>api(endpoint,{method:'POST',token,body:{p_action:action,p_account:scope?.accountId??null,p_token:scope?.leaseToken??null}})
+ const unauthorized=await invoke('claim',null,a.access_token)
+ assert.equal(unauthorized.ok,false,'Member could invoke erasure worker')
+ assert.equal((await invoke('claim',null,anon)).ok,false,'Anon could invoke erasure worker')
+ const wrongScope={accountId:target,leaseToken:randomUUID()}
+ assert.equal((await invoke('claim',wrongScope)).ok,false,'Claim accepted a caller-selected account')
+ assert.equal((await invoke('inventory',wrongScope)).ok,false,'Inventoried without live lease')
+ assert.equal((await invoke('arbitrary',wrongScope)).ok,false,'Unknown operation accepted')
+ assert.equal((await api('/rest/v1/rpc/workset_deletion_claim',{method:'POST',body:{}})).ok,false,'Raw canonical claim exposed')
+ const call=async(action,scope=null)=>{
+  if(scope&&scope.accountId!==target)throw Error('Unexpected fixture owner')
+  if(!scope&&action!=='claim')throw Error('Missing worker scope')
+  const r=await invoke(action,scope)
+  if(!r.ok)throw Error('Local worker dispatch '+action+' failed: '+r.status)
+  return r.response.json()
  }
- const inventory=s=>call('workset_erasure_inventory',s)
+ const inventory=s=>call('inventory',s)
  let removed=0,deleted=0
  const diagnostics=[]
- // Test transport mirrors canonical adapter but does not relax its deployed
- // staging URL guard. Provider calls use real loopback API; no mock deletion.
+ // Real loopback worker RPC, Auth and Storage calls; production adapter's
+ // retired staging guard remains unchanged. Request setup still uses owner SQL.
  const deps={
   assertReady:async()=>{assertLocal();return true},
-  claim:async()=>{const job=call('workset_deletion_claim');if(job?.accountId!==target)throw Error('Unexpected claim');return job},
-  renew:async s=>call('workset_deletion_worker',s,'renew')?.status==='purging',
-  ensureCompletionReceipt:async s=>call('workset_capture_deletion_receipt',s),
+  claim:async()=>{const job=await call('claim');if(job?.accountId!==target)throw Error('Unexpected claim');return job},
+  renew:async s=>(await call('renew',s))?.status==='purging',
+  ensureCompletionReceipt:async s=>call('receipt',s),
   prepareSharedErasure:async s=>{
-   const p=call('workset_prepare_shared_erasure',s)
-   return ['groupsTransferred','sessionsTransferred','chatsTransferred','directPairsScrubbed','actorNotificationsRemoved'].every(k=>Number.isSafeInteger(p?.[k])&&p[k]>=0)&&Number.isSafeInteger(call('workset_scrub_erasure_actor_refs',s))
+   const p=await call('prepare',s)
+   return ['groupsTransferred','sessionsTransferred','chatsTransferred','directPairsScrubbed','actorNotificationsRemoved'].every(k=>Number.isSafeInteger(p?.[k])&&p[k]>=0)&&Number.isSafeInteger(await call('scrub',s))
   },
-  listOwnedObjects:async s=>inventory(s).objects,
+  listOwnedObjects:async s=>(await inventory(s)).objects,
   removeObjects:async(s,{bucket,paths})=>{
    if(s.accountId!==target||bucket!==PROGRESS_BUCKET||paths.length!==1||paths[0]!==objectPath(target))return false
-   if(!inventory(s).objects.some(o=>o.bucket===bucket&&o.path===paths[0]))return false
+   if(!(await inventory(s)).objects.some(o=>o.bucket===bucket&&o.path===paths[0]))return false
    const r=await api('/storage/v1/object/'+bucket,{method:'DELETE',body:{prefixes:paths}})
    if(r.ok)removed++
    return r.ok
   },
-  authState:async s=>inventory(s).authPresent===true?'present':inventory(s).authPresent===false?'absent':null,
+  authState:async s=>{const state=await inventory(s);return state?.authPresent===true?'present':state?.authPresent===false?'absent':null},
   authorizeFinalDeletion:async s=>{
-   if(s.accountId!==target||!inventory(s).authPresent)return false
+   if(s.accountId!==target||!(await inventory(s)).authPresent)return false
    const r=await api(authPath(target),{method:'PUT',body:{ban_duration:'8760h'}})
    if(!r.ok)return false
    const user=await r.response.json()
    if(user.id!==target)return false
-   return call('workset_authorize_final_erasure',s)
+   return call('authorize',s)
   },
   hardDeleteAuth:async s=>{if(s.accountId!==target)return false;const r=await hardDelete(target);if(r.ok)deleted++;return r.ok},
-  verifyErasure:async s=>call('workset_verify_erasure_references',s)?.ok===true,
-  completeAndEnqueueNotice:async s=>call('workset_complete_deletion_and_notice',s),
-  retry:async s=>Boolean(call('workset_deletion_worker',s,'retry')),
+  verifyErasure:async s=>(await call('verify',s))?.ok===true,
+  completeAndEnqueueNotice:async s=>call('complete',s),
+  retry:async s=>Boolean(await call('retry',s)),
   reportDiagnostic:d=>diagnostics.push(d.stage)
  }
  const result=await processAccountErasure(deps)
@@ -148,6 +156,7 @@ export async function finishLocalErasure({a,b,c,sql,fixture}){
  assert.equal(count(sql,'public.planned_workouts','user_id',target),0)
  assert.equal(count(sql,'public.planned_workouts','user_id',survivor),1)
  assert.equal(await deps.assertReady(),true)
- const again=call('workset_deletion_claim');assert.equal(again,null)
+ const again=await call('claim');assert.equal(again,null)
+ console.log('PASS real service-role dispatch, denied guest/member/anon/wrong lease and raw claim; no direct table grants')
  console.log(verified?'PASS registered member Auth/Storage deletion, peer preservation, stale replay and pending completion notice':'PASS local real Auth hard delete, Storage API removal, guarded unauthorized deletion, owned workout cascades, surviving guest and media, stale replay denial and guest receipt')
 }
