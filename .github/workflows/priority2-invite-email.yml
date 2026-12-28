@@ -33,3 +33,84 @@ jobs:
       - name: Destroy isolated container
         if: always()
         run: docker rm -f workset-invite-pg || true
+  edge-postgrest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.75.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Start unlinked local Supabase with exact candidate and synthetic mail redirect
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/workset-invite-integration"
+          cd "$RUNNER_TEMP/workset-invite-integration"
+          supabase init
+          sed -i 's/^major_version = .*/major_version = 17/' supabase/config.toml
+          sed -i 's/^enable_anonymous_sign_ins = .*/enable_anonymous_sign_ins = true/' supabase/config.toml
+          sed -i 's/^enable_confirmations = .*/enable_confirmations = false/' supabase/config.toml
+          mkdir -p supabase/functions/workset-invite-email
+          cp "$GITHUB_WORKSPACE/supabase/functions/workset-invite-email/index.ts" supabase/functions/workset-invite-email/candidate.ts
+          cp "$GITHUB_WORKSPACE/supabase/functions/workset-invite-email/delivery.mjs" supabase/functions/workset-invite-email/
+          cp "$GITHUB_WORKSPACE/validation/invite-email/edge-local-wrapper.ts" supabase/functions/workset-invite-email/index.ts
+          printf '\n[functions.workset-invite-email]\nverify_jwt = true\n' >> supabase/config.toml
+          printf 'WORKSET_LOCAL_INVITE_TEST=true\nRESEND_API_KEY=synthetic-only\nWORKSET_EMAIL_FROM=workset@example.invalid\nWORKSET_APP_URL=https://example.invalid/\n' > supabase/functions/.env
+          cmp "$GITHUB_WORKSPACE/supabase/functions/workset-invite-email/index.ts" supabase/functions/workset-invite-email/candidate.ts
+          cmp "$GITHUB_WORKSPACE/supabase/functions/workset-invite-email/delivery.mjs" supabase/functions/workset-invite-email/delivery.mjs
+          supabase start
+      - name: Prepare local Auth owner and apply scoped RPCs to disposable stack only
+        run: |
+          set -euo pipefail
+          db=supabase_db_workset-invite-integration
+          docker inspect "$db" >/dev/null
+          docker exec "$db" sh -ec 'test -n "$POSTGRES_PASSWORD"; export PGPASSWORD="$POSTGRES_PASSWORD"; exec psql -X -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -c "GRANT supabase_auth_admin TO postgres;"'
+          export PGPASSWORD=postgres
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f validation/invite-email/local-stack-fixture.sql
+          # Cross-request visibility requires local DDL transactions to finish.
+          # This is an unlinked, disposable synthetic DB, not the original rollback SQL.
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f validation/invite-email/invite-email-scoped-rpc-REVIEW.sql
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload config'; NOTIFY pgrst,'reload schema';"
+          sleep 3
+      - name: Start controlled SMTP receiver bridge in local Docker network
+        run: |
+          set -euo pipefail
+          db=supabase_db_workset-invite-integration
+          net="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$db")"
+          test -n "$net"
+          mail="$(docker ps --format '{{.Names}}' | grep -E '^supabase_(inbucket|mailpit)_workset-invite-integration$')"
+          test -n "$mail"
+          docker run --rm -d --name workset-invite-sink --network "$net" -p 127.0.0.1:18787:8787 -e "MAIL_SINK_SMTP_HOST=$mail" -v "$GITHUB_WORKSPACE/validation/invite-email/mail-sink.py:/app/mail-sink.py:ro" python:3.12-alpine python /app/mail-sink.py
+          for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:18787/state >/dev/null; then break; fi; sleep 1; done
+          curl -fsS http://127.0.0.1:18787/state >/dev/null
+          curl -fsS http://127.0.0.1:54324/api/v1/messages >/dev/null
+      - name: Exercise actual Edge, Auth, PostgREST and local mailbox
+        run: |
+          set -euo pipefail
+          mkdir -p edge-verification-output
+          cd "$RUNNER_TEMP/workset-invite-integration"
+          key="$(supabase status -o env | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')"
+          service="$(supabase status -o env | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p')"
+          test -n "$key" && test -n "$service"
+          echo "::add-mask::$key"
+          echo "::add-mask::$service"
+          cd "$GITHUB_WORKSPACE"
+          WORKSET_SYNTHETIC_INVITE_TEST=true WORKSET_LOCAL_ANON_KEY="$key" WORKSET_LOCAL_SERVICE_ROLE_KEY="$service" node validation/invite-email/local-edge-integration.mjs 2>&1 | tee edge-verification-output/verification.txt
+      - name: Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: priority2-invite-edge-integration
+          path: edge-verification-output/
+          if-no-files-found: warn
+      - name: Destroy all disposable resources
+        if: always()
+        run: |
+          docker rm -f workset-invite-sink || true
+          cd "$RUNNER_TEMP/workset-invite-integration"
+          supabase stop --no-backup
