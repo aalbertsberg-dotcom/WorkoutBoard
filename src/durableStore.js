@@ -24,9 +24,13 @@ const openDatabase=()=>{
   return openPromise
 }
 
+const ratingPrefix='workset:workout-feelings:v1:'
+const ratingOwner=key=>typeof key==='string'&&key.startsWith(ratingPrefix)?key.slice(ratingPrefix.length):null
 const operate=async (mode,key,value)=>{
   const db=await openDatabase()
   if(!db)return {ok:false,value:null}
+  const owner=ratingOwner(key)
+  if(mode==='write'&&owner&&(deletedDraftOwners.has(owner)||erasedOnDevice(owner)))return {ok:false,value:null}
   try{
     return await new Promise(resolve=>{
       const tx=db.transaction(STORE,mode==='read'?'readonly':'readwrite')
@@ -44,7 +48,12 @@ const operate=async (mode,key,value)=>{
   }catch{return {ok:false,value:null}}
 }
 
-export const durableRead=async key=>(await operate('read',key)).value
+export const durableRead=async key=>{
+ const owner=ratingOwner(key)
+ if(owner&&(deletedDraftOwners.has(owner)||erasedOnDevice(owner)))return null
+ const result=await operate('read',key)
+ return owner&&(deletedDraftOwners.has(owner)||erasedOnDevice(owner))?null:result.value
+}
 export const durableWrite=async(key,value)=>(await operate('write',key,value)).ok
 export const durableDelete=async key=>(await operate('delete',key)).ok
 
@@ -157,7 +166,7 @@ export async function purgeDeletedAccountDurableDrafts({userId,confirmedDeletedU
  const db=await openDatabase()
  if(!db)return {removed:0,complete:false}
  try{
-  return await new Promise(resolve=>{
+  const drafts=await new Promise(resolve=>{
    let removed=0
    const tx=db.transaction(STORE,'readwrite')
    const request=tx.objectStore(STORE).openCursor(IDBKeyRange.bound(prefix,prefix+'\uffff'))
@@ -176,5 +185,14 @@ export async function purgeDeletedAccountDurableDrafts({userId,confirmedDeletedU
    tx.onerror=()=>resolve({removed:0,complete:false})
    tx.onabort=()=>resolve({removed:0,complete:false})
   })
+  if(!drafts.complete)return drafts
+  // A single exact account rating record is stored beside workout drafts.
+  // Read and delete through the raw internal operation; public reads are fenced.
+  const key=ratingPrefix+userId
+  const before=await operate('read',key)
+  if(!before.ok)return {removed:drafts.removed,complete:false}
+  const removed=await operate('delete',key)
+  const after=await operate('read',key)
+  return {removed:drafts.removed+(before.value!==null&&removed.ok?1:0),complete:removed.ok&&after.ok&&after.value===null}
  }catch{return {removed:0,complete:false}}
 }

@@ -1,3 +1,4 @@
+import {erasedOnDevice} from './deviceErasure.js'
 // Crash recovery is intentionally narrower than the signed-in account backup.
 // No cached social data, session tokens, arbitrary localStorage entries or
 // ownerless legacy drafts may be exported from the crash screen.
@@ -8,7 +9,7 @@ const parse=(raw,fallback=null)=>{try{return JSON.parse(raw)||fallback}catch{ret
 const keyFor=(owner,id)=>'workset-local-draft-v2:'+owner+':'+id
 const personalTables=new Set(['planned_workouts','training_sessions','workout_logs','nutrition_preferences','nutrition_foods','nutrition_entries','hydration_entries','body_measurements','training_goals','one_rep_maxes','training_maxes','user_program_tracking','workout_templates','exercise_substitutions','whiteboard_notes','whiteboard_drawings'])
 export function buildLocalRecovery({owner,storage,queue=[],durableDrafts=[],now=new Date().toISOString()}={}){
- if(!owner||!storage)throw Error('Sign in to recover local workout data.')
+ if(!owner||!storage||erasedOnDevice(owner,storage))throw Error('Sign in to recover local workout data.')
  const session=parse(storage.getItem('workset-offline-session-v1'))
  if(session?.user?.id!==owner)throw Error('Reload and sign in to recover your account data.')
  const entries={}
