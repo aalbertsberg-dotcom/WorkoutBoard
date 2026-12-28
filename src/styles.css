@@ -10552,3 +10552,66 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .quick-sync-recovery .sync-version-pair>div{padding:10px;border:1px solid #465b74;border-radius:10px;background:#142235;overflow-wrap:anywhere}
 .quick-sync-recovery .nutrition-review-alert{display:grid;gap:12px}
 .quick-sync-recovery button{min-height:44px}
+
+/* Stable alternating exercise identity. Selection changes intensity, not hue.
+   Keep completion checkmarks and timer behavior independent of card accents.
+   Scope to the planned/free workout runner; do not recolor legacy Classic rows. */
+.app .flex-exercise.exercise-accent-a{
+ --exercise-card-idle:linear-gradient(135deg,#294436,#23372f);
+ --exercise-card-active:linear-gradient(135deg,#385b43,#2a4637);
+ --exercise-card-done:linear-gradient(135deg,#24392e,#1f3028);
+ --exercise-border:#648c70;
+ --exercise-highlight:#a1d69b;
+ --exercise-ink:#e0f5d9;
+ --exercise-panel:#203b2c;
+ --exercise-set:#2e4d36;
+}
+.app .flex-exercise.exercise-accent-b{
+ --exercise-card-idle:linear-gradient(135deg,#42334f,#352b42);
+ --exercise-card-active:linear-gradient(135deg,#604975,#49385e);
+ --exercise-card-done:linear-gradient(135deg,#392d46,#302639);
+ --exercise-border:#9279aa;
+ --exercise-highlight:#c8afea;
+ --exercise-ink:#f0e4ff;
+ --exercise-panel:#30243e;
+ --exercise-set:#4a385f;
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b),
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b):not(.current-exercise):not(.done):nth-child(even){
+ background:var(--exercise-card-idle);
+ border-color:var(--exercise-border)!important;
+ border-left:3px solid var(--exercise-border)!important;
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b).done{
+ background:var(--exercise-card-done);
+ border-color:var(--exercise-border)!important;
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b).current-exercise:not(.done){
+ background:var(--exercise-card-active);
+ border-color:var(--exercise-highlight)!important;
+ border-left:3px solid var(--exercise-highlight)!important;
+ box-shadow:0 0 0 1px var(--exercise-highlight)!important;
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b).current-exercise .exercise-name-line>strong{
+ color:var(--exercise-ink);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .exercise-current-label{
+ display:inline-flex;align-items:center;font-size:11px;font-weight:800;
+ padding:3px 7px;line-height:1.2;border-radius:999px;white-space:nowrap;
+ color:var(--exercise-ink);background:var(--exercise-panel);
+ border:1px solid var(--exercise-highlight);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b).tappable-exercise:focus-visible{
+ outline-color:var(--exercise-highlight);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .current-set-panel{
+ background:var(--exercise-panel);border-color:var(--exercise-border);
+ border-left:3px solid var(--exercise-highlight);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .set-progress-button.current-set:not(.done){
+ background:var(--exercise-set);border-color:var(--exercise-highlight)!important;
+ box-shadow:0 0 0 1px var(--exercise-highlight);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .set-progress-button.current-set:not(.done) strong{
+ color:var(--exercise-ink);
+}

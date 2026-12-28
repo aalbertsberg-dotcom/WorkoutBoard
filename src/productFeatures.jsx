@@ -1308,12 +1308,13 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
         role={cardActivatable?'button':undefined}
         tabIndex={cardActivatable?0:undefined}
         aria-label={cardActivatable?`Work on ${item.name}`:undefined}
+        aria-current={i===focusedExerciseIndex?'true':undefined}
         onClick={activateFromCard}
         onKeyDown={e=>{if(e.target===e.currentTarget&&cardActivatable&&(e.key==='Enter'||e.key===' ')){e.preventDefault();activateExercise(i,null,{scroll:false})}}}
       >
         <div className="flex-exercise-title">
           <div>
-            <div className="exercise-name-line"><strong>{item.name}</strong>{pair&&<span className="superset-badge" title={'Paired with '+workout.exercises[pair.partnerIndex].name}>Superset {pair.badge}</span>}{isPR&&<b className="pr-mini">PR</b>}<ExerciseHelp userId={planned.user_id} name={item.name} prescription={humanPrescription(item.prescription)} alternatives={Array.isArray(item.alternatives)?item.alternatives:plannedAlternatives(item.name)}/></div>
+            <div className="exercise-name-line"><strong>{item.name}</strong>{i===focusedExerciseIndex&&<span className="exercise-current-label">Current</span>}{pair&&<span className="superset-badge" title={'Paired with '+workout.exercises[pair.partnerIndex].name}>Superset {pair.badge}</span>}{isPR&&<b className="pr-mini">PR</b>}<ExerciseHelp userId={planned.user_id} name={item.name} prescription={humanPrescription(item.prescription)} alternatives={Array.isArray(item.alternatives)?item.alternatives:plannedAlternatives(item.name)}/></div>
             <span className="exercise-plan-line">{humanPrescription(item.prescription)}{rest?' · '+(rest<120?rest+' sec':rest/60+' min')+' rest':''}</span>
             {item.setProgress?.some(set=>Number(set.tm_offset)>0)&&
               <small className="program-increment-indicator">

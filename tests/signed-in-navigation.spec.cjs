@@ -2726,6 +2726,23 @@ test('Batch B superset alternates separate cards and preserves workout history',
  await expect(press.locator('.superset-badge')).toHaveText('Superset A1')
  await expect(row.locator('.superset-badge')).toHaveText('Superset A2')
  const panel=card=>card.locator('.current-set-panel')
+ const assertAccent=async(card,family,active)=>{
+  await expect(card).toHaveClass(new RegExp('exercise-accent-'+family))
+  const green=family==='a'
+  await expect(card).toHaveCSS('border-left-color',green?(active?'rgb(161, 214, 155)':'rgb(100, 140, 112)'):(active?'rgb(200, 175, 234)':'rgb(146, 121, 170)'))
+  await expect(card).toHaveCSS('background-image',green
+   ?(active?/rgb\(56, 91, 67\)/:/rgb\(41, 68, 54\)/)
+   :(active?/rgb\(96, 73, 117\)/:/rgb\(66, 51, 79\)/))
+  if(active){
+   await expect(card).toHaveAttribute('aria-current','true')
+   await expect(card.locator('.exercise-current-label')).toHaveText('Current')
+  }else{
+   await expect(card).not.toHaveAttribute('aria-current','true')
+   await expect(card.locator('.exercise-current-label')).toHaveCount(0)
+  }
+ }
+ await assertAccent(press,'a',true)
+ await assertAccent(row,'b',false)
  for(let i=1;i<=3;i++){
    await expect(panel(press).getByRole('heading',{name:'Set '+i+' of 4'})).toBeVisible()
    await panel(press).locator('.current-set-weight input').first().fill(String(100+i))
@@ -2733,12 +2750,18 @@ test('Batch B superset alternates separate cards and preserves workout history',
    await expect(panel(row)).toHaveCount(0)
    await panel(press).getByRole('button',{name:'Complete Set '+i,exact:true}).click()
    await expect(panel(row).getByRole('heading',{name:'Set '+i+' of 3'})).toBeVisible()
+   await assertAccent(press,'a',false)
+   await assertAccent(row,'b',true)
    await expect(panel(row)).toBeInViewport({ratio:.8})
    await expect(page.locator('.header-timer-live')).toContainText(/Rest/i)
    await panel(row).getByRole('button',{name:'Complete Set '+i,exact:true}).click()
+   await assertAccent(press,'a',true)
+   if(i<3)await assertAccent(row,'b',false)
  }
  await expect(panel(press).getByRole('heading',{name:'Set 4 of 4'})).toBeVisible()
  await expect(row.locator('.set-progress-button.done')).toHaveCount(3)
+ await expect(row).toHaveCSS('background-image',/rgb\(57, 45, 70\)/)
+ await expect(row).toHaveCSS('border-left-color','rgb(146, 121, 170)')
  await expect(panel(row)).toHaveCount(0)
  await panel(press).locator('.current-set-weight input').first().fill('104')
  await panel(press).getByRole('button',{name:'Complete Set 4',exact:true}).click()
