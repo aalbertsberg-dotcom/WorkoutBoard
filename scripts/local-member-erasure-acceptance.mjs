@@ -1,3 +1,4 @@
+import {localDeletionRPC,requireLocalDeletionRPC} from './local-deletion-service-rpc.mjs'
 import {processDeletionNotice,createResendDeletionSender} from '../supabase/functions/_shared/accountDeletionNotice.mjs'
 // Registered account lifecycle, ONLY after the disposable guest gate passes.
 import assert from 'node:assert/strict'
@@ -60,15 +61,23 @@ export async function testRegisteredMemberErasure({sql}){
  }
  // Reuse the real server request adapter with a test-only owner SQL transport.
  // Explicit allowlist, exact validated UUIDs, fixed actions. No grants needed.
- const serviceClient={rpc:async(name,args)=>{
-  if(!['workset_deletion_session_valid','workset_deletion_allow_attempt','workset_deletion_request_for_session'].includes(name))throw Error('Unexpected request RPC')
-  let values=q(args.p_account)+','+q(args.p_session)
-  if(name==='workset_deletion_request_for_session'){
-   if(!['status','schedule','restore','delete_now'].includes(args.p_action))throw Error('Unexpected action')
-   values+=",'"+args.p_action+"'"
-  }
-  return {data:JSON.parse(sql('select to_jsonb(public.'+name+'('+values+'))::text')),error:null}
- }}
+ // Actual service-role PostgREST request transport. Raw private tables remain inaccessible.
+ const serviceClient={rpc:localDeletionRPC}
+ const sessionId=JSON.parse(Buffer.from(a.access_token.split('.')[1],'base64url').toString()).session_id
+ assert.match(sessionId,uuid)
+ for(const token of [a.access_token,key]){
+  for(const [name,args] of [
+   ['workset_deletion_session_valid',{p_account:target,p_session:sessionId}],
+   ['workset_deletion_allow_attempt',{p_account:target,p_session:sessionId}],
+   ['workset_deletion_request_for_session',{p_account:target,p_session:sessionId,p_action:'delete_now'}],
+   ['workset_guest_deletion_dispatch',{p_account:target,p_session:sessionId,p_action:'challenge',p_digest:'0'.repeat(64)}],
+   ['workset_claim_deletion_notice',{}],
+   ['workset_finish_deletion_notice',{p_notice:randomUUID(),p_token:randomUUID(),p_outcome:'sent'}]
+  ])assert.ok((await localDeletionRPC(name,args,token)).error,'Client accessed server-only RPC '+name)
+ }
+ assert.equal(await requireLocalDeletionRPC('workset_deletion_session_valid',{p_account:peer,p_session:sessionId}),false)
+ assert.ok((await localDeletionRPC('workset_deletion_request_for_session',{p_account:peer,p_session:sessionId,p_action:'delete_now'})).error)
+ console.log('PASS request/notice server RPC boundary and foreign session rejection through PostgREST')
  const authVerifier={auth:{getUser:async token=>{
   const r=await req('/auth/v1/user',{token})
   return r.ok?{data:{user:r.data},error:null}:{data:null,error:true}
@@ -150,7 +159,7 @@ export async function testRegisteredMemberErasure({sql}){
  const noticeDeps={
   assertReady:async()=>process.env.WORKSET_SYNTHETIC_ERASURE_TEST==='true',
   claim:async()=>{
-   const job=JSON.parse(sql("select coalesce(public.workset_claim_deletion_notice()::text,'null')"))
+   const job=await requireLocalDeletionRPC('workset_claim_deletion_notice')
    if(job!==null&&job.noticeId!==noticeId)throw Error('Unexpected synthetic notice')
    return job
   },
@@ -158,7 +167,7 @@ export async function testRegisteredMemberErasure({sql}){
   finish:async x=>{
    assert.equal(x.noticeId,noticeId)
    assert.ok(['sent','retry','undelivered'].includes(x.outcome))
-   return sql("select public.workset_finish_deletion_notice("+q(x.noticeId)+","+q(x.leaseToken)+",'"+x.outcome+"')")==='t'
+   return requireLocalDeletionRPC('workset_finish_deletion_notice',{p_notice:x.noticeId,p_token:x.leaseToken,p_outcome:x.outcome})
   }
  }
  assert.deepEqual(await processDeletionNotice(noticeDeps),{status:'retry'})
@@ -170,5 +179,5 @@ export async function testRegisteredMemberErasure({sql}){
  assert.equal(calls.length,2);assert.equal(calls[0],calls[1])
  assert.equal(sql("select count(*) from workset_deletion_private.completion_notices where account_id="+q(target)+" and state='sent' and recipient_email is null and lease_token is null and finished_at is not null"),'1')
  assert.deepEqual(await processDeletionNotice(noticeDeps),{status:'idle'})
- console.log('PASS canonical notice SQL lease, retry, stable provider key, synthetic acceptance, recipient removal and no repeat claim')
+ console.log('PASS canonical notice service-role API lease, retry, stable provider key, synthetic acceptance, recipient removal and no repeat claim')
 }

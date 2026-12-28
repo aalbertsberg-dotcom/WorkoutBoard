@@ -1,5 +1,6 @@
 \set ON_ERROR_STOP on
 \ir ../../docs/release-review/erasure-worker-dispatch-candidate.sql
+\ir ../../docs/release-review/deletion-request-notice-boundary-candidate.sql
 -- ONLY in disposable local CI, after the full request/ACL suites.
 -- Fixture shapes are deliberately partial; install selected production-like
 -- cascade relationships, not a production schema migration.
@@ -73,5 +74,37 @@ begin
   end loop;
  end loop;
 end $post_acl$;
+-- Exact server-only grants for the request and notification path, CI ONLY.
+do $request_acl$
+declare signature text; role_name text; table_name text; privilege_name text;
+begin
+ foreach signature in array array['public.workset_deletion_session_valid(uuid,uuid)','public.workset_deletion_allow_attempt(uuid,uuid)','public.workset_deletion_request_for_session(uuid,uuid,text)','public.workset_claim_deletion_notice()','public.workset_finish_deletion_notice(uuid,uuid,text)','public.workset_guest_deletion_dispatch(uuid,uuid,text,text)','workset_deletion_private.guest_dispatch(uuid,uuid,text,text)'] loop
+  foreach role_name in array array['anon','authenticated','service_role'] loop
+   if has_function_privilege(role_name,signature,'execute') then raise exception 'Unexpected pre-grant request/notice access: % on %',role_name,signature;end if;
+  end loop;
+ end loop;
+end $request_acl$;
+grant execute on function public.workset_deletion_session_valid(uuid,uuid) to service_role;
+grant execute on function public.workset_deletion_allow_attempt(uuid,uuid) to service_role;
+grant execute on function public.workset_deletion_request_for_session(uuid,uuid,text) to service_role;
+grant execute on function public.workset_claim_deletion_notice() to service_role;
+grant execute on function public.workset_finish_deletion_notice(uuid,uuid,text) to service_role;
+grant execute on function public.workset_guest_deletion_dispatch(uuid,uuid,text,text) to service_role;
+grant execute on function workset_deletion_private.guest_dispatch(uuid,uuid,text,text) to service_role;
+do $request_post$
+declare signature text; role_name text; table_name text; privilege_name text;
+begin
+ foreach signature in array array['public.workset_deletion_session_valid(uuid,uuid)','public.workset_deletion_allow_attempt(uuid,uuid)','public.workset_deletion_request_for_session(uuid,uuid,text)','public.workset_claim_deletion_notice()','public.workset_finish_deletion_notice(uuid,uuid,text)','public.workset_guest_deletion_dispatch(uuid,uuid,text,text)','workset_deletion_private.guest_dispatch(uuid,uuid,text,text)'] loop
+  if not has_function_privilege('service_role',signature,'execute') then raise exception 'Missing server-only function %',signature;end if;
+  foreach role_name in array array['anon','authenticated'] loop
+   if has_function_privilege(role_name,signature,'execute') then raise exception 'Client request/notice access: % on %',role_name,signature;end if;
+  end loop;
+ end loop;
+ foreach table_name in array array['workset_deletion_private.requests','workset_deletion_private.guest_confirmation','workset_deletion_private.reauth_attempts','workset_deletion_private.completion_notices'] loop
+  foreach privilege_name in array array['SELECT','INSERT','UPDATE','DELETE'] loop
+   if has_table_privilege('service_role',table_name,privilege_name) then raise exception 'Unexpected direct private table access: % on %',privilege_name,table_name;end if;
+  end loop;
+ end loop;
+end $request_post$;
 notify pgrst,'reload schema';
 commit;

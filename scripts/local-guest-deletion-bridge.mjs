@@ -1,14 +1,12 @@
 // Test-only loopback bridge. NEVER deploy this script or point it at a hosted DB.
-// No service-role key, external URL, grants, worker or Auth admin API is used.
-// Only local database owner (ephemeral runner) executes the private candidate.
+// Real loopback service-role API; no hosted URL, owner SQL or Auth admin API.
 import {createServer} from 'node:http'
-import {execFileSync} from 'node:child_process'
+import {requireLocalDeletionRPC} from './local-deletion-service-rpc.mjs'
 import {handleGuestDeletionRequest} from '../supabase/staging/functions/account-deletion/guestDeletionRequest.mjs'
 const AUTH='http://127.0.0.1:54321'
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const key=process.env.WORKSET_LOCAL_ANON_KEY
 if(process.env.WORKSET_SYNTHETIC_GUEST_TEST!=='true'||!key)throw Error('Explicit local test environment required')
-const psql=sql=>execFileSync('psql',['-X','-h','127.0.0.1','-p','54322','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-At','-c',sql],{env:{...process.env,PGPASSWORD:'postgres'},encoding:'utf8',timeout:10000,stdio:['ignore','pipe','pipe']}).trim()
 export const verifyUser=async token=>{
  try{
   const res=await fetch(AUTH+'/auth/v1/user',{headers:{apikey:key,Authorization:'Bearer '+token},signal:AbortSignal.timeout(8000)})
@@ -17,13 +15,13 @@ export const verifyUser=async token=>{
   // Claims parsed ONLY after Auth accepted the exact token; SQL verifies ownership.
   const claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString())
   if(claims.sub!==u.id||!uuid.test(u.id||'')||!uuid.test(claims.session_id||'')||u.is_anonymous!==true)return null
-  if(psql("select public.workset_deletion_session_valid('"+u.id+"','"+claims.session_id+"');")!=='t')return null
+  if(await requireLocalDeletionRPC('workset_deletion_session_valid',{p_account:u.id,p_session:claims.session_id})!==true)return null
   return {id:u.id,sessionId:claims.session_id,isAnonymous:u.is_anonymous,email:u.email,email_confirmed_at:u.email_confirmed_at}
  }catch{return null}
 }
 export const deps={assertReady:async()=>true,verifyUser,guestTransition:async({accountId,sessionId,action,digest})=>{
  if(!uuid.test(accountId)||!uuid.test(sessionId)||!['challenge','confirm'].includes(action)||!/^[0-9a-f]{64}$/.test(digest))throw Error('Invalid local input')
- return JSON.parse(psql("select workset_deletion_private.guest_request('"+accountId+"','"+sessionId+"','"+action+"','"+digest+"');"))
+ return requireLocalDeletionRPC('workset_guest_deletion_dispatch',{p_account:accountId,p_session:sessionId,p_action:action,p_digest:digest})
 }}
 export async function startGuestBridge(){
  const server=createServer(async(req,res)=>{
@@ -46,7 +44,7 @@ export async function startGuestBridge(){
     const bearer=/^Bearer ([A-Za-z0-9_.-]+)$/.exec(req.headers.authorization||'')
     const u=bearer&&await verifyUser(bearer[1])
     if(!u||u.email||u.email_confirmed_at){reply(403,{code:'guest_session_required'});return}
-    const value=JSON.parse(psql("select public.workset_deletion_request_for_session('"+u.id+"','"+u.sessionId+"','status');"))
+    const value=await requireLocalDeletionRPC('workset_deletion_request_for_session',{p_account:u.id,p_session:u.sessionId,p_action:'status'})
     reply(200,{status:value.status});return
    }
    const result=await handleGuestDeletionRequest(deps,{authorization:req.headers.authorization,body})
