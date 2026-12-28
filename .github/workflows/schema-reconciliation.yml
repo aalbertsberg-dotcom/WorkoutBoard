@@ -20,6 +20,8 @@ on:
       - 'docs/release-review/erasure-reference-verification-candidate.sql'
       - 'docs/release-review/erasure-worker-dispatch-candidate.sql'
       - 'docs/release-review/deletion-request-notice-boundary-candidate.sql'
+      - 'docs/release-review/device-receipt-access-candidate.sql'
+      - 'src/deviceErasure.js'
       - 'scripts/local-deletion-service-rpc.mjs'
       - 'docs/release-review/guest-deletion-request-candidate.sql'
       - 'scripts/*guest-deletion*.mjs'

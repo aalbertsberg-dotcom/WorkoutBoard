@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 \ir ../../docs/release-review/erasure-worker-dispatch-candidate.sql
 \ir ../../docs/release-review/deletion-request-notice-boundary-candidate.sql
+\ir ../../docs/release-review/device-receipt-access-candidate.sql
 -- ONLY in disposable local CI, after the full request/ACL suites.
 -- Fixture shapes are deliberately partial; install selected production-like
 -- cascade relationships, not a production schema migration.
@@ -106,5 +107,30 @@ begin
   end loop;
  end loop;
 end $request_post$;
+-- Exact CI-only client grants for device receipt proof. No worker capability.
+do $receipt_acl$
+declare signature text; role_name text;
+begin
+ foreach signature in array array['public.workset_register_device_erasure_receipt(text,uuid)','public.workset_check_device_erasure_receipt(text)','public.workset_prune_device_erasure_receipts()'] loop
+  foreach role_name in array array['anon','authenticated','service_role'] loop
+   if has_function_privilege(role_name,signature,'execute') then raise exception 'Unexpected receipt pre-grant: % on %',role_name,signature;end if;
+  end loop;
+ end loop;
+end $receipt_acl$;
+grant execute on function public.workset_register_device_erasure_receipt(text,uuid) to authenticated;
+grant execute on function public.workset_check_device_erasure_receipt(text) to anon;
+do $receipt_post$
+begin
+ if not has_function_privilege('authenticated','public.workset_register_device_erasure_receipt(text,uuid)','execute')
+ or not has_function_privilege('anon','public.workset_check_device_erasure_receipt(text)','execute')
+ or has_function_privilege('anon','public.workset_register_device_erasure_receipt(text,uuid)','execute')
+ or has_function_privilege('authenticated','public.workset_check_device_erasure_receipt(text)','execute')
+ or has_function_privilege('service_role','public.workset_register_device_erasure_receipt(text,uuid)','execute')
+ or has_function_privilege('service_role','public.workset_check_device_erasure_receipt(text)','execute')
+ or has_table_privilege('anon','workset_deletion_private.device_erasure_receipts','SELECT,INSERT,UPDATE,DELETE')
+ or has_table_privilege('authenticated','workset_deletion_private.device_erasure_receipts','SELECT,INSERT,UPDATE,DELETE')
+ or has_table_privilege('service_role','workset_deletion_private.device_erasure_receipts','SELECT,INSERT,UPDATE,DELETE')
+ then raise exception 'Unexpected device receipt boundary';end if;
+end $receipt_post$;
 notify pgrst,'reload schema';
 commit;

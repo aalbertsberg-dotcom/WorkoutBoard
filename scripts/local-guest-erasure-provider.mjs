@@ -1,8 +1,9 @@
 // Disposable CI ONLY. Existing canonical orchestration, real loopback GoTrue
-// and Storage, and owner-scoped test SQL transport. Never deployed as an Edge
+// and Storage, and restricted PostgREST RPCs. Never deployed as an Edge
 // adapter. No hosted URL, project credential or external network target.
 import assert from 'node:assert/strict'
 import {randomBytes,randomUUID,createHash} from 'node:crypto'
+import {registerDeviceReceipt,checkDeviceReceipt,receiptPrefix,erasedOnDevice} from '../src/deviceErasure.js'
 import {processAccountErasure,PROGRESS_BUCKET} from '../supabase/functions/_shared/accountErasureWorker.mjs'
 const base='http://127.0.0.1:54321'
 const anon=process.env.WORKSET_LOCAL_ANON_KEY
@@ -46,22 +47,43 @@ export async function prepareLocalErasure({a,b,c,sql}){
   assert.equal(upload.ok,true,'Local Storage upload failed: '+upload.status)
   assert.equal(sql("select count(*) from storage.objects where bucket_id='"+PROGRESS_BUCKET+"' and name='"+objectPath(id)+"' and owner_id='"+id+"'"),'1')
  }
- // Register a device capability through the existing canonical owner check.
- const secret=randomBytes(32).toString('hex'),digest=createHash('sha256').update(Buffer.from(secret,'hex')).digest('hex')
- const claims=JSON.stringify({sub:target,role:'authenticated',is_anonymous:a.user.is_anonymous===true,session_id:JSON.parse(Buffer.from(a.access_token.split('.')[1],'base64url').toString()).session_id})
- const claimLiteral=claims.replaceAll("'","''")
- sql("do $$begin perform set_config('request.jwt.claim.sub','"+target+"',true); perform set_config('request.jwt.claims','"+claimLiteral+"',true); if public.workset_register_device_erasure_receipt('"+digest+"','"+target+"') is distinct from true then raise exception 'Receipt registration failed'; end if; end$$;")
- assert.equal(sql("select public.workset_check_device_erasure_receipt('"+secret+"')"),'f')
+ // Exercise actual device receipt module through real Auth and PostgREST.
+ // No owner SQL or forged request.jwt.claims for receipt operations.
+ const records=new Map()
+ const local={getItem:k=>records.get(k)??null,setItem:(k,v)=>records.set(k,v)}
+ const client=token=>({rpc:async(name,args)=>{
+  if(!['workset_register_device_erasure_receipt','workset_check_device_erasure_receipt'].includes(name))throw Error('Unexpected device RPC')
+  const r=await api('/rest/v1/rpc/'+name,{token,method:'POST',body:args})
+  return r.ok?{data:await r.response.json(),error:null}:{data:null,error:{status:r.status}}
+ }})
+ const ownerClient=client(a.access_token),peerClient=client(b.access_token),proofClient=client(anon)
+ assert.equal(await registerDeviceReceipt({id:target,client:ownerClient,local}),true,'Active owner receipt registration failed')
+ assert.equal(await registerDeviceReceipt({id:survivor,client:peerClient,local}),true,'Peer receipt registration failed')
+ const secret=local.getItem(receiptPrefix+target),peerSecret=local.getItem(receiptPrefix+survivor)
+ assert.match(secret,/^[a-f0-9]{64}$/);assert.match(peerSecret,/^[a-f0-9]{64}$/);assert.notEqual(secret,peerSecret)
+ const digest=createHash('sha256').update(Buffer.from(secret,'hex')).digest('hex')
+ const deniedDigest=createHash('sha256').update(randomBytes(32)).digest('hex')
+ assert.equal(await registerDeviceReceipt({id:target,client:ownerClient,local}),true,'Idempotent registration failed')
+ assert.ok((await peerClient.rpc('workset_register_device_erasure_receipt',{p_digest:deniedDigest,p_expected_user:target})).error,'Foreign owner registration permitted')
+ assert.ok((await proofClient.rpc('workset_register_device_erasure_receipt',{p_digest:deniedDigest,p_expected_user:target})).error,'Anonymous registration permitted')
+ const collision=await peerClient.rpc('workset_register_device_erasure_receipt',{p_digest:digest,p_expected_user:survivor})
+ assert.equal(collision.data,false,'Peer claimed an existing receipt digest')
+ assert.ok((await ownerClient.rpc('workset_check_device_erasure_receipt',{p_secret:secret})).error,'Authenticated receipt-check RPC unexpectedly exposed')
+ const before=await proofClient.rpc('workset_check_device_erasure_receipt',{p_secret:secret})
+ assert.equal(before.error,null);assert.equal(before.data,false)
+ assert.equal(await checkDeviceReceipt({id:target,client:proofClient,local}),false)
+ assert.equal(erasedOnDevice(target,local),false)
+ assert.equal(sql("select count(*) from workset_deletion_private.device_erasure_receipts where account_id='"+target+"'"),'1')
  // Guard must independently deny an arbitrary hard delete, even by a local
  // service administrator. Use C (no Storage) so a storage FK can't mask it.
  const denied=await hardDelete(ids[2])
  assert.equal(denied.ok,false,'Unrequested local Auth delete was accepted')
  assert.equal(count(sql,'auth.users','id',ids[2]),1)
- return {target,survivor,ids,secret,planIds,historyIds}
+ return {target,survivor,ids,secret,peerSecret,local,proofClient,ownerClient,planIds,historyIds}
 }
 export async function finishLocalErasure({a,b,c,sql,fixture}){
  assertLocal()
- const {target,survivor,ids,secret}=fixture
+ const {target,survivor,ids,secret,peerSecret,local,proofClient,ownerClient}=fixture
  assert.equal(sql("select count(*) from workset_deletion_private.requests where status='purging' and account_id='"+target+"'"),'1')
  // Only the exact known synthetic request is eligible. Fail before worker
  // operations if an unrelated request exists, rather than selecting a user.
@@ -147,8 +169,19 @@ export async function finishLocalErasure({a,b,c,sql,fixture}){
   assert.match(email,/^erasure-[a-f0-9-]+@example\.com$/)
   assert.equal(sql("select count(*) from workset_deletion_private.completion_notices where account_id='"+target+"' and recipient_email='"+email+"'"),'1')
  }
- assert.equal(sql("select public.workset_check_device_erasure_receipt('"+secret+"')"),'t')
- assert.equal(sql("select public.workset_check_device_erasure_receipt('"+randomBytes(32).toString('hex')+"')"),'f')
+ // The registered device sees terminal proof without a valid Auth token.
+ const completed=await proofClient.rpc('workset_check_device_erasure_receipt',{p_secret:secret})
+ assert.equal(completed.error,null);assert.equal(completed.data,true)
+ assert.equal(await checkDeviceReceipt({id:target,client:proofClient,local}),true)
+ assert.equal(erasedOnDevice(target,local),true)
+ assert.equal(await checkDeviceReceipt({id:survivor,client:proofClient,local}),false)
+ assert.equal(erasedOnDevice(survivor,local),false)
+ for(const p_secret of [peerSecret,randomBytes(32).toString('hex'),'invalid']){
+  const check=await proofClient.rpc('workset_check_device_erasure_receipt',{p_secret})
+  assert.equal(check.error,null);assert.equal(check.data,false)
+ }
+ assert.ok((await ownerClient.rpc('workset_register_device_erasure_receipt',{p_digest:'a'.repeat(64),p_expected_user:target})).error,'Erased owner registered new receipt')
+ console.log('PASS actual device receipt client and PostgREST: owner registration, collision and foreign denial, pre-completion false, post-erasure proof, surviving owner untouched')
  // The old JWT may be syntactically valid until expiry, but must not be
  // allowed to recreate an erased user's data. RLS gate and FK both protect.
  const replay=await api('/rest/v1/planned_workouts',{token:a.access_token,method:'POST',body:{id:randomUUID(),user_id:target,scheduled_date:'2026-12-27',title:'Stale replay',workout:{},status:'planned',created_at:new Date().toISOString(),updated_at:new Date().toISOString()}})
