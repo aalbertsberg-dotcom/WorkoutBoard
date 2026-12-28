@@ -15,6 +15,8 @@ on:
       - 'docs/release-review/username-lifecycle-candidate.sql'
       - 'tests/sql/guest-deletion-request-candidate.sql'
       - 'tests/sql/erasure-reference-verification-candidate.sql'
+      - 'tests/sql/erasure-completion-race.sh'
+      - 'supabase/functions/_shared/accountDeletionNotice.mjs'
       - 'docs/release-review/erasure-reference-verification-candidate.sql'
       - 'docs/release-review/guest-deletion-request-candidate.sql'
       - 'scripts/*guest-deletion*.mjs'
@@ -55,6 +57,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-publication-candidate.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-member-friends-candidate.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/erasure-reference-verification-candidate.sql
+          bash tests/sql/erasure-completion-race.sh
   isolated-supabase:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

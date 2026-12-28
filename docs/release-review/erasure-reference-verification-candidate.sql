@@ -49,19 +49,36 @@ CREATE OR REPLACE FUNCTION public.workset_complete_deletion_and_notice(p_account
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-declare r workset_deletion_private.requests%rowtype; ts timestamptz;
+declare r workset_deletion_private.requests%rowtype; ts timestamptz; t record;
 begin
  if p_account is null or p_token is null then raise exception 'invalid worker identity'; end if;
  select * into r from workset_deletion_private.requests where account_id=p_account for update;
  ts:=clock_timestamp();
  if not found or r.status<>'purging' or r.lease_token is distinct from p_token or r.lease_until<=ts
  then raise exception 'worker lease expired or invalid'; end if;
- -- The trusted adapter must also verify storage objects, all non-FK references
- -- and external work. Database guard independently rejects live Auth records.
- -- Independent database-side residual check; a worker success flag alone
- -- cannot finalize erasure. A residual match blocks completion and notice.
- -- This is not an atomic guarantee across every concurrent application write;
- -- final production lock/write-gate coverage is a separate acceptance gate.
+ -- Finalization uses a fresh READ COMMITTED snapshot. Fail closed if any
+ -- inventoried app table or Auth/Storage is being written. Hold these locks
+ -- through completion, not across HTTP. This is deliberately conservative:
+ -- lock contention retries the worker, never skips reference verification.
+ -- Production schema freeze, load testing and post-commit writer gates
+ -- remain prerequisites; these locks cannot govern future transactions.
+ if current_setting('transaction_isolation')<>'read committed' then
+  raise exception 'Read committed required for erasure completion' using errcode='25001';
+ end if;
+ for t in select n.nspname as schema_name,c.relname as table_name
+   from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+   where c.relkind in ('r','p')
+     and (n.nspname='public' or left(n.nspname::text,8)='workset_'
+      or (n.nspname='auth' and c.relname='users')
+      or (n.nspname='storage' and c.relname='objects'))
+     and not (n.nspname='workset_deletion_private' and c.relname in
+       ('requests','completion_notices','device_erasure_receipts','final_erasure_authorizations'))
+   order by n.nspname,c.relname
+ loop
+  execute format('lock table %I.%I in share mode nowait',t.schema_name,t.table_name);
+ end loop;
+ -- Recheck all references independently under the locks. A worker success
+ -- flag is never sufficient to finalize or enqueue the notice.
  if (public.workset_verify_erasure_references(p_account,p_token)->>'ok') is distinct from 'true'
  then raise exception 'Erasure verification incomplete' using errcode='23514'; end if;
  ts:=clock_timestamp();

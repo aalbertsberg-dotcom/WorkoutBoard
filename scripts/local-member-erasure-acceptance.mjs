@@ -1,3 +1,4 @@
+import {processDeletionNotice,createResendDeletionSender} from '../supabase/functions/_shared/accountDeletionNotice.mjs'
 // Registered account lifecycle, ONLY after the disposable guest gate passes.
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -112,4 +113,43 @@ export async function testRegisteredMemberErasure({sql}){
  assert.equal(sql("select count(*) from public.workset_wod_templates where id="+q(wodIds[1])+" and user_id="+q(peer)),'1')
  assert.equal((await call(b,{action:'status'})).body.status,'active')
  console.log('PASS real verified member password reauthentication, schedule/restore/immediate request, shared group/session transfer, peer history/results/username/WOD preservation, pending completion email')
+ // Exercise the real SQL notice leases and the actual mail adapter together.
+ // Provider transport is intentionally injected: no live mail or credentials.
+ assert.equal(sql("select count(*) from workset_deletion_private.completion_notices where state='pending'"),'1')
+ const noticeId=sql("select notice_id from workset_deletion_private.completion_notices where account_id="+q(target))
+ assert.match(noticeId,uuid)
+ const calls=[]
+ const sender=createResendDeletionSender({apiKey:'synthetic-only',from:'WorkSet <fixture@example.invalid>',fetchImpl:async(url,options)=>{
+  assert.equal(url,'https://api.resend.com/emails')
+  assert.equal(options.redirect,'error')
+  assert.equal(options.headers['Idempotency-Key'],'workset-account-deleted/'+noticeId)
+  const body=JSON.parse(options.body)
+  assert.deepEqual(body.to,[a.user.email])
+  calls.push(options.headers['Idempotency-Key'])
+  return calls.length===1?{ok:false}:{ok:true,json:async()=>({id:'synthetic-provider-acceptance'})}
+ }})
+ const noticeDeps={
+  assertReady:async()=>process.env.WORKSET_SYNTHETIC_ERASURE_TEST==='true',
+  claim:async()=>{
+   const job=JSON.parse(sql("select coalesce(public.workset_claim_deletion_notice()::text,'null')"))
+   if(job!==null&&job.noticeId!==noticeId)throw Error('Unexpected synthetic notice')
+   return job
+  },
+  send:sender,
+  finish:async x=>{
+   assert.equal(x.noticeId,noticeId)
+   assert.ok(['sent','retry','undelivered'].includes(x.outcome))
+   return sql("select public.workset_finish_deletion_notice("+q(x.noticeId)+","+q(x.leaseToken)+",'"+x.outcome+"')")==='t'
+  }
+ }
+ assert.deepEqual(await processDeletionNotice(noticeDeps),{status:'retry'})
+ assert.equal(sql("select count(*) from workset_deletion_private.completion_notices where account_id="+q(target)+" and state='pending' and recipient_email is not null and lease_token is null"),'1')
+ assert.deepEqual(await processDeletionNotice(noticeDeps),{status:'idle'})
+ // Move only the known synthetic notice's retry deadline, not the provider clock.
+ sql("update workset_deletion_private.completion_notices set next_attempt_at=clock_timestamp()-interval '1 second' where notice_id="+q(noticeId)+" and state='pending'")
+ assert.deepEqual(await processDeletionNotice(noticeDeps),{status:'sent'})
+ assert.equal(calls.length,2);assert.equal(calls[0],calls[1])
+ assert.equal(sql("select count(*) from workset_deletion_private.completion_notices where account_id="+q(target)+" and state='sent' and recipient_email is null and lease_token is null and finished_at is not null"),'1')
+ assert.deepEqual(await processDeletionNotice(noticeDeps),{status:'idle'})
+ console.log('PASS canonical notice SQL lease, retry, stable provider key, synthetic acceptance, recipient removal and no repeat claim')
 }
