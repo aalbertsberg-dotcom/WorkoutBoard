@@ -2079,6 +2079,23 @@ test('New account retains usable navigation after focus loss and return',async({
  await expect(page.getByRole('link',{name:'Open support website'})).toHaveAttribute('href','https://aalbertsberg-dotcom.github.io/WorkoutBoard/support/')
 })
 
+async function assertExerciseAccent(card,family,active){
+ await expect(card).toHaveClass(new RegExp('exercise-accent-'+family))
+ const blue=family==='a'
+ await expect(card).toHaveCSS('background-image',blue
+  ?(active?/rgb\(65, 102, 143\)/:/rgb\(48, 78, 112\)/)
+  :(active?/rgb\(112, 81, 112\)/:/rgb\(86, 61, 86\)/))
+ if(active){
+  await expect(card).toHaveCSS('border-left-color',blue?'rgb(164, 201, 244)':'rgb(214, 181, 238)')
+  await expect(card).toHaveAttribute('aria-current','true')
+  await expect(card.locator('.exercise-current-label')).toHaveText('Current')
+  await expect(card.locator('.current-set-panel')).toHaveCSS('background-color',blue?'rgb(37, 59, 84)':'rgb(57, 45, 71)')
+ }else{
+  await expect(card).not.toHaveAttribute('aria-current','true')
+  await expect(card.locator('.exercise-current-label')).toHaveCount(0)
+ }
+}
+
 test('Opening another exercise brings its active set controls into view without changing recorded sets',async({page})=>{
  await page.setViewportSize({width:390,height:844})
  await page.emulateMedia({reducedMotion:'reduce'})
@@ -2086,14 +2103,21 @@ test('Opening another exercise brings its active set controls into view without 
  const press=page.locator('#workout-exercise-0'),row=page.locator('#workout-exercise-1')
  await expect(press.locator('.current-set-panel')).toBeVisible({timeout:15000})
  await expect(press.locator('.set-progress-button.done')).toHaveCount(2)
+ await expect(page.locator('.superset-badge')).toHaveCount(0)
+ await assertExerciseAccent(press,'a',true)
+ await assertExerciseAccent(row,'b',false)
  await row.locator('.exercise-name-line strong').first().click()
  const panel=row.locator('.current-set-panel')
  await expect(panel).toBeVisible()
+ await assertExerciseAccent(press,'a',false)
+ await assertExerciseAccent(row,'b',true)
  await expect(panel).toBeInViewport({ratio:.9})
  await expect(press.locator('.current-set-panel')).toHaveCount(0)
  await expect(row.locator('.set-progress-button.done')).toHaveCount(0)
  await press.locator('.exercise-name-line strong').first().click()
  await expect(press.locator('.current-set-panel')).toBeInViewport({ratio:.9})
+ await assertExerciseAccent(press,'a',true)
+ await assertExerciseAccent(row,'b',false)
  await expect(press.locator('.set-progress-button.done')).toHaveCount(2)
  await expect(press.locator('.exercise-feedback summary')).toContainText('RPE (1–10)')
 })
@@ -2726,23 +2750,8 @@ test('Batch B superset alternates separate cards and preserves workout history',
  await expect(press.locator('.superset-badge')).toHaveText('Superset A1')
  await expect(row.locator('.superset-badge')).toHaveText('Superset A2')
  const panel=card=>card.locator('.current-set-panel')
- const assertAccent=async(card,family,active)=>{
-  await expect(card).toHaveClass(new RegExp('exercise-accent-'+family))
-  const green=family==='a'
-  await expect(card).toHaveCSS('border-left-color',green?(active?'rgb(161, 214, 155)':'rgb(100, 140, 112)'):(active?'rgb(200, 175, 234)':'rgb(146, 121, 170)'))
-  await expect(card).toHaveCSS('background-image',green
-   ?(active?/rgb\(56, 91, 67\)/:/rgb\(41, 68, 54\)/)
-   :(active?/rgb\(96, 73, 117\)/:/rgb\(66, 51, 79\)/))
-  if(active){
-   await expect(card).toHaveAttribute('aria-current','true')
-   await expect(card.locator('.exercise-current-label')).toHaveText('Current')
-  }else{
-   await expect(card).not.toHaveAttribute('aria-current','true')
-   await expect(card.locator('.exercise-current-label')).toHaveCount(0)
-  }
- }
- await assertAccent(press,'a',true)
- await assertAccent(row,'b',false)
+ await assertExerciseAccent(press,'a',true)
+ await assertExerciseAccent(row,'b',false)
  for(let i=1;i<=3;i++){
    await expect(panel(press).getByRole('heading',{name:'Set '+i+' of 4'})).toBeVisible()
    await panel(press).locator('.current-set-weight input').first().fill(String(100+i))
@@ -2750,18 +2759,18 @@ test('Batch B superset alternates separate cards and preserves workout history',
    await expect(panel(row)).toHaveCount(0)
    await panel(press).getByRole('button',{name:'Complete Set '+i,exact:true}).click()
    await expect(panel(row).getByRole('heading',{name:'Set '+i+' of 3'})).toBeVisible()
-   await assertAccent(press,'a',false)
-   await assertAccent(row,'b',true)
+   await assertExerciseAccent(press,'a',false)
+   await assertExerciseAccent(row,'b',true)
    await expect(panel(row)).toBeInViewport({ratio:.8})
    await expect(page.locator('.header-timer-live')).toContainText(/Rest/i)
    await panel(row).getByRole('button',{name:'Complete Set '+i,exact:true}).click()
-   await assertAccent(press,'a',true)
-   if(i<3)await assertAccent(row,'b',false)
+   await assertExerciseAccent(press,'a',true)
+   if(i<3)await assertExerciseAccent(row,'b',false)
  }
  await expect(panel(press).getByRole('heading',{name:'Set 4 of 4'})).toBeVisible()
  await expect(row.locator('.set-progress-button.done')).toHaveCount(3)
- await expect(row).toHaveCSS('background-image',/rgb\(57, 45, 70\)/)
- await expect(row).toHaveCSS('border-left-color','rgb(146, 121, 170)')
+ await expect(row).toHaveClass(/done/)
+ await expect(row).toHaveCSS('background-image',/rgb\(41, 75, 69\)/)
  await expect(panel(row)).toHaveCount(0)
  await panel(press).locator('.current-set-weight input').first().fill('104')
  await panel(press).getByRole('button',{name:'Complete Set 4',exact:true}).click()
