@@ -22,7 +22,7 @@ export default function WorkoutConflictRecovery({userId,onResolved}){
  useEffect(()=>{
   mounted.current=true
   let live=true
-  const load=async()=>{try{const rows=await readOwnedRecoveryQueue(userId);if(live){setOps(rows.filter(op=>op.needsReview&&['planned_workouts','training_sessions','session_results','one_rep_maxes','training_maxes'].includes(op.table)));setCopies(readWorkoutRecoveryCopies(userId));const archived=readOfflineState(userId,'classic-draft-recovery-v1',[]);setClassicCopies(Array.isArray(archived)?archived.filter(item=>item.key?.startsWith('wb-draft-'+userId+'-')):[])}}catch{if(live)setNotice('Saved edits could not be loaded. They have not been removed.')}}
+  const load=async()=>{try{const rows=await readOwnedRecoveryQueue(userId);if(live){setOps(rows.filter(op=>['planned_workouts','training_sessions','session_results','one_rep_maxes','training_maxes'].includes(op.table)));setCopies(readWorkoutRecoveryCopies(userId));const archived=readOfflineState(userId,'classic-draft-recovery-v1',[]);setClassicCopies(Array.isArray(archived)?archived.filter(item=>item.key?.startsWith('wb-draft-'+userId+'-')):[])}}catch{if(live)setNotice('Saved edits could not be loaded. They have not been removed.')}}
   void load()
   window.addEventListener('workset:offline-change',load)
   window.addEventListener('focus',load)
@@ -72,8 +72,8 @@ export default function WorkoutConflictRecovery({userId,onResolved}){
   <div className="me-inner-heading"><span className="card-label">OFFLINE</span><h4>Workout sync recovery</h4></div>
   <p>Conflicting workouts and strength maxima are paused here rather than overwriting another device. For completed workouts, use the history correction editor to apply any recovered details after review.</p>
   {!ownedOps.length&&<p>No workout edits need review.</p>}
-  {ownedOps.map(op=><div key={op.id}><strong>{label(op.table)}: {op.payload.title||'Workout'}</strong><p>{details(op.payload)}</p>
-   <button type="button" disabled={busy||!isOnline()} onClick={()=>open(op.id)}>Compare versions</button>
+  {ownedOps.map(op=><div key={op.id}><strong>{label(op.table)}: {op.payload.title||'Workout'}</strong><p>{details(op.payload)}</p><p>{op.needsReview?'Review required':'Waiting to sync; original device copy retained'}</p>
+   {op.needsReview&&<button type="button" disabled={busy||!isOnline()} onClick={()=>open(op.id)}>Compare versions</button>}
    <button type="button" disabled={busy} onClick={()=>exportCopy({id:op.id,table:op.table,local:op.payload})}>Export device copy</button></div>)}
   {review?.local?.user_id===userId&&<div className="nutrition-review-alert">
    <WorkoutVersion row={review.local} title="Device version"/><WorkoutVersion row={review.server} title="Account version"/>

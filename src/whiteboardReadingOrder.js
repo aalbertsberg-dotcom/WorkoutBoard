@@ -45,12 +45,22 @@ export function boardReadCandidate(data,method){
 }
 // Select one entire OCR result; do not merge conflicting digits, correct
 // spelling from a dictionary or synthesize a higher-confidence transcript.
+export function isFragmentedBoardRead(candidate){
+ const lines=clean(candidate?.text).split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
+ if(lines.length<4)return false
+ // A list of weights alone may be legitimate; numeric lines are not noise.
+ const fragments=lines.filter(line=>!/[0-9]/.test(line)&&!/[A-Za-z]{3,}/.test(line)).length
+ return fragments/lines.length>=.65
+}
+export function isUnreliableBoardRead(candidate){return confidence(candidate?.confidence)<45||isFragmentedBoardRead(candidate)}
 export function chooseBoardRead(first,second){
  if(!second||!count(second.text))return {selected:first,alternate:null}
  if(!count(first?.text))return {selected:second,alternate:null}
  const a=count(first.text),b=count(second.text)
- const better=(second.confidence>=first.confidence+8&&b>=a*.85)||
-  (b>=a*1.15&&second.confidence>=first.confidence-5)
+ const firstBroken=isFragmentedBoardRead(first),secondBroken=isFragmentedBoardRead(second)
+ const better=firstBroken!==secondBroken
+  ? firstBroken&&b>=a*.5&&second.confidence>=first.confidence-15
+  : (second.confidence>=first.confidence+8&&b>=a*.85)||(b>=a*1.15&&second.confidence>=first.confidence-5)
  const selected=better?second:first,other=better?first:second
  return {selected,alternate:clean(other.text)===clean(selected.text)?null:other}
 }
@@ -61,6 +71,6 @@ export function chooseBoardRead(first,second){
 // Compare recognized text in reading order, ignoring whitespace alone.
 const comparableText=candidate=>clean(candidate?.text).replace(/\s+/g,' ')
 export function needsBoardLineRead(selected,first,second,{enhanced=false}={}){
- if(!selected||!comparableText(selected)||selected.confidence<80)return true
+ if(!selected||!comparableText(selected)||selected.confidence<80||isFragmentedBoardRead(selected))return true
  return Boolean(enhanced&&second&&comparableText(first)!==comparableText(second))
 }

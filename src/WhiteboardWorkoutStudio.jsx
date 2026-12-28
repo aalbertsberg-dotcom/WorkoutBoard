@@ -6,9 +6,11 @@ import {confirmWorkset} from './worksetDialogs'
 import {BlockMember} from './BlockMember.jsx'
 import {emptyWod,draftFromBoardText,validateWod,WOD_FORMATS} from './reviewedWod.js'
 import {recognizeWhiteboard} from './whiteboardOcr.js'
+import {isUnreliableBoardRead} from './whiteboardReadingOrder.js'
 import {readOfflineState,writeOfflineState} from './offline.js'
 export const WHITEBOARD_PREVIEW_KEY='whiteboard-workout-preview-v1'
 const safeDraft=value=>value&&typeof value.title==='string'&&typeof value.steps==='string'&&WOD_FORMATS.includes(value.format)?{title:value.title.slice(0,100),steps:value.steps.slice(0,8000),format:value.format,minutes:String(value.minutes??'').slice(0,4)}:null
+const fullCrop=()=>({left:0,right:0,top:0,bottom:0})
 const shortFilename=name=>String(name||'Photo').length>48?String(name).slice(0,30)+'…'+String(name).slice(-12):String(name||'Photo')
 
 const table='workset_wod_templates'
@@ -46,10 +48,12 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  const [scanSuggestion,setScanSuggestion]=useState(null),[phase,setPhase]=useState(''),[scanNotice,setScanNotice]=useState('')
  const [scanAlternative,setScanAlternative]=useState(null)
  const [comparePhoto,setComparePhoto]=useState(false),studioRef=useRef(null),photoTrigger=useRef(null)
+ const [crop,setCrop]=useState(fullCrop),progressRef=useRef(null)
+ useEffect(()=>{if(busy!=='scan')return;const frame=requestAnimationFrame(()=>progressRef.current?.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'}));return()=>cancelAnimationFrame(frame)},[busy])
  const ownerRef=useRef(user.id);ownerRef.current=user.id
  useEffect(()=>{writeOfflineState(user.id,WHITEBOARD_PREVIEW_KEY,draft)},[user.id,draft])
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;scanRef.current?.abort();revision.current++}},[])
- useEffect(()=>{setComparePhoto(false);if(!photo){setPhotoUrl('');return}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url)},[photo])
+ useEffect(()=>{setComparePhoto(false);setCrop(fullCrop());if(!photo){setPhotoUrl('');return}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url)},[photo])
  useEffect(()=>{
   if(section!=='create')return
   const root=studioRef.current,html=document.documentElement,vv=window.visualViewport
@@ -124,12 +128,17 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
     let onAbort
     const aborted=new Promise((_,reject)=>{onAbort=()=>reject(Error('Scan cancelled.'));controller.signal.addEventListener('abort',onAbort,{once:true})})
     let result
-    try{result=await Promise.race([aborted,recognizePhoto(photo,{signal:controller.signal,enhanced,onPhase:value=>{if(current())setPhase(value)},onProgress:n=>{if(current())setProgress(n)}})])}finally{controller.signal.removeEventListener('abort',onAbort)}
+    try{result=await Promise.race([aborted,recognizePhoto(photo,{signal:controller.signal,enhanced,crop,onPhase:value=>{if(current())setPhase(value)},onProgress:n=>{if(current())setProgress(n)}})])}finally{controller.signal.removeEventListener('abort',onAbort)}
     if(!current())return
     const text=typeof result?.text==='string'?result.text.trim():''
     if(!text){setScanNotice('No readable text found. Your instructions are unchanged. Try Enhanced scan, crop the board, use better lighting, or type the workout below.');return}
     const next=draftFromBoardText(text)
     if(typeof result?.alternate?.text==='string'&&result.alternate.text.trim()&&result.alternate.text.trim()!==text)setScanAlternative(draftFromBoardText(result.alternate.text))
+    if(isUnreliableBoardRead(result)){
+     setScanSuggestion(next)
+     setScanNotice('Reading is unreliable. Your instructions are unchanged. Select a smaller scan region or retake the photo; review this raw transcription before applying it.')
+     return
+    }
     if(hasDraft||editRevision.current!==startRevision){
      setScanSuggestion(next)
      setScanNotice('Photo transcribed. Your manual edits are unchanged. Review the separate scan result before choosing to replace them.')
@@ -224,10 +233,11 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    </div>
    {photo&&<p className="helper-text" aria-label="Selected photo filename">Selected photo: <span title={photo.name}>{shortFilename(photo.name)}</span></p>}
    {photoUrl&&<button ref={photoTrigger} type="button" className="wod-photo-enlarge" aria-label="Enlarge whiteboard photo" onClick={()=>setComparePhoto(true)}><img className="wod-photo-preview" src={photoUrl} alt="Selected whiteboard photo"/><span>Tap to enlarge and compare</span></button>}
+   {photoUrl&&<details className="wod-crop"><summary>Choose scan region (optional)</summary><p className="helper-text">Trim surrounding objects or isolate one column. The original photo stays on this device.</p><div className="wod-crop-preview"><img src={photoUrl} alt="Photo scan region"/><div aria-hidden="true" className="wod-crop-region" style={{left:crop.left+'%',right:crop.right+'%',top:crop.top+'%',bottom:crop.bottom+'%'}}/></div><div className="wod-crop-controls">{['left','right','top','bottom'].map(edge=>{const opposite={left:'right',right:'left',top:'bottom',bottom:'top'}[edge];return <label key={edge}>Trim {edge}: {crop[edge]}%<input type="range" aria-label={'Trim '+edge} min="0" max={Math.min(80,90-crop[opposite])} value={crop[edge]} disabled={Boolean(busy)} onChange={e=>setCrop(old=>({...old,[edge]:Number(e.target.value)}))}/></label>})}</div><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>setCrop(fullCrop())}>Use entire photo</button></details>}
    {comparePhoto&&photoUrl&&<WhiteboardPhotoComparison url={photoUrl} steps={draft.steps} onClose={closeComparison}/>} 
    {photo&&<div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>scan(false)}>{busy==='scan'?'Scanning…':'Scan photo'}</button><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>scan(true)}>Enhanced scan</button>{busy==='scan'?<button type="button" className="secondary-action" onClick={()=>scanRef.current?.abort()}>Cancel scan</button>:<button type="button" className="secondary-action" onClick={()=>selectPhoto(null)}>Remove photo</button>}</div>}
    {photo&&<p className="helper-text">Enhanced scan compares readings with different lighting and layout preparation. Review the photo and every exercise, repetition and wrapped line. Handwriting may still be incorrect.</p>}
-   {busy==='scan'&&<div className="wod-scan-progress"><p role="status">{phase||'Preparing recognition'}{progress!=null?' · '+progress+'%':'…'}</p><progress aria-label="Photo text recognition" {...(progress==null?{}:{value:progress})} max="100"/></div>}
+   {busy==='scan'&&<div ref={progressRef} className="wod-scan-progress"><p role="status">{phase||'Preparing recognition'}{progress!=null?' · '+progress+'%':'…'}</p><progress aria-label="Photo text recognition" {...(progress==null?{}:{value:progress})} max="100"/></div>}
    {scanNotice&&busy!=='scan'&&<p role="status" className="status-message wod-scan-notice">{scanNotice}</p>}
    <div className="wod-preview-heading"><h3>Editable workout preview</h3><button type="button" className="secondary-action" disabled={Boolean(busy)||(!draft.title&&!draft.steps&&!draft.minutes&&draft.format==='Other'&&!photo)} onClick={()=>void clearPreview()}>Clear preview</button></div>
    {scanAlternative&&!busy&&<details className="simple-card" aria-label="Alternate OCR reading"><summary>Compare alternate transcription</summary><p className="helper-text">A second reading may recognize different characters. Neither reading is guaranteed correct.</p><pre className="wod-scan-transcription">{scanAlternative.steps}</pre><button type="button" className="secondary-action" onClick={()=>{setScanSuggestion(scanAlternative);setScanAlternative(null);setReviewed(false);setScanNotice('Alternate transcription is separate from your current instructions. Apply it only after comparing the photo.')}}>Review alternate transcription</button></details>}

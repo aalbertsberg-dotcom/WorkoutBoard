@@ -1,10 +1,10 @@
 import {Capacitor} from '@capacitor/core'
-import {boardScanDimensions,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows} from './whiteboardImagePreparation.js'
+import {boardScanDimensions,boardCropRect,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows} from './whiteboardImagePreparation.js'
 import {openBoardWorker} from './whiteboardWorker.js'
-import {boardReadCandidate,chooseBoardRead,needsBoardLineRead} from './whiteboardReadingOrder.js'
+import {boardReadCandidate,chooseBoardRead,needsBoardLineRead,isFragmentedBoardRead} from './whiteboardReadingOrder.js'
 
 // Pinned OCR engine and model ship with WorkSet. No photo is sent to a server.
-export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress=()=>{},onPhase=()=>{},native=Capacitor.isNativePlatform()&&Capacitor.getPlatform()==='android'}={}){
+export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,onProgress=()=>{},onPhase=()=>{},native=Capacitor.isNativePlatform()&&Capacitor.getPlatform()==='android'}={}){
  if(!file||!/^image\/(?:jpeg|png|webp)$/i.test(file.type)||file.size>12*1024*1024)throw Error('Choose a JPG, PNG or WebP photo up to 12 MB.')
  if(signal?.aborted)throw Error('Scan cancelled.')
  const controller=new AbortController()
@@ -27,10 +27,11 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress
    await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(Error('This photo could not be opened. Try another JPG or PNG.'));image.src=objectUrl})
    check()
    status(enhanced?'Enhancing photo contrast':'Preparing photo')
-   const size=boardScanDimensions(image.naturalWidth,image.naturalHeight)
+   const region=boardCropRect(image.naturalWidth,image.naturalHeight,crop)
+   const size=boardScanDimensions(region.width,region.height)
    canvas=document.createElement('canvas');canvas.width=size.width;canvas.height=size.height
    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image processing is unavailable.')
-   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height)
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,region.x,region.y,region.width,region.height,0,0,canvas.width,canvas.height)
    image.src=''
    // Preserve the original raster for the alternate pass. Keep image size
    // bounded; no photo or text is sent to any remote service.
@@ -55,7 +56,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,onProgress
    let second=null,lineRead=null,normalized=null
    // Enhanced compares a second full read; normal retries when the first
    // read is weak or empty. Avoid starting a second pass near the deadline.
-   if((enhanced||first.confidence<70||!first.text.trim())&&Date.now()-started<40000){
+   if((enhanced||first.confidence<70||isFragmentedBoardRead(first)||!first.text.trim())&&Date.now()-started<40000){
     try{
      status('Preparing alternate reading')
      const pixels=original||ctx.getImageData(0,0,width,height)

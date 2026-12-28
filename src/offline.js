@@ -140,6 +140,10 @@ export function getPendingOfflineCount(userId=null){
   const queue=queueRead()
   return userId?queue.filter(op=>op.userId===userId).length:queue.length
 }
+export function getPendingOfflineSummary(userId){
+ const rows=userId?queueRead().filter(op=>op.userId===userId):[]
+ return {pending:rows.length,review:rows.filter(op=>op.needsReview).length,workoutReview:rows.filter(op=>op.needsReview&&isGuardedQueuedWorkout(op)).length}
+}
 export async function queueUpserts(operations,{waitMs=0}={}){
   for(const {userId,table,payload} of operations){
     if(erasedOnDevice(userId))throw Error('This account has been deleted.')
@@ -408,8 +412,11 @@ export function syncOfflineQueue(supabase,userId){
       }catch(error){lastError=error;break}
     }
     const pending=getPendingOfflineCount(userId)
+    // A completed replay may have been initiated by a save rather than App's
+    // retry effect. Publish the owner-scoped final outcome to every UI caller.
+    if(!pending)lastError=null
     const error=lastError?.message||null
-    emitOfflineChange({synced,pending,error})
+    emitOfflineChange({userId,synced,pending,error,errorCode:lastError?.code||null,settled:true})
     if(synced>0){
       try{window.dispatchEvent(new CustomEvent('workset:offline-synced',{detail:{synced,pending}}))}catch{}
     }
