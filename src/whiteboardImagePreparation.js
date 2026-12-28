@@ -110,3 +110,14 @@ export function separatedBoardRows(rgba,width,height){
  }
  return boxes.map(({x,y,width,height})=>({x,y,width,height}))
 }
+
+// Trim a user-selected region before the normal bounded resize. Percentages
+// describe margins on the original image, never inferred exercise content.
+export function boardCropRect(width,height,crop=null){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width*height>50000000)throw Error('This photo is too large to scan. Crop it and try again.')
+ const margin=key=>{const n=Number(crop?.[key]??0);if(!Number.isFinite(n)||n<0||n>80)throw Error('Invalid scan region.');return n/100}
+ const left=margin('left'),right=margin('right'),top=margin('top'),bottom=margin('bottom')
+ if(left+right>.900001||top+bottom>.900001)throw Error('Choose a larger scan region.')
+ const x=Math.floor(width*left),y=Math.floor(height*top)
+ return {x,y,width:Math.max(1,Math.ceil(width*(1-right))-x),height:Math.max(1,Math.ceil(height*(1-bottom))-y)}
+}

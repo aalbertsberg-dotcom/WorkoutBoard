@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {orderBoardRead,boardReadCandidate,chooseBoardRead,needsBoardLineRead} from '../src/whiteboardReadingOrder.js'
+import {orderBoardRead,boardReadCandidate,chooseBoardRead,needsBoardLineRead,isFragmentedBoardRead,isUnreliableBoardRead} from '../src/whiteboardReadingOrder.js'
 const line=(text,x0,y0,x1,y1)=>({text,bbox:{x0,y0,x1,y1}})
 const data=(text,lines,confidence=80)=>({text,confidence,blocks:[{paragraphs:[{lines}]}]})
 test('OCR geometry restores top to bottom single-column order and keeps wrapped text intact',()=>{
@@ -60,4 +60,14 @@ test('agreeing confident readings avoid extra work, and weak readings still qual
  assert.equal(needsBoardLineRead(first,first,reordered,{enhanced:true}),true)
  const empty=boardReadCandidate({text:'',confidence:0},'empty')
  assert.equal(needsBoardLineRead(first,first,empty,{enhanced:true}),true)
+})
+
+test('fragmented high-confidence garbage is flagged; numeric strength rows are not fragments',()=>{
+ const broken=boardReadCandidate({text:'il\nit\nhi\ni\nif\n|',confidence:89},'broken')
+ const valid=boardReadCandidate({text:'Squat\n135\n185\n225',confidence:80},'valid')
+ assert.equal(isFragmentedBoardRead(broken),true)
+ assert.equal(isUnreliableBoardRead(broken),true)
+ assert.equal(isUnreliableBoardRead(valid),false)
+ assert.equal(chooseBoardRead(broken,valid).selected,valid)
+ assert.equal(chooseBoardRead(valid,broken).selected,valid)
 })

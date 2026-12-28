@@ -10531,3 +10531,14 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
  .compact-app-header .header-rest-active>summary:has(.header-timer-live) svg{width:16px;height:16px}
  .compact-app-header .header-rest-active>summary .header-timer-live{font-size:16px}
 }
+
+/* Sync status is an inline notice, never an overlay. Keep the original
+   automatic rest placement and sticky finish controls unobstructed. */
+.app .offline-status-toast{
+ position:static;transform:none;z-index:auto;
+ width:100%;max-width:100%;box-sizing:border-box;margin:8px 0 12px;
+ flex-wrap:wrap;justify-content:flex-start;text-align:left;border-radius:16px;
+}
+.app .offline-status-toast strong{font-size:12px}
+.app .offline-status-toast span{font-size:11px;flex:1 1 120px;min-width:0}
+.app .offline-status-toast .offline-retry-button{min-height:40px}

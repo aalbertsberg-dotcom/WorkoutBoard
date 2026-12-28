@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {boardScanDimensions,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows} from '../src/whiteboardImagePreparation.js'
+import {boardScanDimensions,boardCropRect,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows} from '../src/whiteboardImagePreparation.js'
 test('photo scaling stays bounded and preserves proportions',()=>{
  assert.deepEqual(boardScanDimensions(600,400),{width:1200,height:800})
  assert.deepEqual(boardScanDimensions(4000,2000),{width:2200,height:1100})
@@ -56,4 +56,11 @@ test('separated ink rows preserve vertical order and include margins without rew
  assert.deepEqual(rgba,before)
  ink(0,185,290,216)
  assert.equal(separatedBoardRows(new Uint8ClampedArray(w*h*4).fill(250),w,h).length,0)
+})
+
+test('user selected crop uses source pixels before bounded resizing',()=>{
+ assert.deepEqual(boardCropRect(4000,2000,{left:50,right:0,top:10,bottom:10}),{x:2000,y:200,width:2000,height:1600})
+ assert.deepEqual(boardCropRect(4000,2000),{x:0,y:0,width:4000,height:2000})
+ assert.throws(()=>boardCropRect(4000,2000,{left:80,right:30}),/larger/)
+ assert.throws(()=>boardCropRect(4000,2000,{left:-1}),/Invalid/)
 })
