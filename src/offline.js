@@ -142,7 +142,7 @@ export function getPendingOfflineCount(userId=null){
 }
 export function getPendingOfflineSummary(userId){
  const rows=userId?queueRead().filter(op=>op.userId===userId):[]
- return {pending:rows.length,review:rows.filter(op=>op.needsReview).length,workoutReview:rows.filter(op=>op.needsReview&&isGuardedQueuedWorkout(op)).length}
+ return {pending:rows.length,review:rows.filter(op=>op.needsReview).length,workoutPending:rows.filter(op=>isGuardedQueuedWorkout(op)).length,workoutReview:rows.filter(op=>op.needsReview&&isGuardedQueuedWorkout(op)).length}
 }
 export async function queueUpserts(operations,{waitMs=0}={}){
   for(const {userId,table,payload} of operations){

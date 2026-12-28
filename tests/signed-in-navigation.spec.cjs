@@ -4077,3 +4077,43 @@ test('Whiteboard scan reveals progress and passes only selected region; fragment
  await expect(studio.getByRole('textbox',{name:'Workout instructions'})).toHaveValue('')
  await expect(studio.getByRole('button',{name:'Start reviewed workout'})).toBeDisabled()
 })
+
+
+test('Sync Review opens the single conflict directly and keeps account with a preserved device copy',async({page})=>{
+ await signedIn(page)
+ const id='00000000-0000-4000-8000-000000000888',older='2026-12-25T15:19:51Z',newer='2026-12-25T15:20:03Z'
+ const remote={id,user_id:userId,title:'Sync test Squat Day',status:'planned',scheduled_date:'2026-12-25',updated_at:newer,workout:{exercises:[]}}
+ let writes=0
+ await page.route(/\/rest\/v1\/planned_workouts(?:\?|$)/,async route=>{
+  const req=route.request(),url=new URL(req.url())
+  if(url.searchParams.get('id')!=='eq.'+id){await route.fallback();return}
+  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+  if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers});return}
+  if(req.method()!=='GET')writes++
+  await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify((req.headers()['accept']||'').includes('application/vnd.pgrst.object+json')?remote:[remote])})
+ })
+ await page.evaluate(async({remote,older,userId})=>{
+  const {queueUpsert}=await import('/src/offline.js')
+  await queueUpsert({userId,table:'planned_workouts',dedupeKey:'planned:'+remote.id,needsReview:true,baseRevision:{kind:'update',updatedAt:older},payload:{...remote,updated_at:older,status:'skipped'}})
+  window.dispatchEvent(new Event('workset:retry-offline-sync'))
+ },{remote,older,userId})
+ const banner=page.locator('.offline-status-toast')
+ await expect(banner).toContainText('Review required')
+ await expect(banner.getByRole('button',{name:'Retry syncing saved WorkSet changes'})).toHaveCount(0)
+ await banner.getByRole('button',{name:'Review saved changes'}).click()
+ const dialog=page.getByRole('dialog',{name:'Resolve sync changes'})
+ await expect(dialog).toBeVisible()
+ await expect(dialog.getByText('Device version',{exact:true})).toBeVisible()
+ await expect(dialog.getByText('Account version',{exact:true})).toBeVisible()
+ await expect(dialog).toContainText('skipped')
+ await expect(dialog).toContainText('planned')
+ await dialog.getByRole('button',{name:'Keep account and save device copy'}).click()
+ await expect(dialog).toHaveCount(0)
+ await expect(banner).toHaveCount(0)
+ await expect.poll(()=>page.evaluate(async({userId,id})=>{
+  const {readWorkoutRecoveryCopies,getPendingOfflineCount}=await import('/src/offline.js')
+  return {pending:getPendingOfflineCount(userId),saved:readWorkoutRecoveryCopies(userId).some(copy=>copy.local.id===id&&copy.local.status==='skipped')}
+ },{userId,id})).toEqual({pending:0,saved:true})
+ expect(writes).toBe(0)
+ await expect(page.getByRole('heading',{name:'Settings & Account'})).toHaveCount(0)
+})

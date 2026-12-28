@@ -33,6 +33,7 @@ import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import LiveSessionRecaps from './LiveSessionRecaps.jsx'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {syncPresentation} from './syncPresentation.js'
+import WorkoutConflictRecovery from './WorkoutConflictRecovery.jsx'
 import {TodayNutritionSummary,WeeklyWorkoutSummary} from './TodayDashboard.jsx'
 import {writeMessageDrafts} from './messagePresentation.js'
 import {recordDiagnostic} from './diagnostics.js'
@@ -1569,6 +1570,7 @@ function App() {
   const [oneRmNotice,setOneRmNotice] = useState(null)
   const [releaseUpdate,setReleaseUpdate] = useState(null)
   const [offlineStatus,setOfflineStatus] = useState(()=>({online:navigator.onLine!==false,pending:0,syncing:false,error:null,ready:false}))
+  const [syncReviewOwner,setSyncReviewOwner]=useState(null)
   const todayRefreshRef=useRef(null)
   todayRefreshRef.current={owner:session?.user?.id,token:session?.access_token,localOnly,dataLoading,plannedToday,trackedProgramsInfo,todayCompletedWorkouts,completedTrainingSessions,sharedWorkoutActive,completionSummary}
   const trackingReadGuard=useRef(0),plannedReadGuard=useRef(0)
@@ -4299,6 +4301,24 @@ function App() {
   const conditioningPrescribed = Boolean(conditioningSuggested && !/^optional\b/i.test(String(plan.conditioning).trim()))
   const conditioningHasData = Boolean(log.metcon?.format || log.metcon?.name || log.metcon?.activity || log.metcon?.duration || log.metcon?.workTime || log.metcon?.restTime || log.metcon?.interval || log.metcon?.time || log.metcon?.rounds || log.metcon?.reps || log.metcon?.distance || log.metcon?.calories)
 
+  const onWorkoutConflictResolved=async review=>{
+              const owner=session.user.id
+              if(workoutReadOwnerRef.current!==owner||review.local?.user_id!==owner)return
+              if(['one_rep_maxes','training_maxes'].includes(review.table)){
+                setStartupRetry(value=>value+1)
+                return
+              }
+              const id=review.local.id
+              if(review.table==='planned_workouts'){
+                setPlannedToday(row=>row?.id===id?null:row)
+                setResumeStandalonePlan(row=>row?.id===id?null:row)
+                clearActiveWorkoutId(owner,id)
+              }else if(review.table==='training_sessions'){
+                setCompletedTrainingSessions(rows=>rows.filter(row=>row.id!==id))
+                setTodayCompletedWorkouts(rows=>rows.filter(row=>row.id!==id))
+              }
+              await Promise.all([refreshPlannedToday(),refreshOneRmCandidates()])
+            }
   useTeamProgressPublisher({userId:session?.user?.id,ready:!dataLoading&&!isGuestAccount(session?.user),tracks:trackedProgramsInfo,planned:plannedToday})
   const meNavActive=['me','history','progress','admin'].includes(activeTab)||(activeTab==='nutrition'&&window.history.state?.nutritionFrom==='me')
   if (authLoading) return <div className="loading-screen"><div role="status">Restoring your WorkSet session…</div>{authSlow&&<div><p>Session recovery is taking longer than expected. Your saved workouts are unchanged.</p><button type="button" className="secondary-action" onClick={()=>window.location.reload()}>Retry session recovery</button></div>}</div>
@@ -4349,8 +4369,8 @@ function App() {
         {(!offlineStatus.online||offlineStatus.pending>0||offlineStatus.syncing||offlineStatus.error)&&<div className={'offline-status-toast '+(!offlineStatus.online?'offline':offlineStatus.syncing?'syncing':'pending')} role="status">
           <strong>{syncPresentation(offlineStatus).title}</strong>
           <span>{syncPresentation(offlineStatus).description}</span>
-          {offlineStatus.pending>0&&!offlineStatus.syncing&&<button type="button" className="offline-retry-button" aria-label="Review saved changes" onClick={()=>openTrack('app-data')}>Review</button>}
-          {offlineStatus.online&&!offlineStatus.syncing&&(offlineStatus.pending>0||offlineStatus.error)&&
+          {offlineStatus.pending>0&&!offlineStatus.syncing&&<button type="button" className="offline-retry-button" aria-label="Review saved changes" onClick={()=>offlineStatus.workoutPending>0?setSyncReviewOwner(session.user.id):openTrack('app-data')}>Review</button>}
+          {offlineStatus.online&&!offlineStatus.syncing&&(offlineStatus.pending>0||offlineStatus.error)&&!(offlineStatus.pending>0&&offlineStatus.review===offlineStatus.pending)&&
             <button type="button" className="offline-retry-button"
               onClick={()=>window.dispatchEvent(new Event('workset:retry-offline-sync'))}
               aria-label="Retry syncing saved WorkSet changes">Retry</button>}
@@ -5300,24 +5320,7 @@ function App() {
             onReviewLatest={(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id)?()=>openHistory(todayCompletedWorkouts[0]?.id||completedTrainingSessions[0]?.id):null}
             accountAccess={accountAccess}
             onOpenNutrition={openNutrition}
-            onWorkoutConflictResolved={async review=>{
-              const owner=session.user.id
-              if(workoutReadOwnerRef.current!==owner||review.local?.user_id!==owner)return
-              if(['one_rep_maxes','training_maxes'].includes(review.table)){
-                setStartupRetry(value=>value+1)
-                return
-              }
-              const id=review.local.id
-              if(review.table==='planned_workouts'){
-                setPlannedToday(row=>row?.id===id?null:row)
-                setResumeStandalonePlan(row=>row?.id===id?null:row)
-                clearActiveWorkoutId(owner,id)
-              }else if(review.table==='training_sessions'){
-                setCompletedTrainingSessions(rows=>rows.filter(row=>row.id!==id))
-                setTodayCompletedWorkouts(rows=>rows.filter(row=>row.id!==id))
-              }
-              await Promise.all([refreshPlannedToday(),refreshOneRmCandidates()])
-            }}
+            onWorkoutConflictResolved={onWorkoutConflictResolved}
             onOpenProgress={()=>openProgress('Overview')}
             onOpenWeight={()=>openTrack('measurements')}
             onOpenPrograms={()=>navigateTo('program')}
@@ -5398,6 +5401,7 @@ function App() {
 
       {oneRmNotice&&<div className={'one-rm-save-toast '+(oneRmNotice.type==='error'?'error':'success')} role="status">{oneRmNotice.type==='success'?'✓ ':''}{oneRmNotice.text}</div>}
 
+      {syncReviewOwner===session.user.id&&<WorkoutConflictRecovery key={'quick-sync:'+session.user.id} userId={session.user.id} onResolved={onWorkoutConflictResolved} quick onClose={()=>setSyncReviewOwner(null)}/>}
       {completedDeletePrompt&&<OverlayPortal onDismiss={()=>!deletingCompletedWorkout&&setCompletedDeletePrompt(null)}><div className="same-day-sheet-backdrop" onClick={()=>!deletingCompletedWorkout&&setCompletedDeletePrompt(null)}>
         <section className="same-day-sheet completed-workout-delete-sheet" onClick={e=>e.stopPropagation()}>
           <span className="card-label">DELETE WORKOUT</span>
