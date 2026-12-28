@@ -31,7 +31,8 @@ function equal(a,b){
  return false
 }
 export const sameReviewedDiaryRow=(a,b)=>equal(a,b)
-function applied(row,payload){
+export function matchesAppliedDiaryPayload(row,payload){
+ if(!row||!payload)return false
  return Object.entries(payload).every(([key,value])=>value===undefined||
   (['created_at','updated_at','deleted_at'].includes(key)&&validTime(value)&&validTime(row[key])
    ?sameTime(value,row[key]):equal(row[key],value)))
@@ -53,7 +54,7 @@ export async function replayDiaryEdit(client,op,{canWrite=()=>true}={}){
  const row=read.data
  if(row){
   if(!matches(row))return fail()
-  if(applied(row,payload))return {data:row,error:null,alreadyApplied:true}
+  if(matchesAppliedDiaryPayload(row,payload))return {data:row,error:null,alreadyApplied:true}
   // Completed history corrections must use the audited correction RPC.
   if(table==='training_sessions'||table==='session_results'||isStrengthMaxTable(table))return fail()
   if(base.kind!=='update'||!validTime(base.updatedAt)||!validTime(row.updated_at)||!sameTime(base.updatedAt,row.updated_at))return fail()

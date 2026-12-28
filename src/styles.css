@@ -10542,3 +10542,13 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .app .offline-status-toast strong{font-size:12px}
 .app .offline-status-toast span{font-size:11px;flex:1 1 120px;min-width:0}
 .app .offline-status-toast .offline-retry-button{min-height:40px}
+
+/* Direct conflict review: no navigation detour, no fixed workout overlay. */
+.workset-dialog-panel:has(.quick-sync-recovery){width:min(100%,540px);max-width:540px}
+.quick-sync-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.quick-sync-heading button{width:auto;min-height:44px}
+.quick-sync-recovery{padding:0;border:0;background:transparent;gap:12px}
+.quick-sync-recovery .sync-version-pair{display:grid;gap:10px}
+.quick-sync-recovery .sync-version-pair>div{padding:10px;border:1px solid #465b74;border-radius:10px;background:#142235;overflow-wrap:anywhere}
+.quick-sync-recovery .nutrition-review-alert{display:grid;gap:12px}
+.quick-sync-recovery button{min-height:44px}
