@@ -154,6 +154,29 @@ begin
  return new;
 end;
 $function$;
+CREATE OR REPLACE FUNCTION workset_deletion_gate.current_account_active()
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare actor uuid:=auth.uid(); session_claim text:=auth.jwt()->>'session_id';
+begin
+ if actor is null or session_claim is null or session_claim !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return false; end if;
+ return exists(select 1 from auth.sessions s join auth.users u on u.id=s.user_id where s.id=session_claim::uuid and s.user_id=actor and (s.not_after is null or s.not_after>statement_timestamp()))
+ and not exists(select 1 from workset_deletion_private.requests d where d.account_id=actor and d.status<>'active');
+end $function$;
+CREATE OR REPLACE FUNCTION workset_deletion_gate.current_email_verified()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+ select auth.uid() is not null and coalesce(auth.jwt()->>'is_anonymous','false')='false' and exists (
+  select 1 from auth.users u where u.id=auth.uid()
+   and u.is_anonymous is false and u.email is not null and u.email_confirmed_at is not null
+ )
+$function$;
 CREATE OR REPLACE FUNCTION public.workset_edge_account_active()
  RETURNS boolean
  LANGUAGE sql
@@ -192,29 +215,6 @@ begin
   end if;
  end if;
 end $function$;
-CREATE OR REPLACE FUNCTION workset_deletion_gate.current_account_active()
- RETURNS boolean
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-declare actor uuid:=auth.uid(); session_claim text:=auth.jwt()->>'session_id';
-begin
- if actor is null or session_claim is null or session_claim !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return false; end if;
- return exists(select 1 from auth.sessions s join auth.users u on u.id=s.user_id where s.id=session_claim::uuid and s.user_id=actor and (s.not_after is null or s.not_after>statement_timestamp()))
- and not exists(select 1 from workset_deletion_private.requests d where d.account_id=actor and d.status<>'active');
-end $function$;
-CREATE OR REPLACE FUNCTION workset_deletion_gate.current_email_verified()
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $function$
- select auth.uid() is not null and coalesce(auth.jwt()->>'is_anonymous','false')='false' and exists (
-  select 1 from auth.users u where u.id=auth.uid()
-   and u.is_anonymous is false and u.email is not null and u.email_confirmed_at is not null
- )
-$function$;
 CREATE TRIGGER invite_friend_notify AFTER INSERT OR UPDATE ON public.workset_friendships FOR EACH ROW EXECUTE FUNCTION app_private.workset_friend_notification();
 CREATE TRIGGER invite_live_notify AFTER INSERT OR UPDATE ON public.together_invites FOR EACH ROW EXECUTE FUNCTION app_private.workset_live_invite_notification();
 CREATE TRIGGER invite_program_notify AFTER INSERT OR UPDATE ON public.program_group_invites FOR EACH ROW EXECUTE FUNCTION app_private.workset_group_invite_notification();
