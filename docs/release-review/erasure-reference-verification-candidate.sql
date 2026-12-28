@@ -24,7 +24,7 @@ begin
  join pg_catalog.pg_attribute a on a.attrelid=cl.oid and a.attnum>0 and not a.attisdropped
  join pg_catalog.pg_type ty on ty.oid=a.atttypid
  where cl.relkind in ('r','p')
-   and (n.nspname='public' or n.nspname like 'workset\\_%' escape '\\')
+   and (n.nspname='public' or left(n.nspname::text,8)='workset_')
    and not (n.nspname='workset_deletion_private' and cl.relname in
      ('requests','completion_notices','device_erasure_receipts','final_erasure_authorizations'))
    and (ty.typname in ('uuid','json','jsonb','text','varchar','bpchar') or ty.typcategory='A')
