@@ -3,7 +3,7 @@ import {erasedOnDevice} from './deviceErasure.js'
 import {sessionLineage} from './localAccountAccess.js'
 import {durableRead,durableWrite} from './durableStore.js'
 import {assertCloudNutrition} from './deviceNutrition.js'
-import {isRevisionGuarded,replayDiaryEdit,diaryBaseRevision,sameReviewedDiaryRow,guardedQueueOperation,isGuardedQueuedWorkout,replayConflict,isStrengthMaxTable} from './offlineDiaryRevision.js'
+import {isRevisionGuarded,replayDiaryEdit,diaryBaseRevision,sameReviewedDiaryRow,matchesAppliedDiaryPayload,guardedQueueOperation,isGuardedQueuedWorkout,replayConflict,isStrengthMaxTable} from './offlineDiaryRevision.js'
 
 // Every pending upsert is persisted before the UI reports "Saved offline".
 // The v1 localStorage queue is imported automatically on first 2.6.6 run.
@@ -169,6 +169,10 @@ export async function queueUpserts(operations,{waitMs=0}={}){
       // Consecutive edits of the same unsynced row retain its original base.
       const base=previous?.baseRevision||(previous&&baseRevision?{kind:'unknown'}:baseRevision)
       const next={id:offlineUuid(),kind:'upsert',userId,table,payload,onConflict,dedupeKey:key,createdAt:new Date().toISOString(),...(base?{baseRevision:base}:{}),...(table==='training_sessions'&&completionGroup&&communityConsent&&typeof communityConsent.bodyweight==='boolean'?{communityConsent:{bodyweight:communityConsent.bodyweight}}:{}),...((completionGroup||previous?.completionGroup)?{completionGroup:completionGroup||previous.completionGroup}:{}),...((strengthGroup||previous?.strengthGroup)?{strengthGroup:true}:{}),...((needsReview||previous?.needsReview)?{needsReview:true}:{})}
+      // Track a chain of replacements of the same planned workout while a
+      // network replay is in flight. This is local-only metadata, not a row.
+      if(table==='planned_workouts'&&previous&&previous.payload?.id===payload.id&&payload.user_id===userId)
+       next.editLineage=previous.editLineage||previous.id
       queue=queue.filter(op=>!(op.userId===userId&&op.table===table&&op.dedupeKey===key))
       queue.push(next);added.push(next)
     }
@@ -302,6 +306,26 @@ function canWriteIndependentWorkoutAfterReview(opts,flushed){
    Boolean(opts.dedupeKey&&opts.dedupeKey===op.dedupeKey)
  })
 }
+// A newer local autosave can replace the queued operation while its older
+// request is in flight. Advance its base only from an exact, confirmed
+// receipt for the same replacement chain. The next replay still uses CAS
+// against the account revision and therefore rejects a real remote edit.
+function advanceConfirmedPlanBase(previous,next,receipt){
+ if(previous.table!=='planned_workouts'||next.table!==previous.table||
+    previous.completionGroup||next.completionGroup||previous.needsReview||next.needsReview||
+    previous.userId!==next.userId||next.payload?.user_id!==previous.userId||
+    previous.payload?.id!==next.payload?.id||previous.dedupeKey!==next.dedupeKey||
+    next.editLineage!==(previous.editLineage||previous.id)||
+    !['insert','update'].includes(previous.baseRevision?.kind)||
+    !sameReviewedDiaryRow(previous.baseRevision,next.baseRevision)||
+    !matchesAppliedDiaryPayload(receipt,previous.payload)||
+    receipt?.user_id!==previous.userId||receipt?.id!==previous.payload?.id||
+    !['planned','started'].includes(receipt?.status)||receipt?.workout?.cancelled_explicitly||
+    !['planned','started'].includes(next.payload?.status)||next.payload?.workout?.cancelled_explicitly)
+  return next
+ const base=diaryBaseRevision(receipt)
+ return base.kind==='update'?{...next,baseRevision:base}:next
+}
 async function markWorkoutReview(op){
  await exclusive(async()=>{
   await refreshQueue()
@@ -425,8 +449,13 @@ export function syncOfflineQueue(supabase,userId){
         // this network request was in flight.
         await exclusive(async()=>{
           await refreshQueue()
-          if(queueRead().some(item=>item.id===op.id))
-            await writeQueue(queueRead().filter(item=>item.id!==op.id))
+          const rows=queueRead()
+          if(rows.some(item=>item.id===op.id)){
+            await writeQueue(rows.filter(item=>item.id!==op.id))
+          }else if(maySyncOwner(userId)&&isRevisionGuarded(guarded)){
+            const next=rows.map(item=>advanceConfirmedPlanBase(op,item,result.data))
+            if(next.some((item,index)=>item!==rows[index]))await writeQueue(next)
+          }
         })
         synced++
       }catch(error){lastError=error;break}

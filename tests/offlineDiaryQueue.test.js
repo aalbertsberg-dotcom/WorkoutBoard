@@ -104,3 +104,57 @@ test('a transient failure still queues new workout rather than bypassing unsynce
  const result=await upsertOfflineFirst(client,newQueuedRow(userId,'planned_workouts',{id:'second-plan'}))
  assert.equal(result.offline,true);assert.equal(getPendingOfflineCount(userId),2)
 })
+
+// The first write may succeed after a local autosave replaces its queue row.
+test('a confirmed plan replay advances only its newer local replacement base',async()=>{
+ const userId='in-flight-plan-owner';setOfflineSyncOwner(userId)
+ const op=newQueuedRow(userId,'planned_workouts',{id:'same-plan',status:'started',workout:{set:1}},{dedupeKey:'planned:same-plan'})
+ await queueUpsert(op)
+ let writes=0
+ const client=versionedQueueClient({onWrite:async()=>{
+  if(++writes===1){
+   await queueUpsert({...op,payload:{...op.payload,updated_at:edit,workout:{set:2}}})
+   await queueUpsert({...op,payload:{...op.payload,updated_at:later,workout:{set:3}}})
+  }
+  return null
+ }})
+ const first=await syncOfflineQueue(client,userId)
+ assert.equal(first.synced,1);assert.equal(first.pending,1)
+ const [pending]=await readOwnedRecoveryQueue(userId)
+ assert.deepEqual(pending.baseRevision,{kind:'update',updatedAt:op.payload.updated_at})
+ assert.equal(pending.payload.workout.set,3)
+ const second=await syncOfflineQueue(client,userId)
+ assert.equal(second.pending,0);assert.equal(second.error,null);assert.equal(writes,2)
+ assert.equal(client.rows.get('planned_workouts:same-plan').workout.set,3)
+})
+test('a real remote change after a confirmed plan replay still pauses its local replacement',async()=>{
+ const userId='in-flight-remote-owner';setOfflineSyncOwner(userId)
+ const op=newQueuedRow(userId,'planned_workouts',{id:'remote-plan',status:'started',workout:{set:1}},{dedupeKey:'planned:remote-plan'})
+ await queueUpsert(op)
+ let writes=0
+ const client=versionedQueueClient({onWrite:async()=>{
+  if(++writes===1)await queueUpsert({...op,payload:{...op.payload,updated_at:edit,workout:{set:2}}})
+  return null
+ }})
+ await syncOfflineQueue(client,userId)
+ client.rows.set('planned_workouts:remote-plan',{...op.payload,updated_at:later,workout:{set:9}})
+ const result=await syncOfflineQueue(client,userId)
+ assert.equal(result.error.code,'WORKSET_REPLAY_CONFLICT');assert.equal(result.pending,1);assert.equal(writes,1)
+ assert.equal(client.rows.get('planned_workouts:remote-plan').workout.set,9)
+ const [pending]=await readOwnedRecoveryQueue(userId)
+ assert.equal(pending.needsReview,true);assert.equal(pending.payload.workout.set,2)
+})
+test('a linked workout completion is not rebased by a single plan receipt',async()=>{
+ const userId='in-flight-completion-owner';setOfflineSyncOwner(userId)
+ const op=newQueuedRow(userId,'planned_workouts',{id:'finish-plan',status:'started',workout:{set:1}},{dedupeKey:'planned:finish-plan'})
+ await queueUpsert(op)
+ const client=versionedQueueClient({onWrite:async()=>{
+  await queueUpserts([{...op,completionGroup:'finish-plan',payload:{...op.payload,updated_at:edit,status:'completed'}},newQueuedRow(userId,'training_sessions',{id:'finish-history',planned_workout_id:'finish-plan'},{completionGroup:'finish-plan'})])
+  return null
+ }})
+ const result=await syncOfflineQueue(client,userId)
+ assert.equal(result.pending,2)
+ const rows=await readOwnedRecoveryQueue(userId)
+ assert.deepEqual(rows.find(row=>row.table==='planned_workouts').baseRevision,{kind:'insert'})
+ assert.equal(rows.find(row=>row.table==='planned_workouts').payload.status,'completed')
+})
