@@ -18,10 +18,13 @@ jobs:
           mkdir -p validation-output
           cd validation/priority2
           echo '377c3e0fa3b4631839edd591fb3c45e63b96d46b7bf7ee6e94832980114388c8  WorkSet-Priority2-Remediation-REVIEW.sql' | sha256sum -c - | tee ../../validation-output/verification.txt
-          docker run --rm -d --name workset-p2-pg -e POSTGRES_PASSWORD=synthetic-only postgres:17
+          # Match production's ICU en-US database locale; inventory sorting is collation-sensitive.
+          docker run --rm -d --name workset-p2-pg -e POSTGRES_PASSWORD=synthetic-only -e 'POSTGRES_INITDB_ARGS=--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8' postgres:17
           for i in $(seq 1 60); do if docker exec workset-p2-pg pg_isready -U postgres >/dev/null 2>&1; then break; fi; sleep 1; done
           docker exec workset-p2-pg psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -Atc 'select version()' | tee -a ../../validation-output/verification.txt
           docker exec -i workset-p2-pg psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < fixture.sql >> ../../validation-output/verification.txt 2>&1
+          docker exec workset-p2-pg psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -Atc "select datcollate,datctype,datlocprovider,datlocale from pg_database where datname=current_database()" | tee -a ../../validation-output/verification.txt
+          docker exec workset-p2-pg psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -Atc "select count(*) as tables, array_agg(relname::text order by relname::text)=array_agg(relname::text collate \"default\" order by relname::text collate \"default\") as inventory_order_matches from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p')" | tee -a ../../validation-output/verification.txt
       - name: Execute untouched candidate and verify rollback
         shell: bash
         run: |
