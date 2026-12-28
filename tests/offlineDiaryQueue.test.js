@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {newQueuedRow,versionedQueueClient} from './helpers/versionedQueueClient.js'
-import {queueUpserts,queueUpsert,readOwnedRecoveryQueue,syncOfflineQueue,getPendingOfflineCount,setOfflineSyncOwner,inspectDiaryConflict,resolveDiaryConflict} from '../src/offline.js'
+import {queueUpserts,queueUpsert,upsertOfflineFirst,readOwnedRecoveryQueue,syncOfflineQueue,getPendingOfflineCount,setOfflineSyncOwner,inspectDiaryConflict,resolveDiaryConflict} from '../src/offline.js'
 const storage=new Map()
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)}})
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:true}})
@@ -78,3 +78,29 @@ test('keeping account version requires successful cache persistence; missing row
  await resolveDiaryConflict(client,{userId,review,choice:'account',persistAccountVersion:value=>{assert.equal(value.row,null);assert.equal(value.id,'missing');persisted=true;return true}});
  assert.equal(persisted,true);assert.equal(getPendingOfflineCount(userId),0);
 });
+
+// A preserved conflict must not indefinitely queue unrelated workout saves.
+test('independent guarded workout saves online while a paused workout stays recoverable',async()=>{
+ const userId='independent-workout-owner';setOfflineSyncOwner(userId)
+ const paused=newQueuedRow(userId,'planned_workouts',{id:'old-plan',status:'started'},{needsReview:true,dedupeKey:'planned:old-plan'})
+ await queueUpsert(paused)
+ let writes=[]
+ const client=versionedQueueClient({onWrite:async(table,row)=>{writes.push(row.id);return null}})
+ const fresh=newQueuedRow(userId,'planned_workouts',{id:'new-plan',status:'planned'},{dedupeKey:'planned:new-plan'})
+ const result=await upsertOfflineFirst(client,fresh)
+ assert.equal(result.error,null);assert.equal(result.offline,false);assert.deepEqual(writes,['new-plan'])
+ const rows=await readOwnedRecoveryQueue(userId)
+ assert.equal(rows.length,1);assert.equal(rows[0].payload.id,'old-plan');assert.equal(rows[0].needsReview,true)
+ const same=await upsertOfflineFirst(client,{...paused,payload:{...paused.payload,status:'started',updated_at:later}})
+ assert.equal(same.offline,true);assert.deepEqual(writes,['new-plan'])
+ assert.equal((await readOwnedRecoveryQueue(userId))[0].needsReview,true)
+ const linked=await upsertOfflineFirst(client,newQueuedRow(userId,'training_sessions',{id:'linked-result',planned_workout_id:'old-plan'}))
+ assert.equal(linked.offline,true);assert.deepEqual(writes,['new-plan'])
+})
+test('a transient failure still queues new workout rather than bypassing unsynced writes',async()=>{
+ const userId='blocked-network-owner';setOfflineSyncOwner(userId)
+ await queueUpsert(newQueuedRow(userId,'planned_workouts',{id:'first-plan'}))
+ const client=versionedQueueClient({onWrite:async()=>Object.assign(Error('Failed to fetch'),{code:'NETWORK'})})
+ const result=await upsertOfflineFirst(client,newQueuedRow(userId,'planned_workouts',{id:'second-plan'}))
+ assert.equal(result.offline,true);assert.equal(getPendingOfflineCount(userId),2)
+})

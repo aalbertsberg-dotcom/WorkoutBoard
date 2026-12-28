@@ -1,5 +1,5 @@
 import {Capacitor} from '@capacitor/core'
-import {boardScanDimensions,boardCropRect,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows} from './whiteboardImagePreparation.js'
+import {boardScanDimensions,boardCropRect,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows,boardLineRasterDimensions} from './whiteboardImagePreparation.js'
 import {openBoardWorker} from './whiteboardWorker.js'
 import {boardReadCandidate,chooseBoardRead,needsBoardLineRead,isFragmentedBoardRead} from './whiteboardReadingOrder.js'
 
@@ -85,10 +85,13 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
        if(Date.now()-started>65000)break
        check()
        const box=boxes[i]
-       lineCanvas.width=box.width;lineCanvas.height=box.height
+       const raster=boardLineRasterDimensions(box.width,box.height)
+       lineCanvas.width=raster.width;lineCanvas.height=raster.height
        const lineCtx=lineCanvas.getContext('2d')
        if(!lineCtx)break
-       lineCtx.drawImage(canvas,box.x,box.y,box.width,box.height,0,0,box.width,box.height)
+       lineCtx.fillStyle='#fff';lineCtx.fillRect(0,0,raster.width,raster.height)
+       lineCtx.imageSmoothingEnabled=true;lineCtx.imageSmoothingQuality='high'
+       lineCtx.drawImage(canvas,box.x,box.y,box.width,box.height,raster.padding,raster.padding,raster.contentWidth,raster.contentHeight)
        const lineBytes=await encode(lineCanvas)
        check();progressFloor=75+25*i/boxes.length;progressSpan=25/boxes.length;progress(0)
        const row=await worker.recognize(lineBytes,{rawLine:true})

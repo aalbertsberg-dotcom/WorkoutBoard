@@ -236,7 +236,7 @@ export async function upsertOfflineFirst(supabase,{userId,table,payload,onConfli
   // reconnects could write an old queued set over the latest set.
   if(getPendingOfflineCount(userId)>0){
     const flushed=await syncOfflineQueue(supabase,userId)
-    if(flushed.pending>0)return queueNetworkFailure(opts)
+    if(flushed.pending>0&&!canWriteIndependentWorkoutAfterReview(opts,flushed))return queueNetworkFailure(opts)
   }
   if(!maySyncOwner(userId))return queueNetworkFailure(opts)
   try{
@@ -281,6 +281,26 @@ function relatedWorkoutOperations(seed,queue){
   }
  }
  return ids
+}
+// A paused conflict is not a network outage. Do not make every subsequent
+// workout edit wait behind an unrelated record that requires human review.
+// Restrict the exception to revision-guarded workout rows and preserve
+// same-row, completion-group, shared-session and strength-pair ordering.
+function canWriteIndependentWorkoutAfterReview(opts,flushed){
+ if(flushed.error?.code!=='WORKSET_REPLAY_CONFLICT'||!isGuardedQueuedWorkout(opts)||!isRevisionGuarded(guardedQueueOperation(opts)))return false
+ const pending=queueRead().filter(op=>op.userId===opts.userId)
+ if(!pending.length)return true
+ if(pending.some(op=>!op.needsReview||op.payload?.user_id!==opts.userId))return false
+ const seed={...opts,id:Symbol('new workout edit')}
+ const linked=relatedWorkoutOperations(seed,pending)
+ return !pending.some(op=>{
+  if(linked.has(op.id))return true
+  if(op.table!==opts.table)return false
+  if(isStrengthMaxTable(op.table))return true
+  const key=op.table==='session_results'?'session_id':'id'
+  return !opts.payload?.[key]||!op.payload?.[key]||opts.payload[key]===op.payload[key]||
+   Boolean(opts.dedupeKey&&opts.dedupeKey===op.dedupeKey)
+ })
 }
 async function markWorkoutReview(op){
  await exclusive(async()=>{

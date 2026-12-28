@@ -121,3 +121,13 @@ export function boardCropRect(width,height,crop=null){
  const x=Math.floor(width*left),y=Math.floor(height*top)
  return {x,y,width:Math.max(1,Math.ceil(width*(1-right))-x),height:Math.max(1,Math.ceil(height*(1-bottom))-y)}
 }
+
+// Enlarge small isolated line rasters before Tesseract's raw-line pass.
+// Preserve aspect ratio and add a white border without changing characters.
+export function boardLineRasterDimensions(width,height){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>2200||height>2200)throw Error('Invalid line dimensions.')
+ const scale=Math.min(3,Math.max(1,96/height),2200/width,2200/height)
+ const contentWidth=Math.max(1,Math.round(width*scale)),contentHeight=Math.max(1,Math.round(height*scale))
+ const padding=Math.min(20,Math.max(8,Math.round(contentHeight*.12)))
+ return {contentWidth,contentHeight,padding,width:contentWidth+2*padding,height:contentHeight+2*padding}
+}

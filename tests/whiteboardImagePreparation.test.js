@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {boardScanDimensions,boardCropRect,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows} from '../src/whiteboardImagePreparation.js'
+import {boardScanDimensions,boardCropRect,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows,boardLineRasterDimensions} from '../src/whiteboardImagePreparation.js'
 test('photo scaling stays bounded and preserves proportions',()=>{
  assert.deepEqual(boardScanDimensions(600,400),{width:1200,height:800})
  assert.deepEqual(boardScanDimensions(4000,2000),{width:2200,height:1100})
@@ -63,4 +63,14 @@ test('user selected crop uses source pixels before bounded resizing',()=>{
  assert.deepEqual(boardCropRect(4000,2000),{x:0,y:0,width:4000,height:2000})
  assert.throws(()=>boardCropRect(4000,2000,{left:80,right:30}),/larger/)
  assert.throws(()=>boardCropRect(4000,2000,{left:-1}),/Invalid/)
+})
+
+test('raw line raster enlarges small writing proportionally and adds a bounded white border',()=>{
+ const r=boardLineRasterDimensions(300,30)
+ assert.equal(r.contentWidth,900);assert.equal(r.contentHeight,90)
+ assert.equal(r.width,r.contentWidth+2*r.padding);assert.equal(r.height,r.contentHeight+2*r.padding)
+ const wide=boardLineRasterDimensions(2200,20)
+ assert.equal(wide.contentWidth,2200);assert.equal(wide.contentHeight,20)
+ assert.ok(wide.width<=2240&&wide.height<=2240)
+ assert.throws(()=>boardLineRasterDimensions(0,10),/Invalid/)
 })
