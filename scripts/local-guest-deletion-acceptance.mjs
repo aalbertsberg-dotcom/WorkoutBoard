@@ -1,9 +1,10 @@
 // Real local GoTrue signups and verified tokens, plus the actual private SQL
-// candidate through the loopback bridge. No hosted Auth or hard deletion.
+// candidate through the loopback bridge. Real erasure only in disposable CI; no hosted Auth.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {startGuestBridge} from './local-guest-deletion-bridge.mjs'
 import {prepareLocalErasure,finishLocalErasure} from './local-guest-erasure-provider.mjs'
+import {testRegisteredMemberErasure} from './local-member-erasure-acceptance.mjs'
 const key=process.env.WORKSET_LOCAL_ANON_KEY
 const base='http://127.0.0.1:54321'
 const headers={apikey:key,'Content-Type':'application/json'}
@@ -43,4 +44,5 @@ try{
  assert.equal(sql('select count(*) from workset_deletion_private.final_erasure_authorizations;'),'0')
  console.log('PASS actual local anonymous Auth signup, exact token verification, owner-bound confirmation, replay and revoked session rejection; all synthetic Auth users retained before fulfillment')
  await finishLocalErasure({a,b,c,sql,fixture})
+ await testRegisteredMemberErasure({sql})
 }finally{await new Promise(resolve=>server.close(resolve))}

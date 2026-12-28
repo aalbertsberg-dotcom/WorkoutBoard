@@ -19,6 +19,7 @@ on:
       - 'docs/release-review/guest-deletion-request-candidate.sql'
       - 'scripts/*guest-deletion*.mjs'
       - 'scripts/local-guest-erasure-provider.mjs'
+      - 'scripts/local-member-erasure-acceptance.mjs'
       - 'tests/sql/local-guest-erasure-provider.sql'
       - 'supabase/functions/_shared/accountErasureWorker.mjs'
       - 'src/GuestDeletionPanel.jsx'
@@ -116,7 +117,7 @@ jobs:
           echo "::add-mask::$key"
           cd "$GITHUB_WORKSPACE"
           WORKSET_SYNTHETIC_ACL_TEST=true WORKSET_LOCAL_ANON_KEY="$key" node scripts/local-least-privilege-acceptance.mjs
-      - name: Validate real local guest request and guarded provider erasure
+      - name: Validate real local guest and member requests and guarded provider erasure
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/workset-local-supabase"

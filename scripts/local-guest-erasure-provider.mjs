@@ -48,7 +48,7 @@ export async function prepareLocalErasure({a,b,c,sql}){
  }
  // Register a device capability through the existing canonical owner check.
  const secret=randomBytes(32).toString('hex'),digest=createHash('sha256').update(Buffer.from(secret,'hex')).digest('hex')
- const claims=JSON.stringify({sub:target,role:'authenticated',is_anonymous:true,session_id:JSON.parse(Buffer.from(a.access_token.split('.')[1],'base64url').toString()).session_id})
+ const claims=JSON.stringify({sub:target,role:'authenticated',is_anonymous:a.user.is_anonymous===true,session_id:JSON.parse(Buffer.from(a.access_token.split('.')[1],'base64url').toString()).session_id})
  const claimLiteral=claims.replaceAll("'","''")
  sql("do $$begin perform set_config('request.jwt.claim.sub','"+target+"',true); perform set_config('request.jwt.claims','"+claimLiteral+"',true); if public.workset_register_device_erasure_receipt('"+digest+"','"+target+"') is distinct from true then raise exception 'Receipt registration failed'; end if; end$$;")
  assert.equal(sql("select public.workset_check_device_erasure_receipt('"+secret+"')"),'f')
@@ -132,7 +132,13 @@ export async function finishLocalErasure({a,b,c,sql,fixture}){
  assert.equal((await api('/auth/v1/user',{token:b.access_token})).ok,true)
  for(const id of ids.slice(1))assert.equal(count(sql,'auth.users','id',id),1)
  assert.equal(sql("select status from workset_deletion_private.requests where account_id='"+target+"'"),'deleted')
- assert.equal(sql("select state from workset_deletion_private.completion_notices where account_id='"+target+"'"),'not_applicable')
+ const verified=a.user.is_anonymous===false
+ assert.equal(sql("select state from workset_deletion_private.completion_notices where account_id='"+target+"'"),verified?'pending':'not_applicable')
+ if(verified){
+  const email=a.user.email
+  assert.match(email,/^erasure-[a-f0-9-]+@example\.com$/)
+  assert.equal(sql("select count(*) from workset_deletion_private.completion_notices where account_id='"+target+"' and recipient_email='"+email+"'"),'1')
+ }
  assert.equal(sql("select public.workset_check_device_erasure_receipt('"+secret+"')"),'t')
  assert.equal(sql("select public.workset_check_device_erasure_receipt('"+randomBytes(32).toString('hex')+"')"),'f')
  // The old JWT may be syntactically valid until expiry, but must not be
@@ -143,5 +149,5 @@ export async function finishLocalErasure({a,b,c,sql,fixture}){
  assert.equal(count(sql,'public.planned_workouts','user_id',survivor),1)
  assert.equal(await deps.assertReady(),true)
  const again=call('workset_deletion_claim');assert.equal(again,null)
- console.log('PASS local real Auth hard delete, Storage API removal, guarded unauthorized deletion, owned workout cascades, surviving guest and media, stale replay denial and guest receipt')
+ console.log(verified?'PASS registered member Auth/Storage deletion, peer preservation, stale replay and pending completion notice':'PASS local real Auth hard delete, Storage API removal, guarded unauthorized deletion, owned workout cascades, surviving guest and media, stale replay denial and guest receipt')
 }

@@ -1,0 +1,115 @@
+// Registered account lifecycle, ONLY after the disposable guest gate passes.
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {handleDeletionRequest} from '../supabase/staging/functions/account-deletion/accountDeletionRequest.mjs'
+import {createDeletionRequestDependencies} from '../supabase/staging/functions/account-deletion/accountDeletionServiceAdapter.mjs'
+import {prepareLocalErasure,finishLocalErasure} from './local-guest-erasure-provider.mjs'
+const base='http://127.0.0.1:54321'
+const key=process.env.WORKSET_LOCAL_ANON_KEY
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const q=id=>{assert.match(id,uuid);return "'"+id+"'"}
+async function req(path,{token=key,method='GET',body,prefer}={}){
+ const r=await fetch(base+path,{method,redirect:'error',signal:AbortSignal.timeout(15000),
+  headers:{apikey:key,Authorization:'Bearer '+token,'Content-Type':'application/json',...(prefer?{Prefer:prefer}:{})},
+  ...(body===undefined?{}:{body:JSON.stringify(body)})})
+ const raw=await r.text();let data=null
+ try{data=JSON.parse(raw)}catch{}
+ return {ok:r.ok,status:r.status,data}
+}
+async function member(){
+ const email='erasure-'+randomUUID()+'@example.com',password='Synthetic-only-9Z!'+randomUUID()
+ const result=await req('/auth/v1/signup',{method:'POST',body:{email,password}})
+ assert.equal(result.ok,true,'Synthetic member signup failed: '+result.status)
+ assert.match(result.data.user.id,uuid);assert.equal(result.data.user.is_anonymous,false)
+ assert.ok(result.data.user.email_confirmed_at);assert.ok(result.data.access_token)
+ return {...result.data,password}
+}
+export async function testRegisteredMemberErasure({sql}){
+ assert.equal(process.env.WORKSET_SYNTHETIC_ERASURE_TEST,'true')
+ assert.equal(process.env.WORKSET_SYNTHETIC_GUEST_TEST,'true')
+ assert.ok(key)
+ const a=await member(),b=await member(),c=await member()
+ const target=a.user.id,peer=b.user.id
+ const fixture=await prepareLocalErasure({a,b,c,sql})
+ const group=randomUUID(),post=randomUUID(),session=randomUUID()
+ // Selected shared graph: A owns group/session, B is an existing member
+ // with independently owned history/results; no new membership on erasure.
+ sql("insert into public.program_groups(id,owner_user_id,name,program_name) values("+q(group)+","+q(target)+",'Synthetic group','Synthetic program');"+
+ "insert into public.program_group_members(group_id,user_id,joined_at) values("+q(group)+","+q(target)+",now()),("+q(group)+","+q(peer)+",now());"+
+ "insert into public.program_group_posts(id,group_id,title) values("+q(post)+","+q(group)+",'Synthetic workout');"+
+ "insert into public.program_group_results(post_id,training_session_id,user_id) values("+q(post)+","+q(fixture.historyIds[0])+","+q(target)+"),("+q(post)+","+q(fixture.historyIds[1])+","+q(peer)+");"+
+ "insert into public.shared_sessions(id,host_user_id,status) values("+q(session)+","+q(target)+",'completed');"+
+ "insert into public.session_participants(session_id,user_id,joined_at) values("+q(session)+","+q(target)+",now()),("+q(session)+","+q(peer)+",now());"+
+ "insert into public.session_results(session_id,user_id,workout,total_volume) values("+q(session)+","+q(target)+",'{}',10),("+q(session)+","+q(peer)+",'{}',25);"+
+ "update public.training_sessions set shared_session_id="+q(session)+" where id in ("+fixture.historyIds.map(q).join(',')+");")
+ const wodIds=[]
+ for(const x of [a,b]){
+  const handle=await req('/rest/v1/rpc/workset_username_friend',{token:x.access_token,method:'POST',body:{p_action:'ensure',p_username:null}})
+  assert.equal(handle.ok,true,'Handle setup failed: '+handle.status);assert.match(handle.data.username,/^member-[a-f0-9]{16}$/)
+  const wod=await req('/rest/v1/workset_wod_templates',{token:x.access_token,method:'POST',prefer:'return=representation',body:{user_id:x.user.id,title:'Synthetic private WOD',format:'Other',steps:['10 squats'],status:'private'}})
+  assert.equal(wod.ok,true,'WOD setup failed: '+wod.status);assert.match(wod.data[0].id,uuid);wodIds.push(wod.data[0].id)
+ }
+ // Reuse the real server request adapter with a test-only owner SQL transport.
+ // Explicit allowlist, exact validated UUIDs, fixed actions. No grants needed.
+ const serviceClient={rpc:async(name,args)=>{
+  if(!['workset_deletion_session_valid','workset_deletion_allow_attempt','workset_deletion_request_for_session'].includes(name))throw Error('Unexpected request RPC')
+  let values=q(args.p_account)+','+q(args.p_session)
+  if(name==='workset_deletion_request_for_session'){
+   if(!['status','schedule','restore','delete_now'].includes(args.p_action))throw Error('Unexpected action')
+   values+=",'"+args.p_action+"'"
+  }
+  return {data:JSON.parse(sql('select to_jsonb(public.'+name+'('+values+'))::text')),error:null}
+ }}
+ const authVerifier={auth:{getUser:async token=>{
+  const r=await req('/auth/v1/user',{token})
+  return r.ok?{data:{user:r.data},error:null}:{data:null,error:true}
+ }}}
+ const createEphemeralClient=()=>{
+  let accessToken=null
+  return {auth:{
+   signInWithPassword:async({email,password})=>{
+    const r=await req('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}})
+    if(!r.ok)return {data:null,error:true}
+    accessToken=r.data.access_token
+    return {data:{user:r.data.user,session:{access_token:accessToken,user:r.data.user}},error:null}
+   },
+   signOut:async({scope})=>{
+    assert.equal(scope,'local')
+    const r=await req('/auth/v1/logout?scope=local',{method:'POST',token:accessToken})
+    return {error:!r.ok}
+   }
+  }}
+ }
+ const deps=createDeletionRequestDependencies({assertReady:async()=>true,authVerifier,serviceClient,createEphemeralClient})
+ const call=(x,body)=>handleDeletionRequest(deps,{authorization:'Bearer '+x.access_token,body})
+ const action=(x,action,password=x.password)=>call(x,{action,confirm:action,password})
+ assert.equal((await call(a,{action:'status'})).body.status,'active')
+ assert.equal((await call(a,{action:'delete_now',confirm:'delete_now',password:a.password,accountId:peer})).status,400)
+ assert.equal((await action(a,'delete_now',b.password)).status,403)
+ assert.equal((await call(a,{action:'status'})).body.status,'active')
+ const scheduled=await action(a,'schedule')
+ assert.equal(scheduled.status,200);assert.equal(scheduled.body.status,'scheduled')
+ assert.ok(Date.parse(scheduled.body.purgeAt)-Date.parse(scheduled.body.requestedAt)>=29*86400000)
+ assert.equal((await call(b,{action:'status'})).body.status,'active')
+ assert.equal(sql("select count(*) from public.training_sessions where user_id="+q(target)),'1')
+ const restored=await action(a,'restore')
+ assert.equal(restored.status,200);assert.equal(restored.body.status,'active')
+ assert.equal((await req('/auth/v1/user',{token:a.access_token})).ok,true)
+ const requested=await action(a,'delete_now')
+ assert.equal(requested.status,200);assert.equal(requested.body.status,'purging')
+ assert.equal((await call(b,{action:'status'})).body.status,'active')
+ await finishLocalErasure({a,b,c,sql,fixture})
+ assert.equal(sql("select count(*) from public.program_groups where id="+q(group)+" and owner_user_id="+q(peer)),'1')
+ assert.equal(sql("select count(*) from public.program_group_members where group_id="+q(group)+" and user_id="+q(peer)),'1')
+ assert.equal(sql("select count(*) from public.program_group_results where post_id="+q(post)+" and user_id="+q(peer)+" and training_session_id="+q(fixture.historyIds[1])),'1')
+ assert.equal(sql("select count(*) from public.shared_sessions where id="+q(session)+" and host_user_id="+q(peer)),'1')
+ assert.equal(sql("select count(*) from public.session_participants where session_id="+q(session)+" and user_id="+q(peer)),'1')
+ assert.equal(sql("select count(*) from public.session_results where session_id="+q(session)+" and user_id="+q(peer)+" and total_volume=25"),'1')
+ assert.equal(sql("select count(*) from public.training_sessions where id="+q(fixture.historyIds[1])+" and shared_session_id="+q(session)),'1')
+ assert.equal(sql("select count(*) from workset_username_private.handles where user_id="+q(target)),'0')
+ assert.equal(sql("select count(*) from workset_username_private.handles where user_id="+q(peer)),'1')
+ assert.equal(sql("select count(*) from public.workset_wod_templates where id="+q(wodIds[0])),'0')
+ assert.equal(sql("select count(*) from public.workset_wod_templates where id="+q(wodIds[1])+" and user_id="+q(peer)),'1')
+ assert.equal((await call(b,{action:'status'})).body.status,'active')
+ console.log('PASS real verified member password reauthentication, schedule/restore/immediate request, shared group/session transfer, peer history/results/username/WOD preservation, pending completion email')
+}
