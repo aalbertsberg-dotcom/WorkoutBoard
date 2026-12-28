@@ -10552,3 +10552,70 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .quick-sync-recovery .sync-version-pair>div{padding:10px;border:1px solid #465b74;border-radius:10px;background:#142235;overflow-wrap:anywhere}
 .quick-sync-recovery .nutrition-review-alert{display:grid;gap:12px}
 .quick-sync-recovery button{min-height:44px}
+
+/* Keep the existing blue/purple palette on unfinished exercise cards.
+   Focus brightens the same family; completion, set status and timers retain
+   their existing semantics. Applies to ordinary and paired workout cards. */
+.app .flex-exercise.exercise-accent-a{
+ --exercise-card-idle:var(--workset-card-blue);
+ --exercise-card-active:linear-gradient(135deg,#41668f,#365271);
+ --exercise-highlight:#a4c9f4;
+ --exercise-border:#759bc7;
+ --exercise-ink:#e2efff;
+ --exercise-panel:#253b54;
+ --exercise-set:#365677;
+}
+.app .flex-exercise.exercise-accent-b{
+ --exercise-card-idle:var(--workset-card-rose);
+ --exercise-card-active:linear-gradient(135deg,#705170,#564361);
+ --exercise-highlight:#d6b5ee;
+ --exercise-border:#aa8ebf;
+ --exercise-ink:#f3e6ff;
+ --exercise-panel:#392d47;
+ --exercise-set:#594467;
+}
+/* Use the existing exerciseAccent class rather than DOM sibling parity. */
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b):not(.current-exercise):not(.done),
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b):not(.current-exercise):not(.done):nth-child(even){
+ background:var(--exercise-card-idle);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b).current-exercise:not(.done){
+ background:var(--exercise-card-active);
+ border-color:var(--exercise-highlight)!important;
+ border-left:3px solid var(--exercise-highlight)!important;
+ box-shadow:0 0 0 1px var(--exercise-highlight)!important;
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b).current-exercise:not(.done) .exercise-name-line>strong{
+ color:var(--exercise-ink);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .exercise-current-label{
+ display:inline-flex;align-items:center;font-size:11px;font-weight:800;
+ padding:3px 7px;line-height:1.2;border-radius:999px;white-space:nowrap;
+ color:var(--exercise-ink);background:var(--exercise-panel);
+ border:1px solid var(--exercise-highlight);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b).tappable-exercise:not(.done):focus-visible{
+ outline-color:var(--exercise-highlight);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b).tappable-exercise:not(.done):active{
+ border-color:var(--exercise-highlight);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .current-set-panel{
+ background:var(--exercise-panel);border-color:var(--exercise-border);
+ border-left:3px solid var(--exercise-highlight);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .current-set-panel-head>strong,
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .current-set-weight>span,
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .current-set-weight b{
+ color:var(--exercise-ink);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .current-set-weight>div{
+ border-color:var(--exercise-border);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .set-progress-button.current-set:not(.done){
+ background:var(--exercise-set);border-color:var(--exercise-highlight)!important;
+ box-shadow:0 0 0 1px var(--exercise-highlight);
+}
+.app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .set-progress-button.current-set:not(.done) strong{
+ color:var(--exercise-ink);
+}
