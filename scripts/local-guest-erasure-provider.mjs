@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import {randomBytes,randomUUID,createHash} from 'node:crypto'
 import {registerDeviceReceipt,checkDeviceReceipt,receiptPrefix,erasedOnDevice} from '../src/deviceErasure.js'
+import {createRestrictedErasureDependencies} from '../supabase/functions/_shared/restrictedErasureAdapter.mjs'
 import {processAccountErasure,PROGRESS_BUCKET} from '../supabase/functions/_shared/accountErasureWorker.mjs'
 const base='http://127.0.0.1:54321'
 const anon=process.env.WORKSET_LOCAL_ANON_KEY
@@ -100,51 +101,65 @@ export async function finishLocalErasure({a,b,c,sql,fixture}){
  assert.equal((await invoke('inventory',wrongScope)).ok,false,'Inventoried without live lease')
  assert.equal((await invoke('arbitrary',wrongScope)).ok,false,'Unknown operation accepted')
  assert.equal((await api('/rest/v1/rpc/workset_deletion_claim',{method:'POST',body:{}})).ok,false,'Raw canonical claim exposed')
- const call=async(action,scope=null)=>{
-  if(scope&&scope.accountId!==target)throw Error('Unexpected fixture owner')
-  if(!scope&&action!=='claim')throw Error('Missing worker scope')
-  const r=await invoke(action,scope)
-  if(!r.ok)throw Error('Local worker dispatch '+action+' failed: '+r.status)
-  return r.response.json()
- }
- const inventory=s=>call('inventory',s)
- let removed=0,deleted=0
+ let removed=0,deleted=0,oldClaim=null
+ // For the guest run, interrupt the completion RPC after real Auth/Storage
+ // removal. Retry must resume with a fresh lease and no repeated hard delete.
+ let interruptCompletion=a.user.is_anonymous===true
  const diagnostics=[]
- // Real loopback worker RPC, Auth and Storage calls; production adapter's
- // retired staging guard remains unchanged. Request setup still uses owner SQL.
- const deps={
-  assertReady:async()=>{assertLocal();return true},
-  claim:async()=>{const job=await call('claim');if(job?.accountId!==target)throw Error('Unexpected claim');return job},
-  renew:async s=>(await call('renew',s))?.status==='purging',
-  ensureCompletionReceipt:async s=>call('receipt',s),
-  prepareSharedErasure:async s=>{
-   const p=await call('prepare',s)
-   return ['groupsTransferred','sessionsTransferred','chatsTransferred','directPairsScrubbed','actorNotificationsRemoved'].every(k=>Number.isSafeInteger(p?.[k])&&p[k]>=0)&&Number.isSafeInteger(await call('scrub',s))
+ const client={supabaseUrl:base,rpc:async(name,args)=>{
+  assert.equal(name,'workset_erasure_worker_dispatch')
+  const action=args.p_action,scope=action==='claim'?null:{accountId:args.p_account,leaseToken:args.p_token}
+  if(scope)assert.equal(scope.accountId,target)
+  if(action==='complete'&&interruptCompletion){
+   interruptCompletion=false
+   return {data:null,error:{status:503}}
+  }
+  const r=await invoke(action,scope)
+  if(!r.ok)return {data:null,error:{status:r.status}}
+  const data=await r.response.json()
+  if(action==='claim'&&data){
+   assert.equal(data.accountId,target)
+   if(oldClaim)assert.notEqual(data.leaseToken,oldClaim.leaseToken)
+   oldClaim=data
+  }
+  return {data,error:null}
+ },storage:{from:bucket=>({remove:async paths=>{
+  assert.equal(bucket,PROGRESS_BUCKET)
+  assert.deepEqual(paths,[objectPath(target)])
+  const r=await api('/storage/v1/object/'+bucket,{method:'DELETE',body:{prefixes:paths}})
+  if(r.ok)removed++
+  return {error:r.ok?null:{status:r.status}}
+ }})},auth:{admin:{
+  updateUserById:async(id,attrs)=>{
+   assert.equal(id,target)
+   assert.deepEqual(attrs,{ban_duration:'8760h'})
+   const r=await api(authPath(id),{method:'PUT',body:attrs})
+   return r.ok?{data:{user:await r.response.json()},error:null}:{data:null,error:{status:r.status}}
   },
-  listOwnedObjects:async s=>(await inventory(s)).objects,
-  removeObjects:async(s,{bucket,paths})=>{
-   if(s.accountId!==target||bucket!==PROGRESS_BUCKET||paths.length!==1||paths[0]!==objectPath(target))return false
-   if(!(await inventory(s)).objects.some(o=>o.bucket===bucket&&o.path===paths[0]))return false
-   const r=await api('/storage/v1/object/'+bucket,{method:'DELETE',body:{prefixes:paths}})
-   if(r.ok)removed++
-   return r.ok
-  },
-  authState:async s=>{const state=await inventory(s);return state?.authPresent===true?'present':state?.authPresent===false?'absent':null},
-  authorizeFinalDeletion:async s=>{
-   if(s.accountId!==target||!(await inventory(s)).authPresent)return false
-   const r=await api(authPath(target),{method:'PUT',body:{ban_duration:'8760h'}})
-   if(!r.ok)return false
-   const user=await r.response.json()
-   if(user.id!==target)return false
-   return call('authorize',s)
-  },
-  hardDeleteAuth:async s=>{if(s.accountId!==target)return false;const r=await hardDelete(target);if(r.ok)deleted++;return r.ok},
-  verifyErasure:async s=>(await call('verify',s))?.ok===true,
-  completeAndEnqueueNotice:async s=>call('complete',s),
-  retry:async s=>Boolean(await call('retry',s)),
-  reportDiagnostic:d=>diagnostics.push(d.stage)
+  deleteUser:async(id,soft)=>{
+   assert.equal(id,target);assert.equal(soft,false)
+   const r=await hardDelete(id)
+   if(r.ok)deleted++
+   return {error:r.ok?null:{status:r.status}}
+  }
+ }}}
+ const deps=createRestrictedErasureDependencies({client,projectUrl:base,enabled:true,synthetic:true})
+ const run=()=>processAccountErasure({...deps,reportDiagnostic:d=>diagnostics.push(d.stage)})
+ let result=await run()
+ if(a.user.is_anonymous===true){
+  assert.equal(result.status,'retry','Expected interrupted finalization')
+  assert.deepEqual(diagnostics,['record_completion'])
+  assert.equal(removed,1);assert.equal(deleted,1)
+  assert.equal(count(sql,'auth.users','id',target),0)
+  assert.equal(sql("select status from workset_deletion_private.requests where account_id='"+target+"'"),'purging')
+  assert.equal(sql("select state from workset_deletion_private.completion_notices where account_id='"+target+"'"),'awaiting_erasure')
+  assert.equal(await checkDeviceReceipt({id:target,client:proofClient,local}),false)
+  assert.equal((await invoke('inventory',oldClaim)).ok,false,'Prior lease reusable after retry')
+  // Expire only this synthetic request's retry delay; no real timer/queue.
+  sql("update workset_deletion_private.requests set lease_until=clock_timestamp()-interval '1 second' where account_id='"+target+"' and status='purging'")
+  result=await run()
+  console.log('PASS interrupted completion after real Auth removal, old lease rejected, safe fresh-lease resume without duplicate provider deletion')
  }
- const result=await processAccountErasure(deps)
  assert.equal(result.status,'completed','Local worker stopped at '+diagnostics.join(','))
  assert.equal(removed,1);assert.equal(deleted,1)
  assert.equal(count(sql,'auth.users','id',target),0)
@@ -189,7 +204,7 @@ export async function finishLocalErasure({a,b,c,sql,fixture}){
  assert.equal(count(sql,'public.planned_workouts','user_id',target),0)
  assert.equal(count(sql,'public.planned_workouts','user_id',survivor),1)
  assert.equal(await deps.assertReady(),true)
- const again=await call('claim');assert.equal(again,null)
+ const again=await deps.claim();assert.equal(again,null)
  console.log('PASS real service-role dispatch, denied guest/member/anon/wrong lease and raw claim; no direct table grants')
  console.log(verified?'PASS registered member Auth/Storage deletion, peer preservation, stale replay and pending completion notice':'PASS local real Auth hard delete, Storage API removal, guarded unauthorized deletion, owned workout cascades, surviving guest and media, stale replay denial and guest receipt')
 }

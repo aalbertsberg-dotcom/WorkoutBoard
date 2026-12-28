@@ -29,6 +29,8 @@ on:
       - 'scripts/local-member-erasure-acceptance.mjs'
       - 'tests/sql/local-guest-erasure-provider.sql'
       - 'supabase/functions/_shared/accountErasureWorker.mjs'
+      - 'supabase/functions/_shared/restrictedErasureAdapter.mjs'
+      - 'tests/restrictedErasureAdapter.test.js'
       - 'src/GuestDeletionPanel.jsx'
       - 'src/guestDeletionClient.js'
       - 'docs/username-friend-requests.sql'
