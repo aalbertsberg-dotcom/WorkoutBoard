@@ -4346,6 +4346,16 @@ function App() {
           <button type="button" className={meNavActive?'active':''} aria-current={meNavActive?'page':undefined} onClick={openMe}><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg><span>Me</span></button>
         </nav>
 
+        {(!offlineStatus.online||offlineStatus.pending>0||offlineStatus.syncing||offlineStatus.error)&&<div className={'offline-status-toast '+(!offlineStatus.online?'offline':offlineStatus.syncing?'syncing':'pending')} role="status">
+          <strong>{syncPresentation(offlineStatus).title}</strong>
+          <span>{syncPresentation(offlineStatus).description}</span>
+          {offlineStatus.pending>0&&!offlineStatus.syncing&&<button type="button" className="offline-retry-button" aria-label="Review saved changes" onClick={()=>openTrack('app-data')}>Review</button>}
+          {offlineStatus.online&&!offlineStatus.syncing&&(offlineStatus.pending>0||offlineStatus.error)&&
+            <button type="button" className="offline-retry-button"
+              onClick={()=>window.dispatchEvent(new Event('workset:retry-offline-sync'))}
+              aria-label="Retry syncing saved WorkSet changes">Retry</button>}
+        </div>}
+
         {guestEntryEnabled&&<GuestEmailBanner key={session.user.id} session={session} appUrl={appUrl}/>}
 
         <Suspense fallback={<div className="loading-card" role="status">Opening screen…</div>}>
@@ -5374,15 +5384,7 @@ function App() {
 
       <WelcomeTourController key={session.user.id} session={session} ready={!dataLoading&&!plannedToday&&!activeSession} replay={tourReplayFor===session.user.id} onReplayClosed={()=>setTourReplayFor(null)} onExplorePrograms={()=>navigateTo('program')}/>
 
-      {(!offlineStatus.online||offlineStatus.pending>0||offlineStatus.syncing||offlineStatus.error)&&<div className={'offline-status-toast '+(!offlineStatus.online?'offline':offlineStatus.syncing?'syncing':'pending')} role="status">
-        <strong>{syncPresentation(offlineStatus).title}</strong>
-        <span>{syncPresentation(offlineStatus).description}</span>
-        {offlineStatus.pending>0&&!offlineStatus.syncing&&<button type="button" className="offline-retry-button" aria-label="Review saved changes" onClick={()=>openTrack('app-data')}>Review</button>}
-        {offlineStatus.online&&!offlineStatus.syncing&&(offlineStatus.pending>0||offlineStatus.error)&&
-          <button type="button" className="offline-retry-button"
-            onClick={()=>window.dispatchEvent(new Event('workset:retry-offline-sync'))}
-            aria-label="Retry syncing saved WorkSet changes">Retry</button>}
-      </div>}
+
 
       {releaseUpdate&&!updateBlocked&&activeTab!=='me'&&!Capacitor.isNativePlatform()&&<div className="release-update-toast" role="status">
         <div><strong>WorkSet update ready</strong><span>{updateBlocked?'Finish the workout and sync pending changes before updating.':'Safe to update — your workout data is preserved.'}</span></div>

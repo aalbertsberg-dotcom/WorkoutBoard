@@ -2133,6 +2133,9 @@ test('iPhone regression: offline set progress recovers from durable queue withou
  },userId)
  await page.reload()
  await expect(panel.getByRole('heading',{name:'Set 4 of 4'})).toBeVisible({timeout:15000})
+ // A persistent offline notice must stay in flow, never block the sticky finish control.
+ await expect(page.locator('.offline-status-toast')).toHaveCSS('position','static')
+ await expect(page.getByRole('button',{name:'Review saved changes'})).toBeVisible()
  await page.getByRole('button',{name:'FINISH WORKOUT',exact:true}).click()
  const review=page.getByRole('region',{name:'Workout summary'})
  await expect(review).toContainText('1,180 lb')

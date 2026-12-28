@@ -10532,13 +10532,13 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
  .compact-app-header .header-rest-active>summary .header-timer-live{font-size:16px}
 }
 
-/* Keep status and automatic rest countdown separate, including mobile web. */
-.offline-status-toast{flex-wrap:wrap;border-radius:16px}
-.offline-status-toast span{font-size:11px;flex:1 1 120px}
-.offline-status-toast .offline-retry-button{min-height:40px}
-html:has(.offline-status-toast) .automatic-rest-float{bottom:150px}
-@media(max-width:700px){
- html:has(.offline-status-toast) .automatic-rest-float{bottom:calc(218px + env(safe-area-inset-bottom,0px))}
- html.workset-native-android:has(.offline-status-toast) .automatic-rest-float{bottom:calc(224px + var(--workset-native-nav-inset,0px))}
- html:not(.workset-chat-keyboard):has(.offline-status-toast):has(.automatic-rest-float) .app{padding-bottom:calc(350px + env(safe-area-inset-bottom,0px))!important}
+/* Sync status is an inline notice, never an overlay. Keep the original
+   automatic rest placement and sticky finish controls unobstructed. */
+.app .offline-status-toast{
+ position:static;transform:none;z-index:auto;
+ width:100%;max-width:100%;box-sizing:border-box;margin:8px 0 12px;
+ flex-wrap:wrap;justify-content:flex-start;text-align:left;border-radius:16px;
 }
+.app .offline-status-toast strong{font-size:12px}
+.app .offline-status-toast span{font-size:11px;flex:1 1 120px;min-width:0}
+.app .offline-status-toast .offline-retry-button{min-height:40px}
