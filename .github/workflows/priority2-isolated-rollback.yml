@@ -1,0 +1,54 @@
+name: Priority 2 isolated rollback validation
+on:
+  push:
+    branches: [validation/priority-2-rollback-20261228]
+    paths: ['validation/priority2/**', '.github/workflows/priority2-isolated-rollback.yml']
+permissions:
+  contents: read
+jobs:
+  postgres17:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify exact approved candidate and start disposable PG17
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p validation-output
+          cd validation/priority2
+          echo '377c3e0fa3b4631839edd591fb3c45e63b96d46b7bf7ee6e94832980114388c8  WorkSet-Priority2-Remediation-REVIEW.sql' | sha256sum -c - | tee ../../validation-output/verification.txt
+          docker run --rm -d --name workset-p2-pg -e POSTGRES_PASSWORD=synthetic-only postgres:17
+          for i in $(seq 1 60); do if docker exec workset-p2-pg pg_isready -U postgres >/dev/null 2>&1; then break; fi; sleep 1; done
+          docker exec workset-p2-pg psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -Atc 'select version()' | tee -a ../../validation-output/verification.txt
+          docker exec -i workset-p2-pg psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < fixture.sql >> ../../validation-output/verification.txt 2>&1
+      - name: Execute untouched candidate and verify rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd validation/priority2
+          docker exec -i workset-p2-pg psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < WorkSet-Priority2-Remediation-REVIEW.sql 2>&1 | tee -a ../../validation-output/verification.txt
+          docker exec -i workset-p2-pg psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < verify-rollback.sql 2>&1 | tee -a ../../validation-output/verification.txt
+      - name: Verify exact admin functions under hardened path in separate rollback-only derivative
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd validation/priority2
+          python3 - <<'PY'
+          from pathlib import Path
+          source=Path('WorkSet-Priority2-Remediation-REVIEW.sql').read_text()
+          assert source.endswith('ROLLBACK;\n')
+          Path('/tmp/workset-probe.sql').write_text(source[:-len('ROLLBACK;\n')]+Path('admin-probes.sql').read_text()+'\nROLLBACK;\n')
+          PY
+          docker exec -i workset-p2-pg psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < /tmp/workset-probe.sql 2>&1 | tee -a ../../validation-output/verification.txt
+          docker exec -i workset-p2-pg psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < verify-rollback.sql 2>&1 | tee -a ../../validation-output/verification.txt
+      - name: Upload verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: priority2-postgres17-verification
+          path: validation-output/verification.txt
+          if-no-files-found: error
+      - name: Destroy disposable container
+        if: always()
+        run: docker rm -f workset-p2-pg || true
