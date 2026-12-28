@@ -1,0 +1,35 @@
+name: Priority 2 invite email isolated validation
+on:
+  push:
+    branches: [validation/priority-2-invite-email-20261228]
+    paths: ['validation/invite-email/**','supabase/functions/workset-invite-email/**','.github/workflows/priority2-invite-email.yml']
+permissions:
+  contents: read
+jobs:
+  invite-email:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Synthetic transport tests
+        run: |
+          set -euo pipefail
+          mkdir -p validation-output
+          node --test validation/invite-email/delivery.test.mjs | tee validation-output/transport.txt
+      - name: PostgreSQL 17 scoped RPC tests (rollback only)
+        run: |
+          set -euo pipefail
+          docker run --rm -d --name workset-invite-pg -e POSTGRES_PASSWORD=synthetic-only postgres:17
+          for i in $(seq 1 60); do if docker exec workset-invite-pg pg_isready -U postgres >/dev/null 2>&1; then break; fi; sleep 1; done
+          docker exec workset-invite-pg psql -X -U postgres -Atc 'select version()' | tee validation-output/sql.txt
+          { echo BEGIN\;; cat validation/invite-email/fixture.sql validation/invite-email/invite-email-scoped-rpc-REVIEW.sql validation/invite-email/assertions.sql; echo ROLLBACK\;; } | docker exec -i workset-invite-pg psql -X -U postgres -v ON_ERROR_STOP=1 2>&1 | tee -a validation-output/sql.txt
+          docker exec workset-invite-pg psql -X -U postgres -v ON_ERROR_STOP=1 -Atc "select to_regprocedure('public.workset_invite_email_claim(uuid,text,uuid)') is null" | grep -x t | tee -a validation-output/sql.txt
+      - name: Verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: priority2-invite-email-verification
+          path: validation-output/
+      - name: Destroy isolated container
+        if: always()
+        run: docker rm -f workset-invite-pg || true
