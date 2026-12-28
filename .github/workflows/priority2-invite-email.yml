@@ -42,9 +42,7 @@ jobs:
           persist-credentials: false
       - uses: supabase/setup-cli@v1
         with:
-          # CLI 2.74.4+ local GoTrue JWT env regression (supabase/cli#4817).
-          # Known working local HS256 gateway pairing; production verify_jwt unchanged.
-          version: 2.72.7
+          version: 2.75.0
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -61,7 +59,10 @@ jobs:
           cp "$GITHUB_WORKSPACE/supabase/functions/workset-invite-email/index.ts" supabase/functions/workset-invite-email/candidate.ts
           cp "$GITHUB_WORKSPACE/supabase/functions/workset-invite-email/delivery.mjs" supabase/functions/workset-invite-email/
           cp "$GITHUB_WORKSPACE/validation/invite-email/edge-local-wrapper.ts" supabase/functions/workset-invite-email/index.ts
-          printf '\n[functions.workset-invite-email]\nverify_jwt = true\n' >> supabase/config.toml
+          # LOCAL ONLY: both tested CLI versions issue ES256 while legacy gateway rejects them.
+          # Candidate verifies JWT through real Auth getUser and account/session RPC gates.
+          # Test invalid JWT and missing authorization explicitly. Hosted verify_jwt stays true.
+          printf '\n[functions.workset-invite-email]\nverify_jwt = false\n' >> supabase/config.toml
           printf 'WORKSET_LOCAL_INVITE_TEST=true\nRESEND_API_KEY=synthetic-only\nWORKSET_EMAIL_FROM=workset@example.invalid\nWORKSET_APP_URL=https://example.invalid/\n' > supabase/functions/.env
           cmp "$GITHUB_WORKSPACE/supabase/functions/workset-invite-email/index.ts" supabase/functions/workset-invite-email/candidate.ts
           cmp "$GITHUB_WORKSPACE/supabase/functions/workset-invite-email/delivery.mjs" supabase/functions/workset-invite-email/delivery.mjs

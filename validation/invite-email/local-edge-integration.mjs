@@ -50,6 +50,15 @@ function seed(kind){
 }
 const status=n=>sql("select (email_sent_at is not null)::text||':'||(email_claimed_at is not null)::text from public.workset_notifications where id="+quote(n))
 const first=seed(kinds[0]), claimArgs={p_actor:sender.id,p_kind:first.kind,p_related:first.id}
+const invalid=await edge(first.kind,first.id,'invalid.jwt.signature')
+assert.equal(invalid.http,401,'Invalid token must fail in handler')
+const noHeader=await fetch(base+'/functions/v1/workset-invite-email',{method:'POST',headers:{apikey:anon,'Content-Type':'application/json'},body:JSON.stringify({kind:first.kind,related_id:first.id})})
+assert.equal(noHeader.status,401,'Missing authorization must fail')
+for(const account of [sender,peer]){
+ const verified=await api('/auth/v1/user',{method:'GET',token:account.token})
+ assert.ok(verified.ok&&verified.data.id===account.id,'Real Auth must validate signed user token')
+}
+console.log('PASS local handler denies missing/invalid authorization; real Auth verifies signed sessions; hosted legacy gateway compatibility separately pending')
 for(const token of [anon,sender.token,peer.token,guest.data.access_token]){
  const r=await rpc('workset_invite_email_claim',claimArgs,token);assert.ok(!r.ok,'Nonservice claim accepted')
  const f=await rpc('workset_invite_email_finish',{p_actor:sender.id,p_id:first.n,p_claim:new Date().toISOString()},token);assert.ok(!f.ok,'Nonservice finish accepted')
