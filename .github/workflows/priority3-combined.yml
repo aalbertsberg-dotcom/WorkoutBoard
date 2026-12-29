@@ -1,0 +1,70 @@
+name: WorkSet P3.4-P3.6 combined isolated validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/sql/priority3-combined-*.sql'
+      - 'docs/release-review/priority3-combined-*'
+      - '.github/workflows/priority3-combined.yml'
+      - 'src/privacyPolicy.json'
+      - 'public/privacy/index.html'
+      - 'public/support/index.html'
+permissions:
+  contents: read
+jobs:
+  combined-pg17:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: workset_combined
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d workset_combined"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+      - name: Retrieve frozen High baseline
+        uses: actions/checkout@v6
+        with:
+          ref: f728a744b86f3af98d1a92557bbc0249cc8708f3
+          path: _p3_high
+          persist-credentials: false
+      - name: Retrieve frozen Medium baseline
+        uses: actions/checkout@v6
+        with:
+          ref: 059e4ee5908477b02270daa26197ebca64035dc1
+          path: _p3_medium
+          persist-credentials: false
+      - name: Reconstruct approved production-equivalent isolated catalog
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          fixture=_p3_high/tests/sql/priority3-blocking-high-fixture.sql
+          high=_p3_high/docs/release-review/priority3-blocking-high-candidate.sql
+          medium=_p3_medium/docs/release-review/priority3-blocking-medium-candidate.sql
+          test "$(git hash-object "$fixture")" = f1607bc946b47a0683539fb83548621c21561fca
+          test "$(git hash-object "$high")" = 1b7482aaf499d1d4a1318af4238157d31d15cb6a
+          test "$(git hash-object "$medium")" = 7cf919ae21c6378923a99b5946428a5994a33c2d
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_combined -v ON_ERROR_STOP=1 < "$fixture"
+          { printf 'BEGIN;\n'; cat "$high"; printf '\nCOMMIT;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_combined -v ON_ERROR_STOP=1
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_combined -v ON_ERROR_STOP=1 < _p3_medium/tests/sql/priority3-blocking-medium-fixture.sql
+          { printf 'BEGIN;\n'; cat "$medium"; printf '\nCOMMIT;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_combined -v ON_ERROR_STOP=1
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_combined -v ON_ERROR_STOP=1 < tests/sql/priority3-combined-fixture.sql
+      - name: Reproduce baseline and verify transactional rollback and corrected cases
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          candidate=docs/release-review/priority3-combined-candidate.sql
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_combined -v ON_ERROR_STOP=1 -v corrective=false < tests/sql/priority3-combined-cases.sql
+          { printf 'BEGIN;\n'; cat "$candidate"; printf '\nROLLBACK;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_combined -v ON_ERROR_STOP=1
+          { printf 'BEGIN;\n'; cat "$candidate"; printf '\nCOMMIT;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_combined -v ON_ERROR_STOP=1
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_combined -v ON_ERROR_STOP=1 -v corrective=true < tests/sql/priority3-combined-cases.sql
+      - name: Verify synchronized policy and public support text
+        run: node --test tests/privacyPolicy.test.js tests/publicSupport.test.js

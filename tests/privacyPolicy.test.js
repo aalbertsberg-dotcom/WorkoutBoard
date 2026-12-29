@@ -16,3 +16,14 @@ test('policy is available before authentication, in settings, recovery and publi
  assert.match(read('public/support/index.html'),/href="\.\.\/privacy\//)
  assert.match(html,/a\.aalbertsberg@gmail\.com/)
 })
+
+test('P3.6 policy accurately states dormant deletion and moderation scope',()=>{
+ assert.equal(policy.version,'1.1')
+ const all=policy.sections.flatMap(s=>s.paragraphs).join(' ')
+ assert.match(all,/In-app account deletion is not currently enabled/)
+ assert.match(all,/Individual FatSecret nutrition records.*originating device/)
+ assert.match(all,/check posting status and appeal/)
+ assert.match(all,/private workout is saved/)
+ assert.match(all,/do not promise a fixed universal purge deadline/)
+ assert.match(read('public/support/index.html'),/WorkSet%20moderation%20appeal/)
+})

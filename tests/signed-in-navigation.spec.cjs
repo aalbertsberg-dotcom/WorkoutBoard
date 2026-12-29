@@ -2479,7 +2479,7 @@ test('Admin moderation queue prioritizes pending reports and verifies decisions'
   if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers:moderationHeaders});return}
   const params=new URL(route.request().url()).searchParams
   const status=params.get('status')?.replace(/^eq\./,'')
-  expect(['pending','removed','dismissed']).toContain(status)
+  expect(['pending','removed','reviewed','dismissed']).toContain(status)
   const matching=rows.filter(r=>r.status===status).sort((a,b)=>status==='pending'?a.created_at.localeCompare(b.created_at):b.created_at.localeCompare(a.created_at))
   const offset=Number(params.get('offset')||0),limit=Number(params.get('limit')||25)
   const data=matching.slice(offset,offset+limit)
@@ -4165,4 +4165,60 @@ test('Sync Review opens the single conflict directly and keeps account with a pr
  },{userId,id})).toEqual({pending:0,saved:true})
  expect(writes).toBe(0)
  await expect(page.getByRole('heading',{name:'Settings & Account'})).toHaveCount(0)
+})
+
+test('P3.4–P3.6 member posting status, appeal and accurate privacy policy',async({page})=>{
+ await signedIn(page)
+ let calls=0
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+ await page.route(/\/rest\/v1\/rpc\/workset_posting_status$/,async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  expect(route.request().postDataJSON()).toEqual({p_report:null});calls++
+  return route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({restricted:true,expires_at:'2027-01-15T00:00:00Z'})})
+ })
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ const section=page.locator('[data-me-section="community"]')
+ await section.locator('.me-section-toggle').click()
+ await page.getByRole('button',{name:'Check posting status'}).click()
+ await expect(page.getByText(/Posting restricted until/)).toBeVisible()
+ expect(calls).toBe(1)
+ await expect(page.getByRole('link',{name:'Appeal a moderation decision'})).toHaveAttribute('href',/mailto:a\.aalbertsberg@gmail\.com/)
+ await page.goto('/privacy/index.html')
+ await expect(page.getByText(/In-app account deletion is not currently enabled/)).toBeVisible()
+ await expect(page.getByText(/Individual FatSecret nutrition records/)).toBeVisible()
+ await page.goto('/support/index.html')
+ await expect(page.getByRole('heading',{name:'Community safety and appeals'})).toBeVisible()
+})
+test('P3.4–P3.6 reviewed member report supports explicit restriction without account removal',async({page})=>{
+ await signedIn(page,{withAdmin:true})
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info','Access-Control-Expose-Headers':'Content-Range'}
+ let calls=[]
+ const row={id:'reviewed-member-report',reported_user_id:'synthetic-member',content_kind:'user',reason:'harassment',evidence:'',created_at:'2026-12-20T12:00:00Z',status:'reviewed',resolved_at:'2026-12-20T13:00:00Z'}
+ await page.route(/\/rest\/v1\/workset_content_reports\?/,async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  const status=new URL(route.request().url()).searchParams.get('status')
+  const data=status==='eq.reviewed'?[row]:[]
+  return route.fulfill({status:200,contentType:'application/json',headers:{...headers,'Content-Range':data.length?'0-0/1':'*/0'},body:JSON.stringify(data)})
+ })
+ await page.route(/\/rest\/v1\/rpc\/workset_(restrict_reported_member|posting_status)$/,async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  const args=route.request().postDataJSON();calls.push(args);expect(args.p_report).toBe(row.id)
+  if(route.request().url().endsWith('workset_posting_status'))return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({restricted:false,expires_at:null})})
+  expect(args.p_expected_user).toBe(userId);expect(args.p_days).toBe(7)
+  return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify('2027-01-15T00:00:00Z')})
+ })
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Administration/}).click()
+ const queue=page.getByRole('region',{name:'Community moderation reports'})
+ await queue.getByLabel('Report status').selectOption('reviewed')
+ const article=queue.locator('article')
+ await expect(article.getByText('Account-level report; no content attached.')).toBeVisible()
+ await expect(article.getByRole('button',{name:'Remove reported content'})).toHaveCount(0)
+ await article.getByRole('button',{name:'Check current restriction'}).click()
+ await expect(queue.getByRole('status')).toContainText('No active posting restriction.')
+ await article.getByRole('button',{name:'Restrict posting for 7 days'}).click()
+ await page.getByRole('alertdialog',{name:'Confirm moderation decision'}).getByRole('button',{name:'Confirm',exact:true}).click()
+ await expect(queue.getByRole('status')).toContainText('Posting restricted until')
+ expect(calls).toHaveLength(2)
 })

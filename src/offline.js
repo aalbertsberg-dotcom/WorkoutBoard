@@ -366,7 +366,7 @@ async function replayCompletionBatch(client,batch,userId){
  }
  if(response.data?.committed!==true||response.data.session_id!==batch.session.payload.id)
   return {error:new Error('Workout completion receipt was not confirmed; saved locally.')}
- return {error:null}
+ return {error:null,sharedTextWithheld:response.data.shared_text_withheld===true}
 }
 function strengthBatch(op,queue){
  if(!isStrengthMaxTable(op.table)||!op.strengthGroup)return null
@@ -424,6 +424,9 @@ export function syncOfflineQueue(supabase,userId){
             await writeQueue(queueRead().filter(item=>!ids.has(item.id)))
           })
           synced+=batch.rows.length
+          if(result.sharedTextWithheld&&batch.session&&maySyncOwner(userId)){
+            try{window.dispatchEvent(new CustomEvent('workset:shared-text-withheld',{detail:{userId,sessionId:batch.session.payload.id}}))}catch{}
+          }
           if(batch.session?.communityConsent){
             let diagnostic=null
             const outcome=await publishConfirmedCommunityWorkout(supabase,{row:batch.session.payload,plan:batch.plan.payload,consent:batch.session.communityConsent,canWrite:()=>maySyncOwner(userId)&&isOnline(),onDiagnostic:value=>{diagnostic=value}})
