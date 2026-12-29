@@ -54,6 +54,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   const peerId='00000000-0000-4000-8000-000000000302'
   let communityOptIn=false,communityBlocked=false,communityBodyweight=false,communityRelationship='none'
   const communityActions=[]
+  const reportCalls=[]
   const communityWrites=[]
   const inviteEmails=[]
   const inviteFriendship='00000000-0000-4000-8000-000000000303'
@@ -362,8 +363,8 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       if(communityDelay)await new Promise(resolve=>setTimeout(resolve,communityDelay))
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:communityGeneratedIdentity?'Andy':'Member',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
     }
-    if(withCommunity&&url.includes('/rpc/workset_report_content')){
-      const body=req.postDataJSON();expect(body.p_target).toBe('community-test-post');expect(body.p_expected_user).toBe(userId)
+    if((withCommunity||withChat)&&url.includes('/rpc/workset_report_content')){
+      const body=req.postDataJSON();expect(body.p_target).toBe(body.p_kind==='user'?peerId:body.p_kind==='message'?'message-1':'community-test-post');expect(body.p_expected_user).toBe(userId);reportCalls.push(body)
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify('report-receipt')});return
     }
     if(withCommunity&&url.includes('/rpc/workset_set_user_block')){
@@ -411,7 +412,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     // Fail immediately if a worker ever takes control of this fixture.
     expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
   }
-  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites,inviteEmails,setRemoteBodyweight:value=>{communityBodyweight=value},communityActions,setCommunityRelationship:value=>{communityRelationship=value}}
+  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites,inviteEmails,reportCalls,setRemoteBodyweight:value=>{communityBodyweight=value},communityActions,setCommunityRelationship:value=>{communityRelationship=value}}
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -1551,7 +1552,7 @@ test('iPhone regression: populated notification thread opens and sends without a
  const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log('Browser exception:',e.message)})
  page.on('console',msg=>{if(msg.type()==='error')console.log('Browser console:',msg.text())})
  const activate=locator=>browserName==='webkit'?locator.tap():locator.click()
- await signedIn(page,{withChat:true})
+ const {reportCalls}=await signedIn(page,{withChat:true})
  const bell=page.getByRole('button',{name:/1 unread WorkSet notifications/})
  await expect(bell).toBeVisible()
  await activate(bell)
@@ -1560,6 +1561,12 @@ test('iPhone regression: populated notification thread opens and sends without a
  await expect(page.locator('.me-view-inbox')).toBeVisible()
  await expect(page.locator('.ws-chat-thread')).toBeVisible()
  await expect(page.locator('.ws-chat-messages')).toContainText('Hello from your teammate')
+ const message=page.locator('.ws-chat-bubble.theirs').first()
+ await message.getByRole('button',{name:'Report member',exact:true}).click()
+ await message.getByLabel('Reason').selectOption('spam')
+ await message.getByRole('button',{name:'Submit report'}).click()
+ await expect(message.getByRole('status')).toContainText('Report received')
+ expect(reportCalls).toHaveLength(1);expect(reportCalls[0].p_kind).toBe('user')
  await page.getByPlaceholder('Write a message…').fill('Reply from browser')
  await page.getByRole('button',{name:'Send',exact:true}).click()
  await expect(page.locator('.ws-chat-messages')).toContainText('Reply from browser')
@@ -2479,7 +2486,7 @@ test('Admin moderation queue prioritizes pending reports and verifies decisions'
   if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers:moderationHeaders});return}
   const params=new URL(route.request().url()).searchParams
   const status=params.get('status')?.replace(/^eq\./,'')
-  expect(['pending','removed','dismissed']).toContain(status)
+  expect(['pending','removed','dismissed','reviewed']).toContain(status)
   const matching=rows.filter(r=>r.status===status).sort((a,b)=>status==='pending'?a.created_at.localeCompare(b.created_at):b.created_at.localeCompare(a.created_at))
   const offset=Number(params.get('offset')||0),limit=Number(params.get('limit')||25)
   const data=matching.slice(offset,offset+limit)
@@ -2531,6 +2538,18 @@ test('Admin moderation queue prioritizes pending reports and verifies decisions'
  await expect(queue.locator('article')).toHaveCount(0)
  await queue.getByRole('button',{name:'Load reports'}).click()
  await expect(queue.getByText('Showing 1–25 of 26')).toBeVisible()
+ rejectDecision=false
+ rows.unshift({id:'member-report',reported_user_id:'synthetic-member',content_kind:'user',reason:'harassment',evidence:'',created_at:'2025-12-31T00:00:00Z',status:'pending',resolved_at:null})
+ await queue.getByRole('button',{name:'Refresh reports'}).click()
+ const memberReport=queue.locator('article').filter({hasText:'Member · harassment'})
+ await expect(memberReport.getByRole('button',{name:'Remove reported content'})).toHaveCount(0)
+ await memberReport.getByRole('button',{name:'Mark reviewed'}).click()
+ await dialog.getByRole('button',{name:'Confirm',exact:true}).click()
+ await expect(queue.getByRole('status')).toContainText('Member report reviewed')
+ expect(calls.at(-1)).toMatchObject({p_report:'member-report',p_action:'reviewed'})
+ await queue.getByLabel('Report status').selectOption('reviewed')
+ await expect(memberReport).toBeVisible()
+ await expect(memberReport.getByRole('button',{name:/Restrict posting|Remove reported content/})).toHaveCount(0)
 })
 
 test('Combined offline account access preserves local session and locks remote writes until verified',async({page})=>{
@@ -2732,8 +2751,14 @@ test('Batch A Community privacy syncs across settings and feed and moderation is
  await expect(profile.getByRole('button',{name:'Add Friend'})).toBeEnabled()
  await profile.getByRole('button',{name:'More member actions'}).click()
  await expect(profile.getByRole('button',{name:'Remove Friend'})).toHaveCount(0)
- await profile.getByRole('button',{name:'Report',exact:true}).click()
+ await profile.getByRole('button',{name:'Report post',exact:true}).click()
  await profile.getByLabel('Reason').selectOption('spam')
+ await profile.getByRole('button',{name:'Submit report'}).click()
+ await expect(profile.getByRole('status')).toContainText('Report received')
+ await profile.getByRole('button',{name:'← Member actions'}).click()
+ await profile.getByRole('button',{name:'More member actions'}).click()
+ await profile.getByRole('button',{name:'Report member',exact:true}).click()
+ await profile.getByLabel('Reason').selectOption('harassment')
  await profile.getByRole('button',{name:'Submit report'}).click()
  await expect(profile.getByRole('status')).toContainText('Report received')
  await profile.getByRole('button',{name:'← Member actions'}).click()
@@ -3313,7 +3338,8 @@ test('Community modal sends directly and reflects four relationship states witho
  await expect(modal.getByRole('button',{name:'Decline',exact:true})).toBeEnabled()
  await modal.getByRole('button',{name:'More member actions'}).click()
  await expect(modal.getByRole('button',{name:'Remove Friend'})).toHaveCount(0)
- await expect(modal.getByRole('button',{name:'Report',exact:true})).toHaveCount(0)
+ await expect(modal.getByRole('button',{name:'Report post',exact:true})).toHaveCount(0)
+ await expect(modal.getByRole('button',{name:'Report member',exact:true})).toBeVisible()
  await expect(modal.getByRole('button',{name:'Block',exact:true})).toBeVisible()
  await modal.getByRole('button',{name:'Accept',exact:true}).click()
  await expect(modal.getByRole('button',{name:'Friends',exact:true})).toBeDisabled()

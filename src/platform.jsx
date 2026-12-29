@@ -180,7 +180,7 @@ function CommunityMemberProfile({item,userId,onClose,onRelationshipChanged}){
     }catch{if(n===revision.current){setMember(null);setMessage('Request could not be confirmed. Refresh member details before retrying.')}}
     finally{mutation.current=false;if(n===revision.current)setBusy(false)}
   }
-  const names={send:'Add Friend',pending:'Request Pending',cancel:'Cancel Request',accept:'Accept',decline:'Decline',friends:'Friends',remove:'Remove Friend',report:'Report',block:'Block'}
+  const names={send:'Add Friend',pending:'Request Pending',cancel:'Cancel Request',accept:'Accept',decline:'Decline',friends:'Friends',remove:'Remove Friend',report:'Report post',reportUser:'Report member',block:'Block'}
   return <DialogPortal label={label} role="dialog" onDismiss={onClose}>
     <div className="community-member-profile">
       <div className="community-profile-heading"><div><small className="card-label">COMMUNITY MEMBER</small><h3>{label}</h3>{handle&&<small className="community-identity-handle">{handle}</small>}</div><button type="button" className="icon-close" aria-label="Close profile" onClick={onClose}>×</button></div>
@@ -196,7 +196,7 @@ function CommunityMemberProfile({item,userId,onClose,onRelationshipChanged}){
         {actions.menu.map(kind=><button key={kind} type="button" className="secondary-action" disabled={busy} onClick={()=>{setMenu(false);if(kind==='remove')void run(kind);else setAction(kind)}}>{names[kind]}</button>)}
       </div>}</>}
       {action&&<><button type="button" className="secondary-action" onClick={()=>setAction(null)}>← Member actions</button>
-        {action==='report'?<ContentReport initialOpen userId={userId} kind="community_post" contentId={item.id}/>:<BlockMember initialOpen userId={userId} peerId={item.user_id} peerName={label} onChanged={onClose}/>}
+        {['report','reportUser'].includes(action)?<ContentReport key={action+':'+item.id} initialOpen userId={userId} kind={action==='reportUser'?'user':'community_post'} contentId={action==='reportUser'?item.user_id:item.id}/>:<BlockMember initialOpen userId={userId} peerId={item.user_id} peerName={label} onChanged={onClose}/>}
       </>}
     </div>
   </DialogPortal>

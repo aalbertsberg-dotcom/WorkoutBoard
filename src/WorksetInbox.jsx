@@ -185,7 +185,11 @@ function AccountInbox({
     readingAnchor.current=null
     if(!followLatest.current&&list){
       const top=list.getBoundingClientRect().top
-      const row=Array.from(list.querySelectorAll('[data-message-id]')).find(el=>el.getBoundingClientRect().bottom>top)
+      const retained=new Set(next.map(row=>row.id))
+      // The first visible row can itself leave the bounded history window.
+      // Anchor the first surviving row at or below the reading position instead.
+      // When older rows disappear, the browser clamps an impossible offset to 0.
+      const row=Array.from(list.querySelectorAll('[data-message-id]')).find(el=>retained.has(el.dataset.messageId)&&el.getBoundingClientRect().bottom>top)
       if(row)readingAnchor.current={chat:id,id:row.dataset.messageId,offset:row.getBoundingClientRect().top-top}
     }
     // Polls with identical content must not repaint or reset the reading position.
@@ -477,7 +481,7 @@ function AccountInbox({
             {messages.map(m=><div className={'ws-chat-bubble '+(m.sender_user_id===userId?'mine':'theirs')} key={m.id} data-message-id={m.id}>
               <small>{displaySender(m.sender_user_id)} · {formatTime(m.created_at)}</small>
               <div>{m.body}</div>
-              {m.sender_user_id!==userId&&<div className="workset-safety-actions"><ContentReport key={userId+':'+m.id} userId={userId} kind="message" contentId={m.id}/><BlockMember userId={userId} peerId={m.sender_user_id} peerName={displaySender(m.sender_user_id)}/></div>}
+              {m.sender_user_id!==userId&&<div className="workset-safety-actions"><ContentReport key={userId+':'+m.id} userId={userId} kind="message" contentId={m.id}/><ContentReport key={userId+':member:'+m.id} userId={userId} kind="user" contentId={m.sender_user_id}/><BlockMember userId={userId} peerId={m.sender_user_id} peerName={displaySender(m.sender_user_id)}/></div>}
             </div>)}
           </div>
           {awayFromLatest&&<button type="button" className="ws-chat-latest" onClick={scrollLatest}>↓ Latest messages</button>}
