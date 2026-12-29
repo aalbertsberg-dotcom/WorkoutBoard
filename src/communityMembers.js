@@ -7,12 +7,12 @@ export const communityMemberLabel=(item,member)=>{
 }
 export const communityMemberHandle=(item,member)=>secondaryPublicHandle(communityMemberLabel(item,member),member?.username)
 export const communityRelationshipActions=status=>({
- none:{primary:['send'],menu:['report','block']},
- outgoing:{primary:['pending','cancel'],menu:['report','block']},
- incoming:{primary:['accept','decline'],menu:['block']},
- accepted:{primary:['friends'],menu:['remove','report','block']},
- declined:{primary:[],menu:['report','block']},
- unavailable:{primary:[],menu:['report','block']},
+ none:{primary:['send'],menu:['report','reportUser','block']},
+ outgoing:{primary:['pending','cancel'],menu:['report','reportUser','block']},
+ incoming:{primary:['accept','decline'],menu:['reportUser','block']},
+ accepted:{primary:['friends'],menu:['remove','report','reportUser','block']},
+ declined:{primary:[],menu:['report','reportUser','block']},
+ unavailable:{primary:[],menu:['report','reportUser','block']},
  self:{primary:[],menu:[]}
 }[status]||{primary:[],menu:[]})
 export function joinCommunityMembers(posts,members){

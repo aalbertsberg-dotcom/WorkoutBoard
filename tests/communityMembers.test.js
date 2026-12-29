@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {communityMemberLabel,communityMemberHandle,communityRelationshipActions,joinCommunityMembers,communityActionMessage} from '../src/communityMembers.js'
 test('four relationship states have only appropriate actions',()=>{
- assert.deepEqual(communityRelationshipActions('none'),{primary:['send'],menu:['report','block']})
- assert.deepEqual(communityRelationshipActions('outgoing'),{primary:['pending','cancel'],menu:['report','block']})
- assert.deepEqual(communityRelationshipActions('incoming'),{primary:['accept','decline'],menu:['block']})
- assert.deepEqual(communityRelationshipActions('accepted'),{primary:['friends'],menu:['remove','report','block']})
+ assert.deepEqual(communityRelationshipActions('none'),{primary:['send'],menu:['report','reportUser','block']})
+ assert.deepEqual(communityRelationshipActions('outgoing'),{primary:['pending','cancel'],menu:['report','reportUser','block']})
+ assert.deepEqual(communityRelationshipActions('incoming'),{primary:['accept','decline'],menu:['reportUser','block']})
+ assert.deepEqual(communityRelationshipActions('accepted'),{primary:['friends'],menu:['remove','report','reportUser','block']})
  assert.deepEqual(communityRelationshipActions('self'),{primary:[],menu:[]})
 })
 test('safe exact post/author join, current handle and no invented username',()=>{
