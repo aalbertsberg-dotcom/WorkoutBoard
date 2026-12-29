@@ -467,3 +467,181 @@ grant insert(user_id,title,format,minutes,steps,status),update(status) on public
 do $wod_acl$ begin
  if (select md5(prosrc) from pg_proc where oid='workset_moderation_private.wod_visible(uuid)'::regprocedure) is distinct from 'eee910db041a15e687a2d8cee9745dee' then raise exception 'WOD visibility drift';end if;
 end $wod_acl$;
+
+-- Installed identity status projection dependencies. Synthetic Auth fields
+-- are nullable as in production. Only status/read paths are tested here.
+alter table auth.users add column deleted_at timestamptz,add column banned_until timestamptz;
+create schema workset_username_private;
+revoke all on schema workset_username_private from public,anon,authenticated,service_role;
+grant usage on schema workset_username_private to authenticated;
+create table workset_username_private.handles(
+ user_id uuid primary key references auth.users(id) on delete cascade,
+ username text not null unique check(username~'^[a-z][a-z0-9_-]{2,23}$' and username!~'^guest($|[-_])' and username not in ('admin','support','workset')),
+ created_at timestamptz not null default now(),lookup_window timestamptz not null default now(),
+ lookup_count integer not null default 0 check(lookup_count>=0),changed_at timestamptz
+);
+alter table workset_username_private.handles enable row level security;
+revoke all on workset_username_private.handles from public,anon,authenticated,service_role;
+set check_function_bodies=off;
+CREATE OR REPLACE FUNCTION public.workset_community_members(p_posts uuid[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare result jsonb;
+begin
+ if not workset_deletion_gate.current_account_active() or not workset_deletion_gate.current_email_verified() then raise exception 'Verified active account required' using errcode='42501';end if;
+ if p_posts is null or cardinality(p_posts)>80 then raise exception 'Invalid post list' using errcode='22023';end if;
+ select coalesce(jsonb_agg(workset_username_private.community_member(a.id,a.user_id,'status')),'[]'::jsonb) into result
+ from public.community_activity a where a.id=any(p_posts);
+ return result;
+end$function$;
+revoke all on function public.workset_community_members(p_posts uuid[]) from public,anon,authenticated,service_role;
+grant execute on function public.workset_community_members(p_posts uuid[]) to authenticated;
+CREATE OR REPLACE FUNCTION public.workset_friend_identities(p_friendships uuid[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+declare result jsonb;
+begin
+ if auth.uid() is null or not workset_deletion_gate.current_account_active()
+  or not workset_deletion_gate.current_email_verified() then raise exception 'Verified active account required' using errcode='42501';end if;
+ if p_friendships is null or cardinality(p_friendships)>100 then raise exception 'Invalid friendship list' using errcode='22023';end if;
+ select coalesce(jsonb_agg(identity) filter(where identity is not null),'[]'::jsonb)
+ into result from (
+  select workset_username_private.friend_identity(f.id) as identity
+  from public.workset_friendships f where f.id=any(p_friendships)
+  and f.status in ('pending','accepted')
+  and (f.requester_user_id=auth.uid() or f.addressee_user_id=auth.uid())
+ ) visible;
+ return result;
+end
+$function$;
+revoke all on function public.workset_friend_identities(p_friendships uuid[]) from public,anon,authenticated,service_role;
+grant execute on function public.workset_friend_identities(p_friendships uuid[]) to authenticated;
+CREATE OR REPLACE FUNCTION workset_username_private.community_member(p_post uuid, p_peer uuid, p_action text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare actor uuid:=auth.uid(); target uuid; own_name text; target_name text; target_display text; f public.workset_friendships%rowtype; state text; calls integer;
+begin
+ if actor is null or not workset_deletion_gate.current_account_active() or not workset_deletion_gate.current_email_verified() then raise exception 'Verified active account required' using errcode='42501';end if;
+ if p_action is null or p_action not in ('status','send','cancel','accept','decline','remove') then raise exception 'Invalid action' using errcode='22023';end if;
+ select a.user_id into target from public.community_activity a where a.id=p_post and a.user_id=p_peer;
+ if target is null or not workset_moderation_private.community_post_visible(p_post) then return jsonb_build_object('status','unavailable');end if;
+ -- A visible post can still be reported or blocked when contact is restricted.
+ -- Do not reveal the directory entry or permit friendship changes in this case.
+ if not workset_username_private.eligible(actor) or not workset_username_private.eligible(target) then
+  if p_action='status' then return jsonb_build_object('post_id',p_post,'user_id',target,'username',null,'status','unavailable');end if;
+  return jsonb_build_object('status','unavailable');
+ end if;
+ if target=actor and p_action<>'status' then return jsonb_build_object('status','self');end if;
+ -- The existing username sender locks its own handle row before the pair.
+ -- Use the same order to avoid deadlocks. Never claim a handle for a peer.
+ if p_action='send' then
+  perform workset_username_private.ensure_handle();
+  update workset_username_private.handles
+   set lookup_count=case when lookup_window<=clock_timestamp()-interval '1 minute' then 1 else lookup_count+1 end,
+       lookup_window=case when lookup_window<=clock_timestamp()-interval '1 minute' then clock_timestamp() else lookup_window end
+   where user_id=actor and (lookup_window<=clock_timestamp()-interval '1 minute' or lookup_count<30)
+   returning lookup_count into calls;
+  if calls is null then return jsonb_build_object('status','rate_limited');end if;
+ end if;
+ if p_action<>'status' then
+  perform workset_block_private.lock_pair(actor,target);
+  if not workset_deletion_gate.current_account_active() or not workset_username_private.eligible(actor)
+   or not workset_username_private.eligible(target) or workset_block_private.pair_blocked(actor,target)
+   or not workset_moderation_private.community_post_visible(p_post)
+   or not exists(select 1 from public.community_activity a where a.id=p_post and a.user_id=target)
+  then return jsonb_build_object('status','unavailable');end if;
+ end if;
+ select h.username into target_name from workset_username_private.handles h where h.user_id=target;
+ select coalesce(workset_username_private.safe_display_name(p.community_display_name),workset_username_private.safe_display_name(p.display_name)) into target_display from public.profiles p where p.id=target;
+ if target=actor then return jsonb_build_object('post_id',p_post,'user_id',target,'username',target_name,'display_name',target_display,'status','self');end if;
+ select * into f from public.workset_friendships
+ where (requester_user_id=actor and addressee_user_id=target) or (requester_user_id=target and addressee_user_id=actor);
+ if p_action='send' and f.id is null then
+  select h.username into own_name from workset_username_private.handles h where h.user_id=actor;
+  if own_name is null then return jsonb_build_object('status','unavailable');end if;
+  -- No email lookup, no auto-accept on crossing requests. Use stable post owner.
+  insert into public.workset_friendships(requester_user_id,addressee_user_id,requester_display_name,addressee_display_name)
+   values(actor,target,'@'||own_name,coalesce('@'||target_name,'Community member')) on conflict do nothing;
+ elsif p_action='cancel' and f.status='pending' and f.requester_user_id=actor then
+  -- Resolve existing request notification via existing status-update trigger before removal.
+  update public.workset_friendships set status='declined',responded_at=now() where id=f.id and requester_user_id=actor and status='pending';
+  if found then delete from public.workset_friendships where id=f.id and requester_user_id=actor and status='declined';end if;
+ elsif p_action in ('accept','decline') and f.status='pending' and f.addressee_user_id=actor then
+  perform workset_username_private.respond(f.id,case when p_action='accept' then 'accepted' else 'declined' end);
+ elsif p_action='remove' and f.status='accepted' then
+  delete from public.workset_friendships where id=f.id and status='accepted' and (requester_user_id=actor or addressee_user_id=actor);
+ end if;
+ select * into f from public.workset_friendships
+ where (requester_user_id=actor and addressee_user_id=target) or (requester_user_id=target and addressee_user_id=actor);
+ state:=case when f.id is null then 'none' when f.status='accepted' then 'accepted' when f.status='declined' then 'declined'
+ when f.requester_user_id=actor then 'outgoing' else 'incoming' end;
+ return jsonb_build_object('post_id',p_post,'user_id',target,'username',target_name,'display_name',target_display,'status',state);
+end$function$;
+revoke all on function workset_username_private.community_member(p_post uuid, p_peer uuid, p_action text) from public,anon,authenticated,service_role;
+grant execute on function workset_username_private.community_member(p_post uuid, p_peer uuid, p_action text) to authenticated;
+CREATE OR REPLACE FUNCTION workset_username_private.eligible(p_user uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+ select exists(select 1 from auth.users u where u.id=p_user and u.is_anonymous is false
+   and u.email is not null and u.email_confirmed_at is not null and u.deleted_at is null
+   and (u.banned_until is null or u.banned_until<=statement_timestamp()))
+ and not exists(select 1 from workset_deletion_private.requests d where d.account_id=p_user and d.status<>'active')
+ and not exists(select 1 from workset_moderation_private.social_restrictions r where r.user_id=p_user and r.expires_at>statement_timestamp())
+$function$;
+revoke all on function workset_username_private.eligible(p_user uuid) from public,anon,authenticated,service_role;
+CREATE OR REPLACE FUNCTION workset_username_private.friend_identity(p_friendship uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare actor uuid:=auth.uid(); peer uuid; label text; handle text;
+begin
+ if actor is null or not workset_deletion_gate.current_account_active()
+  or not workset_deletion_gate.current_email_verified()
+  or not workset_username_private.eligible(actor) then return null;end if;
+ select case when f.requester_user_id=actor then f.addressee_user_id else f.requester_user_id end
+ into peer from public.workset_friendships f
+ where f.id=p_friendship and f.status in ('pending','accepted')
+ and (f.requester_user_id=actor or f.addressee_user_id=actor);
+ if peer is null or peer=actor or workset_block_private.pair_blocked(actor,peer)
+  or not workset_username_private.eligible(peer) then return null;end if;
+ select workset_username_private.safe_display_name(p.display_name) into label from public.profiles p where p.id=peer;
+ select h.username into handle from workset_username_private.handles h where h.user_id=peer;
+ return jsonb_build_object('friendship_id',p_friendship,'user_id',peer,'display_name',label,'username',handle);
+end
+$function$;
+revoke all on function workset_username_private.friend_identity(p_friendship uuid) from public,anon,authenticated,service_role;
+grant execute on function workset_username_private.friend_identity(p_friendship uuid) to authenticated;
+CREATE OR REPLACE FUNCTION workset_username_private.safe_display_name(p_name text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+ select case when char_length(btrim(p_name)) between 1 and 80
+  and position('@' in p_name)=0 and p_name !~ '[[:cntrl:]]'
+  and btrim(p_name) !~* '^(member-[0-9a-f]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|member|workset member|community member|unnamed user|you)$'
+ then btrim(p_name) else null end
+$function$;
+revoke all on function workset_username_private.safe_display_name(p_name text) from public,anon,authenticated,service_role;
+set check_function_bodies=on;
+do $identity_hashes$ begin
+ if (select md5(prosrc) from pg_proc where oid='public.workset_community_members(uuid[])'::regprocedure) is distinct from '396e0134198e3a4889af15b59af0afa4' then raise exception 'Identity fixture drift: workset_community_members';end if;
+ if (select md5(prosrc) from pg_proc where oid='public.workset_friend_identities(uuid[])'::regprocedure) is distinct from 'a5e5c8e8c62b1a2f1c45d810a3c718b7' then raise exception 'Identity fixture drift: workset_friend_identities';end if;
+ if (select md5(prosrc) from pg_proc where oid='workset_username_private.community_member(uuid, uuid, text)'::regprocedure) is distinct from '4ce2b6853c33ff9cc50b1b6db83b0c35' then raise exception 'Identity fixture drift: community_member';end if;
+ if (select md5(prosrc) from pg_proc where oid='workset_username_private.eligible(uuid)'::regprocedure) is distinct from 'b8eb843bef30c41c563485ac608c5b33' then raise exception 'Identity fixture drift: eligible';end if;
+ if (select md5(prosrc) from pg_proc where oid='workset_username_private.friend_identity(uuid)'::regprocedure) is distinct from 'f06487d5ecc6755abb4ea307d1b3371c' then raise exception 'Identity fixture drift: friend_identity';end if;
+ if (select md5(prosrc) from pg_proc where oid='workset_username_private.safe_display_name(text)'::regprocedure) is distinct from '5baee8834eab3a72d5f6a39820364baf' then raise exception 'Identity fixture drift: safe_display_name';end if;
+end $identity_hashes$;

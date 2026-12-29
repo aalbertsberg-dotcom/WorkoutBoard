@@ -21,6 +21,13 @@ begin
 ,
  ('public.invite_workset_user_by_email(uuid, text)','851f35b7b3e674b630edbd78466465c6','{postgres=X/postgres,authenticated=X/postgres}','search_path=""',true),
  ('public.request_workset_friend_by_email(text)','18e4a21185657e75e073e263c45e6db3','{postgres=X/postgres,authenticated=X/postgres}','search_path=""',true)
+,
+ ('public.workset_community_members(uuid[])','396e0134198e3a4889af15b59af0afa4','{postgres=X/postgres,authenticated=X/postgres}','search_path=""',false),
+ ('public.workset_friend_identities(uuid[])','a5e5c8e8c62b1a2f1c45d810a3c718b7','{postgres=X/postgres,authenticated=X/postgres}','search_path=""',false),
+ ('workset_username_private.community_member(uuid, uuid, text)','4ce2b6853c33ff9cc50b1b6db83b0c35','{postgres=X/postgres,authenticated=X/postgres}','search_path=""',true),
+ ('workset_username_private.eligible(uuid)','b8eb843bef30c41c563485ac608c5b33','{postgres=X/postgres}','search_path=""',true),
+ ('workset_username_private.friend_identity(uuid)','f06487d5ecc6755abb4ea307d1b3371c','{postgres=X/postgres,authenticated=X/postgres}','search_path=""',true),
+ ('workset_username_private.safe_display_name(text)','5baee8834eab3a72d5f6a39820364baf','{postgres=X/postgres}','search_path=""',false)
  ) v(signature,body_hash,acl,config,definer) loop
   if not exists(select 1 from pg_proc where oid=to_regprocedure(e.signature) and md5(prosrc)=e.body_hash
    and proacl::text=e.acl and proconfig=array[e.config] and prosecdef=e.definer and pg_get_userbyid(proowner)='postgres')
@@ -50,6 +57,7 @@ begin
    and md5(coalesce((select string_agg(pg_get_triggerdef(t.oid)||':'||t.tgenabled::text,E'\n' order by t.tgname) from pg_trigger t where t.tgrelid=c.oid and not t.tgisinternal),''))=e.trigger_hash)
   then raise exception 'Combined table drift: %.%',e.schema_name,e.table_name;end if;
  end loop;
+ if not exists(select 1 from pg_proc where oid='workset_username_private.safe_display_name(text)'::regprocedure and provolatile='i') or exists(select 1 from pg_depend d join pg_class c on d.classid='pg_class'::regclass and d.objid=c.oid where d.refclassid='pg_proc'::regclass and d.refobjid='workset_username_private.safe_display_name(text)'::regprocedure and c.relkind in ('i','I')) then raise exception 'Identity helper volatility or index drift';end if;
  if to_regprocedure('public.workset_posting_status(uuid)') is not null or to_regprocedure('workset_moderation_private.safe_shared_workout(jsonb)') is not null then raise exception 'Candidate already present';end if;
 end $preflight$;
 
@@ -595,6 +603,25 @@ begin
  end if;
 end $function$;
 
+CREATE OR REPLACE FUNCTION workset_username_private.safe_display_name(p_name text)
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+declare label text;
+begin
+ select case when char_length(btrim(p_name)) between 1 and 80
+  and position('@' in p_name)=0 and p_name !~ '[[:cntrl:]]'
+  and btrim(p_name) !~* '^(member-[0-9a-f]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|member|workset member|community member|unnamed user|you)$'
+ then btrim(p_name) else null end into label;
+ if label is null then return null;end if;
+ begin perform workset_moderation_private.assert_shareable_text(label);
+ exception when invalid_parameter_value then return null;end;
+ return label;
+end
+$function$;
+
 do $postflight$
 declare e record;
 begin
@@ -980,10 +1007,25 @@ begin
   raise exception 'This content cannot be shared. Please revise it.' using errcode='22023';
  end if;
 end $expected$,'{postgres=X/postgres}',true)
+,
+ ('workset_username_private.safe_display_name(text)',$expected$
+declare label text;
+begin
+ select case when char_length(btrim(p_name)) between 1 and 80
+  and position('@' in p_name)=0 and p_name !~ '[[:cntrl:]]'
+  and btrim(p_name) !~* '^(member-[0-9a-f]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|member|workset member|community member|unnamed user|you)$'
+ then btrim(p_name) else null end into label;
+ if label is null then return null;end if;
+ begin perform workset_moderation_private.assert_shareable_text(label);
+ exception when invalid_parameter_value then return null;end;
+ return label;
+end
+$expected$,'{postgres=X/postgres}',false)
  ) v(signature,body,acl,definer) loop
   if not exists(select 1 from pg_proc where oid=to_regprocedure(e.signature) and prosrc=e.body and proacl::text=e.acl and prosecdef=e.definer and pg_get_userbyid(proowner)='postgres' and proconfig=array['search_path=""'])
   then raise exception 'Combined postflight mismatch: %',e.signature;end if;
  end loop;
+ if not exists(select 1 from pg_proc where oid='workset_username_private.safe_display_name(text)'::regprocedure and provolatile='s') then raise exception 'Identity helper volatility mismatch';end if;
  if (select count(*) from pg_trigger where not tgisinternal and tgenabled='O' and tgname in ('workset_filter_shared_session_note','workset_filter_program_status_title','workset_filter_session_participant_label','workset_filter_program_member_label','workset_filter_program_result_label','workset_filter_friend_labels','workset_filter_live_invite_label','workset_filter_shared_result','workset_filter_community_program'))<>9 then raise exception 'Combined trigger mismatch';end if;
  if exists(select 1 from unnest(array['anon','service_role']) r where has_function_privilege(r,'public.workset_posting_status(uuid)','execute') or has_function_privilege(r,'workset_moderation_private.safe_shared_workout(jsonb)','execute') or has_function_privilege(r,'workset_moderation_private.posting_status(uuid)','execute'))
  or not has_function_privilege('authenticated','public.workset_posting_status(uuid)','execute') then raise exception 'Combined new ACL mismatch';end if;

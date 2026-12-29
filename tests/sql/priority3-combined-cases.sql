@@ -32,6 +32,7 @@ insert into auth.sessions(id,user_id,not_after)
 select pg_temp.uid(n+1000),pg_temp.uid(n),now()+interval '1 day' from generate_series(1,7) n where n<>6;
 insert into workset_deletion_private.requests(account_id,status) values(pg_temp.uid(7),'scheduled');
 insert into public.profiles(id,display_name,community_opt_in) select pg_temp.uid(n),'Synthetic '||n,n<>5 from generate_series(1,7) n;
+insert into workset_username_private.handles(user_id,username) select pg_temp.uid(n),'synthetic-'||n from generate_series(1,7) n;
 insert into public.admin_users(user_id,username) select pg_temp.uid(n),'synthetic-admin-'||n from (values(3),(4),(6),(7)) actors(n);
 insert into public.shared_sessions(id,join_code,host_user_id,program,week,lift)
 values(pg_temp.uid(101),'SYNTH-LIVE',pg_temp.uid(1),'Strength',1,'Bench');
@@ -82,6 +83,8 @@ select pg_temp.sign_in(2);
 savepoint group_label_probe;
 select public.join_program_group('SYNTH-JOIN','synthetic forbidden marker');
 select pg_temp.check_case('group join RPC label projection',exists(select 1 from public.program_group_members where group_id=pg_temp.uid(202) and user_id=auth.uid() and display_name=case when pg_temp.corrective() then 'WorkSet member' else 'synthetic forbidden marker' end));
+insert into public.training_sessions(id,user_id,title,program,week,primary_lift,completed_at) values(pg_temp.uid(820),auth.uid(),'Bench Day','Other',1,'Bench',now());
+select pg_temp.check_case('derived group result label projection',exists(select 1 from public.program_group_results where training_session_id=pg_temp.uid(820) and display_name=case when pg_temp.corrective() then 'WorkSet member' else 'synthetic forbidden marker' end));
 rollback to group_label_probe;
 select pg_temp.sign_in(1);
 savepoint invite_labels;
@@ -99,6 +102,19 @@ update public.profiles set display_name='synthetic forbidden marker' where id=au
 select pg_temp.sign_in(1);
 select pg_temp.check_case('email live invite RPC return label projection',exists(select 1 from public.invite_workset_user_by_email(pg_temp.uid(101),'synthetic-2@example.invalid') r where r.recipient_display_name=case when pg_temp.corrective() then 'WorkSet member' else 'synthetic forbidden marker' end));
 rollback to email_labels;
+savepoint current_identity;
+select pg_temp.sign_in(2);
+update public.profiles set display_name='synthetic forbidden marker' where id=auth.uid();
+select pg_temp.sign_in(1);
+select pg_temp.check_case('current friend identity safe projection',(public.workset_friend_identities(array[pg_temp.uid(301)])->0->>'display_name') is not distinct from case when pg_temp.corrective() then null::text else 'synthetic forbidden marker' end);
+select pg_temp.check_case('current Community identity safe projection',(public.workset_community_members(array[pg_temp.uid(601)])->0->>'display_name') is not distinct from case when pg_temp.corrective() then null::text else 'synthetic forbidden marker' end);
+select pg_temp.check_case('identity still has stable username',public.workset_friend_identities(array[pg_temp.uid(301)])->0->>'username'='synthetic-2');
+rollback to current_identity;
+savepoint new_friend_label;
+update public.profiles set display_name='synthetic forbidden marker' where id=auth.uid();
+select * from public.request_workset_friend_by_email('synthetic-3@example.invalid');
+select pg_temp.check_case('stored new friendship label projection',exists(select 1 from public.workset_friendships where requester_user_id=auth.uid() and addressee_user_id=pg_temp.uid(3) and requester_display_name=case when pg_temp.corrective() then 'WorkSet member' else 'synthetic forbidden marker' end));
+rollback to new_friend_label;
 savepoint shared_payload;
 insert into public.session_results(session_id,user_id,workout,total_volume)
 values(pg_temp.uid(101),auth.uid(),'{"sets":[{"note":"synthetic forbidden marker","reps":5}]}',100);
@@ -121,6 +137,15 @@ select pg_temp.probe('private program text is not scanned',$q$insert into public
 select pg_temp.probe('private WOD text is not scanned',$q$insert into public.workset_wod_templates(user_id,title,format,steps,status) values(auth.uid(),'synthetic forbidden marker','Strength',array['5 squats'],'private')$q$);
 select pg_temp.probe('existing pending WOD guard',$q$insert into public.workset_wod_templates(user_id,title,format,steps,status) values(auth.uid(),'synthetic forbidden marker','Strength',array['5 squats'],'pending')$q$,'22023');
 select pg_temp.probe('normal pending WOD',$q$insert into public.workset_wod_templates(user_id,title,format,steps,status) values(auth.uid(),'Bench','Strength',array['5 squats'],'pending')$q$);
+select pg_temp.probe('pending WOD step filter',$q$insert into public.workset_wod_templates(user_id,title,format,steps,status) values(auth.uid(),'Bench','Strength',array['synthetic forbidden marker'],'pending')$q$,'22023');
+savepoint wod_review;
+with inserted as (insert into public.workset_wod_templates(user_id,title,format,steps,status) values(auth.uid(),'Bench review','Strength',array['5 squats'],'pending') returning id) select set_config('workset.test.wod',id::text,true) from inserted;
+select pg_temp.sign_in(3);
+update public.workset_wod_templates set status='approved' where id=current_setting('workset.test.wod')::uuid;
+select pg_temp.check_case('verified admin approves ordinary WOD',exists(select 1 from public.workset_wod_templates where id=current_setting('workset.test.wod')::uuid and status='approved'));
+update public.workset_wod_templates set status='rejected' where id=current_setting('workset.test.wod')::uuid;
+select pg_temp.check_case('verified admin can remove WOD from publication',exists(select 1 from public.workset_wod_templates where id=current_setting('workset.test.wod')::uuid and status='rejected'));
+rollback to wod_review;
 
 -- Existing group completion trigger could reject private history due to title.
 select pg_temp.probe('private workout with rejected optional recap',$q$insert into public.training_sessions(user_id,title,program,week,primary_lift,completed_at) values(auth.uid(),'synthetic forbidden marker','Strength',1,'Bench',now())$q$,case when pg_temp.corrective() then '00000' else '22023' end);
@@ -184,7 +209,11 @@ select pg_temp.probe('restricted account cannot publish Community post',$q$inser
 select pg_temp.probe('restricted account pending WOD',$q$insert into public.workset_wod_templates(user_id,title,format,steps,status) values(auth.uid(),'Bench','Strength',array['5 squats'],'pending')$q$,case when pg_temp.corrective() then '42501' else '00000' end);
 select pg_temp.probe('restricted account community program',$q$insert into public.program_library(owner_user_id,name,visibility) values(auth.uid(),'Bench','community')$q$,case when pg_temp.corrective() then '42501' else '00000' end);
 select pg_temp.probe('restricted account private WOD remains usable',$q$insert into public.workset_wod_templates(user_id,title,format,steps,status) values(auth.uid(),'Bench','Strength',array['5 squats'],'private')$q$);
-select pg_temp.probe('restricted account private fitness remains usable',$q$insert into public.training_sessions(user_id,title,program,week,completed_at) values(auth.uid(),'Private bench','Strength',1,now())$q$);
+savepoint restricted_private;
+insert into public.training_sessions(id,user_id,title,program,week,completed_at) values(pg_temp.uid(830),auth.uid(),'Private bench','Strength',1,now());
+select pg_temp.check_case('restricted account private fitness remains usable',exists(select 1 from public.training_sessions where id=pg_temp.uid(830) and user_id=auth.uid()));
+select pg_temp.check_case('restricted automatic group recap behavior',exists(select 1 from public.program_group_results where training_session_id=pg_temp.uid(830)) is distinct from pg_temp.corrective());
+rollback to restricted_private;
 \if :corrective
 select pg_temp.check_case('self status exposes expiry only',(public.workset_posting_status()->>'restricted')::boolean and (select count(*) from jsonb_object_keys(public.workset_posting_status()))=2);
 select pg_temp.probe('nonadmin cannot query another report status',$q$select public.workset_posting_status(current_setting('workset.test.message_report')::uuid)$q$,'42501');
