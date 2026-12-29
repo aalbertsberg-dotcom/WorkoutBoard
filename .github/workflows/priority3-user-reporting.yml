@@ -1,0 +1,46 @@
+name: WorkSet standalone user reporting SQL
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/release-review/priority3-user-reporting-candidate.sql'
+      - 'tests/sql/priority3-user-reporting-*.sql'
+      - 'src/ContentReport.jsx'
+      - 'src/communityMembers.js'
+      - 'src/WorksetInbox.jsx'
+      - '.github/workflows/priority3-user-reporting.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-reporting:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: workset_reporting
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d workset_reporting"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate candidate in disposable PostgreSQL and rollback
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          for file in tests/sql/priority3-user-reporting-fixture.sql docs/community-reporting-schema.sql tests/sql/priority3-user-reporting-baseline.sql; do
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_reporting -v ON_ERROR_STOP=1 < "$file"
+          done
+          { echo 'BEGIN;'; cat docs/release-review/priority3-user-reporting-candidate.sql tests/sql/priority3-user-reporting-checks.sql; echo 'ROLLBACK;'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_reporting -v ON_ERROR_STOP=1
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_reporting -v ON_ERROR_STOP=1 <<'SQL'
+          do $$begin
+            if (select md5(prosrc) from pg_proc where oid='workset_moderation_private.report_content(text,uuid,text,uuid)'::regprocedure) is distinct from '880f554a5c455605ff6106c773be0605'
+              or (select md5(prosrc) from pg_proc where oid='workset_moderation_private.resolve_report(uuid,text,uuid)'::regprocedure) is distinct from 'f1594151683986d9f315a2bd31109716'
+              or exists(select 1 from public.workset_content_reports) then raise exception 'Rollback failed';end if;
+          end$$;
+          SQL
