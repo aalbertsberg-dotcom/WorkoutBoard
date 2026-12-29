@@ -130,13 +130,13 @@ function AccountInbox({
   const friendName=id=>socialDisplayName(friends.find(f=>f.user_id===id)?.display_name)
 
   const loadNotifications=useCallback(async()=>{
-    if(!userId||!mounted.current)return
+    if(!userId||!mounted.current||navigator.onLine===false)return
     const version=++notificationVersion.current
     const {data,error:loadError}=await supabase.from('workset_notifications')
       .select('id,actor_user_id,kind,title,body,related_id,created_at,read_at,resolved_at')
       .eq('recipient_user_id',userId).order('created_at',{ascending:false}).limit(100)
     if(!mounted.current||version!==notificationVersion.current)return
-    if(loadError){setError('Notifications: '+loadError.message);return}
+    if(loadError){setNotifications([]);setError('Notifications: '+loadError.message);return}
     const rows=Array.isArray(data)?data.filter(row=>row&&typeof row.id==='string'):[]
     if(initialized.current && typeof Notification!=='undefined' &&
       Notification.permission==='granted' && document.visibilityState==='hidden'){
@@ -149,12 +149,12 @@ function AccountInbox({
   },[userId])
 
   const loadChats=useCallback(async()=>{
-    if(!userId||!mounted.current)return
+    if(!userId||!mounted.current||navigator.onLine===false)return
     const version=++chatsVersion.current
     const {data:joined,error:joinError}=await supabase.from('workset_chat_members')
       .select('chat_id,last_read_at').eq('user_id',userId).limit(100)
     if(!mounted.current||version!==chatsVersion.current)return
-    if(joinError){setError('Messages: '+joinError.message);return}
+    if(joinError){++messagesVersion.current;setChats([]);setChatMembers([]);setMessages([]);setGroupNames({});setChatsLoaded(false);setMessagesLoaded(false);setError('Messages: '+joinError.message);return}
     const ids=Array.isArray(joined)?joined.filter(row=>row&&typeof row.chat_id==='string').map(row=>row.chat_id):[]
     if(!ids.length){setChats([]);setChatMembers([]);setChatsLoaded(true);return}
     const [found,allMembers]=await Promise.all([
@@ -164,20 +164,20 @@ function AccountInbox({
       supabase.from('workset_chat_members').select('chat_id,user_id,last_read_at').in('chat_id',ids)
     ])
     if(!mounted.current||version!==chatsVersion.current)return
-    if(found.error||allMembers.error){setError((found.error||allMembers.error).message);return}
+    if(found.error||allMembers.error){++messagesVersion.current;setChats([]);setChatMembers([]);setMessages([]);setGroupNames({});setChatsLoaded(false);setMessagesLoaded(false);setError((found.error||allMembers.error).message);return}
     setChats(Array.isArray(found.data)?found.data.filter(row=>row&&typeof row.id==='string'):[])
     setChatMembers(Array.isArray(allMembers.data)?allMembers.data.filter(row=>row&&typeof row.chat_id==='string'):[])
     setChatsLoaded(true)
   },[userId])
 
   const loadMessages=useCallback(async(id)=>{
-    if(!id||!userId||!mounted.current)return
+    if(!id||!userId||!mounted.current||navigator.onLine===false)return false
     const version=++messagesVersion.current
     const {data,error:loadError}=await supabase.from('workset_chat_messages')
       .select('id,chat_id,sender_user_id,body,created_at').eq('chat_id',id)
       .order('created_at',{ascending:false}).limit(100)
     if(!mounted.current||version!==messagesVersion.current||activeChatRef.current!==id)return false
-    if(loadError){setError('Messages: '+loadError.message);return false}
+    if(loadError){setMessages([]);setGroupNames({});setMessagesLoaded(false);setError('Messages: '+loadError.message);return false}
     const next=Array.isArray(data)?data.filter(row=>row&&row.chat_id===id&&typeof row.id==='string'&&typeof row.body==='string').slice().reverse():[]
     // Preserve the visible message, not merely scrollTop, when the bounded
     // latest-message window drops older rows while a conversation is open.
@@ -197,8 +197,8 @@ function AccountInbox({
   useEffect(()=>{
     const changed=e=>{
       if(e.detail?.userId!==userId)return
-      ++messagesVersion.current;++chatsVersion.current
-      setMessages([]);setChats([]);setChatMembers([]);setNotifications([])
+      ++messagesVersion.current;++chatsVersion.current;++notificationVersion.current;++selectionVersion.current
+      setMessages([]);setChats([]);setChatMembers([]);setNotifications([]);setGroupNames({})
       activeChatRef.current='';setActiveChat('');setMessagesLoaded(false);onNavigation?.('messages')
       void Promise.all([loadChats(),loadNotifications()])
     }
@@ -214,9 +214,34 @@ function AccountInbox({
     const interval=setInterval(()=>loadNotifications(),12000)
     const focus=()=>loadNotifications()
     window.addEventListener('focus',focus)
-    window.addEventListener('online',focus)
-    return()=>{clearInterval(interval);window.removeEventListener('focus',focus);window.removeEventListener('online',focus)}
+    return()=>{clearInterval(interval);window.removeEventListener('focus',focus)}
   },[userId,loadNotifications])
+
+  // Do not display social data from a previous authorization snapshot after
+  // disconnect/reconnect. Drafts are local and deliberately not cleared.
+  useEffect(()=>{
+    if(!userId)return
+    const invalidate=()=>{
+      ++notificationVersion.current;++chatsVersion.current;++messagesVersion.current;++selectionVersion.current
+      setNotifications([]);setChats([]);setChatMembers([]);setMessages([]);setGroupNames({})
+      setChatsLoaded(false);setMessagesLoaded(false)
+    }
+    const offline=()=>{invalidate();setError('Offline: reconnect to confirm social content.')}
+    const online=()=>{
+      invalidate()
+      setError('')
+      void loadNotifications()
+      if(viewRef.current==='messages'){
+        const id=activeChatRef.current
+        void loadChats()
+        if(id)void loadMessages(id)
+      }
+    }
+    window.addEventListener('offline',offline)
+    window.addEventListener('online',online)
+    if(navigator.onLine===false)offline()
+    return()=>{window.removeEventListener('offline',offline);window.removeEventListener('online',online)}
+  },[userId,loadNotifications,loadChats,loadMessages])
 
   useEffect(()=>{
     if(!userId||view!=='messages')return
