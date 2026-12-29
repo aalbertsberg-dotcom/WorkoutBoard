@@ -1,10 +1,11 @@
-name: WorkSet P3.3 high-priority blocking baseline
+name: WorkSet P3.3 high-priority blocking validation
 on:
   pull_request:
     branches: [main]
     paths:
       - 'tests/sql/priority3-blocking-high-*.sql'
       - 'docs/release-review/priority3-blocking-high-validation.md'
+      - 'docs/release-review/priority3-blocking-high-candidate.sql'
       - '.github/workflows/priority3-blocking-high.yml'
 permissions:
   contents: read
@@ -33,3 +34,16 @@ jobs:
           docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 -c 'show server_version'
           docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-high-fixture.sql
           docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-high-baseline.sql
+      - name: Validate candidate drift guards and transaction rollback
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          { printf 'BEGIN;\n'; cat docs/release-review/priority3-blocking-high-candidate.sql; printf '\nROLLBACK;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1
+      - name: Apply candidate only to disposable PostgreSQL and verify
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          { printf 'BEGIN;\n'; cat docs/release-review/priority3-blocking-high-candidate.sql; printf '\nCOMMIT;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-high-candidate.sql
