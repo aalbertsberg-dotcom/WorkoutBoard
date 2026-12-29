@@ -14,7 +14,7 @@ create table public."community_activity"(
 );
 
 create table public."one_rep_max_history"(
- "id" bigint not null,
+ "id" bigint generated always as identity not null,
  "user_id" uuid not null,
  "lift" text not null,
  "old_value" numeric,
