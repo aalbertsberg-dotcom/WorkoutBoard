@@ -16,6 +16,8 @@ import {completedMainLiftSets,strengthTrendFromCompletedSets,completedStrengthSe
 import {analyticsDay,analyticsDateKey,weeklyTrend,strengthSummary} from './analyticsTrends.js'
 import {AnalyticsRange,WeeklyTrendChart,StrengthTrendSnapshot} from './AnalyticsCharts.jsx'
 import { supabase } from './supabase'
+import {attemptWorksetInviteEmail} from './inviteDelivery.js'
+import {sendPendingFriendEmail} from './friendInviteEmail.js'
 import { DialogPortal,OverlayPortal,confirmWorkset } from './worksetDialogs'
 import { allArchivePrograms, archiveProgramById, makePlannedFromArchive } from './archivePrograms'
 import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalChallengeCycle.js'
@@ -165,7 +167,15 @@ function CommunityMemberProfile({item,userId,onClose,onRelationshipChanged}){
       const {data,error}=await supabase.rpc('workset_community_friend',{p_post:item.id,p_peer:item.user_id,p_action:kind})
       if(n!==revision.current)return
       if(error){setMember(null);setMessage('Request could not be confirmed. Refresh member details before retrying.');return}
-      if(data?.user_id===item.user_id&&data?.post_id===item.id){setMember(data);onRelationshipChanged?.(data);setMessage(communityActionMessage(kind,data,communityMemberLabel(item,data)))}
+      if(data?.user_id===item.user_id&&data?.post_id===item.id){
+        setMember(data)
+        const emailStatus=kind==='send'&&data.status==='outgoing'
+          ?await sendPendingFriendEmail({client:supabase,owner:userId,result:data,peer:item.user_id,action:kind,isCurrent:()=>n===revision.current,deliver:attemptWorksetInviteEmail})
+          :null
+        if(n!==revision.current)return
+        onRelationshipChanged?.(data)
+        setMessage([communityActionMessage(kind,data,communityMemberLabel(item,data)),emailStatus].filter(Boolean).join(' '))
+      }
       else{setMessage(communityActionMessage(kind,data,label));if(data?.status!=='rate_limited')setMember(null)}
     }catch{if(n===revision.current){setMember(null);setMessage('Request could not be confirmed. Refresh member details before retrying.')}}
     finally{mutation.current=false;if(n===revision.current)setBusy(false)}
