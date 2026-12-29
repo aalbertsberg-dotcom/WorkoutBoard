@@ -1,0 +1,13 @@
+# P3.3 high-priority blocking reproduction (validation only)
+Refs #143 and frozen audit #189 (f9bf7a2). Baseline main v2.16.43, 4cfbad8bea7bcc746c80651ea08f77011c6359e7. The user authorized disposable PG17 synthetic accounts only. No production mutation, SQL candidate, deployment or version bump.
+
+## Method
+Catalog-only extraction of 17 public tables, 70 installed RLS policies, 23 triggers, 41 function definitions with body MD5 checks, actual object grants/constraints/indexes. No production table rows, SQL dumps, credentials or account identities used. Minimal synthetic auth.users/auth.sessions/JWT shim, requests, moderation rule/restriction tables, and FK-only training_sessions parent replace unrelated infrastructure. This is SQL-level behavioral reproduction under the authenticated role, not real Supabase Auth/PostgREST or hosted exploit testing. A/B blocked pair, neutral C, valid verified control, guest, unverified, inactive and revoked-session actors, outsider; seeded historical relationships isolate caller checks. Each probe uses an invoker subtransaction rolled back on every successful call; entire seed is rolled back. Existing guards and legitimate unblocked routes have explicit controls. Green baseline CI would establish the anticipated behaviors were reproduced, not that the controls are safe.
+
+## Expected evidence (pending actual CI)
+- Live workout sessions: blocked host's open session/code, direct participant insert, shared-session roster and individual result read across A/B.
+- Program groups: joining a blocked owner's group by code; shared roster, shared post metadata and identified member result across a block. program_group_posts has no author field; shared metadata is not attributed to one member. A corrective candidate must distinguish shared metadata from member-specific results. Do not eject members, erase history or hide unrelated C results. Review common-group behavior before changing it.
+- Older RPCs: active/verified helper controls and comparison of 14 operations across five account states, including historical membership and accepted friend paths. Denial and valid-control behavior recorded; no claims of bypass where fixture errors occur.
+- Medium priorities remain held. Correct only behavior actually reproduced, with exact scoped diff and negative/positive tests, then review separately before any production apply.
+
+Guardrails: #184 4e97045, #186 115e4cad, #188 0500c67, #189 f9bf7a2 remain draft/frozen. Priority 1 frozen, production v2.16.43, deletion RPCs/admin deletion/automatic guest cleanup disabled, macos-15 unchanged, TestFlight 2.16.27 (8), Simple View deferred. P3.2 backend applied; frontend held. No new migrations.

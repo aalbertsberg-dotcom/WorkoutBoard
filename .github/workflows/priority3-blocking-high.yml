@@ -1,0 +1,35 @@
+name: WorkSet P3.3 high-priority blocking baseline
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/sql/priority3-blocking-high-*.sql'
+      - 'docs/release-review/priority3-blocking-high-validation.md'
+      - '.github/workflows/priority3-blocking-high.yml'
+permissions:
+  contents: read
+jobs:
+  reproduce-high-gaps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: workset_blocking
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d workset_blocking"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+      - name: Reproduce installed high-priority paths using synthetic identities
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 -c 'show server_version'
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-high-fixture.sql
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-high-baseline.sql
