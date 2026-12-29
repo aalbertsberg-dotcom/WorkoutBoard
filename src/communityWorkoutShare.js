@@ -4,8 +4,8 @@ import {effectiveCardioDurationSeconds,workoutDistancePresentation} from './trac
 
 // Consent is captured at completion and rechecked at the confirmed cloud save.
 // Old offline batches without explicit consent never publish retroactively.
-export function communityCompletionConsent(user,profile){
- if(!user?.id||user.is_anonymous!==false||!user.email||!user.email_confirmed_at||profile?.id!==user.id||profile.community_opt_in!==true)return null
+export function communityCompletionConsent(user,profile,postToCommunity=true){
+ if(postToCommunity!==true||!user?.id||user.is_anonymous!==false||!user.email||!user.email_confirmed_at||profile?.id!==user.id||profile.community_opt_in!==true)return null
  return {bodyweight:profile.community_share_bodyweight===true}
 }
 export function communityCompletionPost(row,profile,consent,plan){

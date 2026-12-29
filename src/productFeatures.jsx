@@ -191,6 +191,10 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
   })
   const [saveState,setSaveState]=useState('Saved')
   const [finishing,setFinishing]=useState(false)
+  const shareChoiceKey='workset:skip-community:'+planned.user_id+':'+planned.id
+  const [skipCommunity,setSkipCommunity]=useState(()=>{try{return localStorage.getItem(shareChoiceKey)==='true'}catch{return false}})
+  const changeShareChoice=skip=>{setSkipCommunity(skip);try{localStorage.setItem(shareChoiceKey,String(skip))}catch{}}
+  const clearShareChoice=()=>{try{localStorage.removeItem(shareChoiceKey)}catch{}}
   const [cancelConfirm,setCancelConfirm]=useState(false)
   const [cancelling,setCancelling]=useState(false)
   const [cancelError,setCancelError]=useState('')
@@ -875,6 +879,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
     }
     // The durable queue owns the cancellation now. Server replay still checks
     // the observed revision, and conflicts remain available for review.
+    clearShareChoice()
     void clearWorkoutDraft(planned.user_id,planned.id).catch(()=>{})
     clearWorkoutFocus(planned.user_id,planned.id)
     setSaveState('Cancellation saved locally')
@@ -1046,7 +1051,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
         completionGroup:planned.id,
         table:'training_sessions',
         payload:finishPayload(generatedSessionId),
-        communityConsent:communityCompletionConsent(communityUser,communityProfile),
+        communityConsent:communityCompletionConsent(communityUser,communityProfile,!skipCommunity),
         onConflict:'id',
         dedupeKey:'training:'+generatedSessionId,
         baseRevision:{kind:'insert'},
@@ -1071,6 +1076,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
         })
       }
     const added=await queueUpserts(operations)
+    clearShareChoice()
     let pending=true
     if(navigator.onLine!==false){
       try{
@@ -1629,6 +1635,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
       <div className="workset-dialog-actions"><button type="button" className="secondary-action" data-dialog-focus onClick={()=>setCancelConfirm(false)} disabled={cancelling}>Keep workout</button><button type="button" className="danger-action" onClick={cancelWorkout} disabled={cancelling}>{cancelling?'Cancelling…':'Yes, cancel'}</button></div>
     </DialogPortal>}
     <div className="finish-wrap planned-finish-wrap">
+      {communityCompletionConsent(communityUser,communityProfile)&&<label className="finish-community-choice"><input type="checkbox" checked={!skipCommunity} disabled={finishing||cancelling} onChange={e=>changeShareChoice(!e.target.checked)}/> Post to Community <small>Only for this workout</small></label>}
       <button className="finish" onClick={finish} disabled={finishing||cancelling}>{finishing?'FINISHING…':'FINISH WORKOUT'}</button>
     </div>
   </section>

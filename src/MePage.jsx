@@ -366,8 +366,8 @@ export default function MePage({
         {!isGuestAccount(session.user)&&deletionPreviewEnabled&&<AccountDeletionRequest key={session.user.id} userId={session.user.id}/>}
         {isGuestAccount(session.user)&&guestDeletionPreview&&<GuestDeletionPanel key={session.user.id} session={session}/>}
         {isGuestAccount(session.user)&&deletionPreviewEnabled&&<p>Guest deletion requires staging verification; no automatic cleanup is enabled.</p>}
-        {!isGuestAccount(session.user)&&<BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/>}
       </MeSection>
+      {!isGuestAccount(session.user)&&<MeSection id="blocked-users" title="Blocked users" description="View and manage your blocked members" icon="⊘"><BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/></MeSection>}
       <MeSection id="app-data" title="App & Data"
         description="Install, exports, backup and restore" icon="▣" openOnRequest={trackTarget==='app-data'?trackRequest:0}>
         <div className="me-inner-card">

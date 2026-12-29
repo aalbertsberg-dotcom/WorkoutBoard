@@ -10619,3 +10619,14 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b) .set-progress-button.current-set:not(.done) strong{
  color:var(--exercise-ink);
 }
+
+/* P3.7 acceptance polish */
+.friend-chip-with-menu{display:flex;align-items:stretch;flex:0 0 auto;min-width:0;gap:2px;border:1px solid #40556d;border-radius:12px;background:var(--card,#172433)}
+.friend-chip-with-menu>button:first-child{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-width:86px;min-height:56px;padding:8px 10px;background:transparent;border:0;color:inherit;border-radius:10px;max-width:170px;text-align:left}
+.friend-chip-with-menu>button:first-child.selected{background:#1d553f;color:#dcfce7}
+.member-menu-trigger{min-width:36px;min-height:36px;border:0;border-radius:8px;background:transparent;color:inherit;font-size:22px;line-height:1;padding:4px;cursor:pointer}
+.friend-chip-with-menu>.member-menu-trigger{min-width:40px;min-height:44px;align-self:center}
+.member-profile-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.member-profile-heading h3,.member-profile-heading p{margin:4px 0;overflow-wrap:anywhere}
+.member-profile-actions{display:grid;gap:10px}.member-profile-actions>button,.member-profile-actions .workset-content-report>button,.member-profile-actions .workset-block-member>button{width:100%;min-height:44px;text-align:left;padding:10px 14px;border-radius:10px}
+.ws-chat-bubble .ws-message-meta{display:flex;justify-content:space-between;align-items:center;gap:6px}.ws-message-meta small{margin:0}.ws-chat-bubble .ws-message-menu{font-size:18px;min-width:30px;min-height:30px;flex-shrink:0;color:#b1c7d9}
+.completion-back-top{min-height:44px;width:100%}.finish-community-choice{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 2px;font-size:14px}.finish-community-choice small{margin-left:auto;opacity:.8;font-size:12px}.finish-community-choice input{width:20px;height:20px;accent-color:#8ecb42}

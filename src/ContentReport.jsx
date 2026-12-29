@@ -1,4 +1,4 @@
-import {useRef,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {confirmWorkset} from './worksetDialogs'
 
@@ -12,11 +12,14 @@ export function ContentReport({userId,kind,contentId,initialOpen=false}){
    const {data,error}=await supabase.rpc('workset_report_content',{p_kind:kind,p_target:contentId,p_reason:reason,p_expected_user:userId})
    if(error||typeof data!=='string'||!data)throw error||Error('Missing receipt')
    setSent(true);setOpen(false);setMessage('Report received for review.')
+   // Optional immediate email attempt; a stored receipt always succeeds even
+   // if the provider is unavailable. The approved worker retries pending rows.
+   if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data))void supabase.functions.invoke('workset-report-alert',{body:{report_id:data}}).catch(()=>{})
   }catch{setMessage('Report could not be confirmed. Try again or contact WorkSet support.')}
   finally{pending.current=false;setBusy(false)}
  }
  return <div className="workset-content-report">
-  {!open&&!sent&&<button type="button" className="danger-lite" onClick={()=>setOpen(true)} aria-label={kind==='user'?'Report member':kind==='message'?'Report message':'Report post'}>{kind==='user'?'Report member':'Report'}</button>}
+  {!open&&!sent&&<button type="button" className="danger-lite" onClick={()=>setOpen(true)} aria-label={kind==='user'?'Report member':kind==='message'?'Report message':'Report post'}>{kind==='user'?'Report member':kind==='message'?'Report message':'Report post'}</button>}
   {open&&<div><p className="helper-text">{kind==='user'?'Report this member separately from a specific post or message. Only the account reference and selected reason are sent to moderation.':'Only this reported content and your selected reason are sent to moderation.'}</p><label>Reason<select value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}><option value="">Choose reason</option><option value="harassment">Harassment</option><option value="spam">Spam</option><option value="inappropriate">Inappropriate content</option><option value="other">Other</option></select></label>
    <button type="button" className="secondary-action" disabled={busy} onClick={()=>{setOpen(false);setMessage('')}}>Cancel</button><button type="button" className="danger-lite" disabled={busy||!reason} onClick={submit}>Submit report</button></div>}
   {message&&<p role="status">{message}</p>}
@@ -51,6 +54,7 @@ export function AdminContentReports(){
  const pageSize=25
  const [rows,setRows]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const [status,setStatus]=useState('pending'),[page,setPage]=useState(0),[total,setTotal]=useState(0)
+ const [pendingCount,setPendingCount]=useState(null)
  const running=useRef(false)
  const query=async(filter,index)=>{
   const {data,error,count}=await supabase.from('workset_content_reports')
@@ -60,6 +64,7 @@ export function AdminContentReports(){
   if(error||!Array.isArray(data)||!Number.isInteger(count))throw error||Error('Missing reports')
   if(index>0&&!data.length)return query(filter,index-1)
   setRows(data);setTotal(count);setStatus(filter);setPage(index)
+  if(filter==='pending')setPendingCount(count)
  }
  const load=async(filter=status,index=page)=>{
   if(running.current)return
@@ -68,6 +73,7 @@ export function AdminContentReports(){
   catch{setMessage('Unable to load reports. Check moderation access and database setup.')}
   finally{running.current=false;setBusy(false)}
  }
+ useEffect(()=>{void load('pending',0)},[])
  const checkRestriction=async row=>{
   if(running.current)return
   running.current=true;setBusy(true);setMessage('')
@@ -100,7 +106,7 @@ export function AdminContentReports(){
   finally{running.current=false;setBusy(false)}
  }
  return <section className="simple-card" aria-label="Community moderation reports">
-  <h3>Community reports</h3><p className="helper-text">Administrator-only review of submitted content, not unrestricted access to conversations. Pending reports are shown oldest first.</p>
+  <div className="section-heading"><h3>Community reports</h3>{pendingCount!==null&&<b className="feedback-count" aria-label={pendingCount+' pending reports'}>{pendingCount}</b>}</div><p className="helper-text">Administrator-only review of submitted content, not unrestricted access to conversations. Pending reports are shown oldest first.</p>
   <label>Report status<select value={status} disabled={busy} onChange={e=>load(e.target.value,0)}><option value="pending">Pending review</option><option value="removed">Removed content</option><option value="reviewed">Reviewed member reports</option><option value="dismissed">Dismissed reports</option></select></label>
   <button type="button" className="secondary-action" disabled={busy} onClick={()=>load(status,0)}>{busy?'Working…':rows===null?'Load reports':'Refresh reports'}</button>
   {message&&<p role="status">{message}</p>}

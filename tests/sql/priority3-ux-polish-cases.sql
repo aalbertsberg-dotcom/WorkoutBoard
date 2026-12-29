@@ -1,0 +1,54 @@
+
+select pg_temp.check_case('no historical email backfill',(select admin_email_requested_at is null from public.workset_content_reports where id=pg_temp.uid(100)));
+insert into public.workset_content_reports(id,reporter_user_id,reported_user_id,content_kind,content_id,reason,evidence) values
+(pg_temp.uid(101),pg_temp.uid(2),pg_temp.uid(1),'user',pg_temp.uid(1),'other',''),
+(pg_temp.uid(102),pg_temp.uid(1),pg_temp.uid(2),'message',pg_temp.uid(201),'spam','Synthetic evidence never sent'),
+(pg_temp.uid(103),pg_temp.uid(1),pg_temp.uid(2),'message',pg_temp.uid(202),'spam','Another synthetic report');
+select pg_temp.check_case('new report queued',(select admin_email_requested_at is not null from public.workset_content_reports where id=pg_temp.uid(101)));
+set local role authenticated;
+select pg_temp.sign_in(3);
+select pg_temp.check_case('verified administrator sees aggregate counts only',public.workset_admin_block_status(pg_temp.uid(1))='{"outgoing":2,"incoming":1}'::jsonb);
+select pg_temp.check_case('empty block state is explicit',public.workset_admin_block_status(pg_temp.uid(3))='{"outgoing":0,"incoming":0}'::jsonb);
+select pg_temp.check_case('admin direct block table still owner scoped',not exists(select 1 from public.workset_user_blocks));
+select pg_temp.sign_in(1);
+do $$begin begin perform public.workset_admin_block_status(pg_temp.uid(2));raise exception 'Nonadmin lookup allowed';exception when insufficient_privilege then raise notice 'PASS polish: nonadmin block inspection denied';end;end$$;
+select pg_temp.check_case('member sees only own blocks',(select count(*)=2 from public.workset_user_blocks));
+select pg_temp.check_case('authenticated cannot claim or finish email',not has_function_privilege('authenticated','public.workset_report_alert_claim(uuid,uuid,uuid)','execute') and not has_function_privilege('authenticated','public.workset_report_alert_finish(uuid,uuid,boolean)','execute'));
+reset role;
+savepoint unauthorized_admin;
+insert into public.admin_users(user_id,username) values(pg_temp.uid(4),'unverified'),(pg_temp.uid(6),'revoked'),(pg_temp.uid(7),'inactive');
+set local role authenticated;
+select pg_temp.sign_in(4);
+do $$begin begin perform public.workset_admin_block_status(pg_temp.uid(1));raise exception 'Unverified admin allowed';exception when insufficient_privilege then raise notice 'PASS polish: unverified admin denied';end;end$$;
+select pg_temp.sign_in(6);
+do $$begin begin perform public.workset_admin_block_status(pg_temp.uid(1));raise exception 'Revoked admin allowed';exception when insufficient_privilege then raise notice 'PASS polish: revoked admin denied';end;end$$;
+select pg_temp.sign_in(7);
+do $$begin begin perform public.workset_admin_block_status(pg_temp.uid(1));raise exception 'Inactive admin allowed';exception when insufficient_privilege then raise notice 'PASS polish: inactive admin denied';end;end$$;
+reset role;
+set local role service_role;
+select pg_temp.check_case('multiple administrators fail closed',public.workset_report_alert_claim(pg_temp.uid(101),pg_temp.uid(2),pg_temp.uid(301)) is null);
+rollback to unauthorized_admin;
+set local role service_role;
+select pg_temp.check_case('old receipt cannot send',public.workset_report_alert_claim(pg_temp.uid(100),pg_temp.uid(1),pg_temp.uid(301)) is null);
+select pg_temp.check_case('unrelated reporter cannot claim',public.workset_report_alert_claim(pg_temp.uid(101),pg_temp.uid(1),pg_temp.uid(301)) is null);
+select pg_temp.check_case('caller cannot mix worker and receipt selectors',public.workset_report_alert_claim(pg_temp.uid(101),null,pg_temp.uid(301)) is null);
+select pg_temp.check_case('single admin recipient and receipt only',public.workset_report_alert_claim(pg_temp.uid(101),pg_temp.uid(2),pg_temp.uid(301))=jsonb_build_object('report_id',pg_temp.uid(101),'email','synthetic-3@example.invalid'));
+select pg_temp.check_case('active lease prevents duplicate claim',public.workset_report_alert_claim(pg_temp.uid(101),pg_temp.uid(2),pg_temp.uid(302)) is null);
+select pg_temp.check_case('wrong token cannot finalize',not public.workset_report_alert_finish(pg_temp.uid(101),pg_temp.uid(302),true));
+select pg_temp.check_case('failure records retry cooldown',public.workset_report_alert_finish(pg_temp.uid(101),pg_temp.uid(301),false));
+select pg_temp.check_case('cooldown prevents immediate retry',public.workset_report_alert_claim(pg_temp.uid(101),pg_temp.uid(2),pg_temp.uid(302)) is null);
+reset role;
+update public.workset_content_reports set admin_email_claimed_at=now()-interval '11 minutes' where id=pg_temp.uid(101);
+set local role service_role;
+select pg_temp.check_case('retry after cooldown',public.workset_report_alert_claim(pg_temp.uid(101),pg_temp.uid(2),pg_temp.uid(302)) is not null);
+select pg_temp.check_case('successful finish recorded',public.workset_report_alert_finish(pg_temp.uid(101),pg_temp.uid(302),true));
+select pg_temp.check_case('sent report never reclaims',public.workset_report_alert_claim(pg_temp.uid(101),pg_temp.uid(2),pg_temp.uid(303)) is null);
+select pg_temp.check_case('worker claims oldest remaining new report',public.workset_report_alert_claim(null,null,pg_temp.uid(303))->>'report_id'=pg_temp.uid(102)::text);
+select pg_temp.check_case('worker completes exact claim',public.workset_report_alert_finish(pg_temp.uid(102),pg_temp.uid(303),true));
+reset role;
+update public.workset_content_reports set admin_email_requested_at=now()-interval '24 hours' where id=pg_temp.uid(103);
+set local role service_role;
+select pg_temp.check_case('expired retry cannot exceed provider idempotency window',public.workset_report_alert_claim(null,null,pg_temp.uid(304)) is null);
+reset role;
+select pg_temp.check_case('no report content changed or account removed',(select count(*)=4 from public.workset_content_reports) and (select count(*)=7 from auth.users) and (select evidence='Synthetic evidence never sent' from public.workset_content_reports where id=pg_temp.uid(102)));
+select 'PASS: isolated P3.7 polish SQL; no mail provider called' as result;

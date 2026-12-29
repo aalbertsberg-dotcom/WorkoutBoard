@@ -2134,6 +2134,8 @@ export function AdminPanel({ programs }) {
   const [deleteBusy,setDeleteBusy] = useState(false)
   const userLabel=u=>adminGuestRow(u)?guestDisplayLabel(u.user_id):(u.display_name||u.email||'Unnamed user')
   const [selected,setSelected] = useState(null)
+  const selectedUserRef=useRef(null),listScrollRef=useRef(0),restoreListRef=useRef(false)
+  const [blockStatus,setBlockStatus]=useState(null)
   const [maxes,setMaxes] = useState(null)
   const [maxDraft,setMaxDraft] = useState({squat:'',bench:'',deadlift:'',press:''})
   const [maxSaveBusy,setMaxSaveBusy] = useState(false)
@@ -2166,6 +2168,7 @@ export function AdminPanel({ programs }) {
   useEffect(() => { loadUsers();loadFeedback() },[])
 
   const closeUserDetail = () => {
+    selectedUserRef.current=null;restoreListRef.current=true;setBlockStatus(null)
     setSelected(null)
     setMaxes(null)
     setMaxSaveFeedback(null)
@@ -2176,13 +2179,26 @@ export function AdminPanel({ programs }) {
 
   useEffect(() => {
     const handlePopState = () => {
-      if(selected)closeUserDetail()
+      if(selectedUserRef.current)closeUserDetail()
+    }
+    const back=e=>{
+      if(!selectedUserRef.current)return
+      e.preventDefault()
+      if(window.history.state?.workoutboardCoachUser)window.history.back()
+      else closeUserDetail()
     }
     window.addEventListener('popstate',handlePopState)
-    return () => window.removeEventListener('popstate',handlePopState)
-  },[selected])
+    window.addEventListener('workset-admin-back',back)
+    window.addEventListener('workset-native-back',back)
+    return () => {window.removeEventListener('popstate',handlePopState);window.removeEventListener('workset-admin-back',back);window.removeEventListener('workset-native-back',back)}
+  },[])
+  useEffect(()=>{
+    if(selected){window.scrollTo({top:0,left:0,behavior:'auto'})}
+    else if(restoreListRef.current){restoreListRef.current=false;window.scrollTo({top:listScrollRef.current,left:0,behavior:'auto'})}
+  },[selected?.user_id])
 
   const openUser = async user => {
+    listScrollRef.current=window.scrollY;selectedUserRef.current=user.user_id;setBlockStatus(null)
     if(!window.history.state?.workoutboardCoachUser){
       window.history.pushState(
         {...(window.history.state||{}),workoutboardCoachUser:user.user_id},
@@ -2191,11 +2207,13 @@ export function AdminPanel({ programs }) {
       )
     }
     setSelected(user); setMessage(''); setMaxSaveFeedback(null);setEditSession(null);setDisplayNameDraft(user.display_name||'')
+    void supabase.rpc('workset_admin_block_status',{p_target:user.user_id}).then(({data,error})=>{if(selectedUserRef.current!==user.user_id)return;setBlockStatus(!error&&data&&Number.isInteger(data.outgoing)&&Number.isInteger(data.incoming)?data:{unavailable:true})}).catch(()=>{if(selectedUserRef.current===user.user_id)setBlockStatus({unavailable:true})})
     const [{data:oneRm},{data:tm},{data:rows}] = await Promise.all([
       supabase.from('one_rep_maxes').select('*').eq('user_id',user.user_id).maybeSingle(),
       supabase.from('training_maxes').select('*').eq('user_id',user.user_id).maybeSingle(),
       supabase.from('training_sessions').select('*').eq('user_id',user.user_id).order('session_date',{ascending:false}).limit(50),
     ])
+    if(selectedUserRef.current!==user.user_id)return
     const next=oneRm||{
       squat:tm?.squat==null?null:Math.round((Number(tm.squat)/.85)*100)/100,
       bench:tm?.bench==null?null:Math.round((Number(tm.bench)/.85)*100)/100,
@@ -2362,6 +2380,7 @@ export function AdminPanel({ programs }) {
     <section className="profile-card">
       <span className="card-label">COACH MODE</span><h2>{userLabel(selected)}</h2><p>{selected.email}</p>
       <div className="admin-meta"><span>{workoutCountLabel(selected.workout_count)}</span><span>{Number(selected.total_volume||0).toLocaleString()} lb tracked volume</span><span>Last: {fmtDate(selected.last_workout)}</span></div>
+      <section className="simple-card" aria-label="Read-only block status"><h3>Block status</h3>{blockStatus?.unavailable?<p>Block status unavailable.</p>:blockStatus?<p>Blocked users: {blockStatus.outgoing} · Blocked by: {blockStatus.incoming}</p>:<p>Loading block status…</p>}<small>Read-only; members manage their own blocks.</small></section>
     </section>
 
     <section className="simple-card">

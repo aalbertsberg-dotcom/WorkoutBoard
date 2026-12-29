@@ -11,6 +11,9 @@ const row={id,user_id:owner,planned_workout_id:id,title:'Walk',session_date:'202
 const consent=communityCompletionConsent(user,profile)
 test('community requires verified same-owner opt-in, bodyweight is false unless explicitly true',()=>{
  assert.deepEqual(consent,{bodyweight:false})
+ assert.equal(communityCompletionConsent(user,profile,false),null)
+ assert.equal(profile.community_opt_in,true)
+ assert.deepEqual(communityCompletionConsent(user,profile,true),{bodyweight:false})
  assert.equal(communityCompletionConsent({...user,is_anonymous:true},profile),null)
  assert.equal(communityCompletionConsent({...user,email_confirmed_at:null},profile),null)
  assert.equal(communityCompletionConsent(user,{...profile,id:'other'}),null)
@@ -75,7 +78,7 @@ test('offline completion only publishes after confirmed cloud receipt, not for o
  await syncOfflineQueue(client,owner)
  assert.equal(writes.length,1)
  const oldId='00000000-0000-4000-8000-000000000113'
- await queueUpserts([{...operations[0],completionGroup:oldId,payload:{...plan,id:oldId}},{...operations[1],completionGroup:oldId,payload:{...row,id:oldId,planned_workout_id:oldId},communityConsent:null}])
+ await queueUpserts([{...operations[0],completionGroup:oldId,payload:{...plan,id:oldId}},{...operations[1],completionGroup:oldId,payload:{...row,id:oldId,planned_workout_id:oldId},communityConsent:communityCompletionConsent(user,profile,false)}])
  await syncOfflineQueue(client,owner)
  assert.equal(writes.length,1)
 })

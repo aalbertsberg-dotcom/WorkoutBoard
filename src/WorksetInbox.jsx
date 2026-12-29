@@ -1,6 +1,5 @@
 import {socialDisplayName,socialNotification} from './publicIdentity.js'
-import {ContentReport} from './ContentReport.jsx'
-import {BlockMember} from './BlockMember.jsx'
+import MemberProfileSheet from './MemberProfileSheet.jsx'
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {createVisiblePoll} from './visiblePoll.js'
@@ -26,6 +25,7 @@ function AccountInbox({
   const [messagesLoaded,setMessagesLoaded]=useState(false)
   const [chatMembers,setChatMembers]=useState([])
   const [activeChat,setActiveChat]=useState('')
+  const [memberMenu,setMemberMenu]=useState(null)
   const [messages,setMessages]=useState([])
   const [groupNames,setGroupNames]=useState({})
   const [drafts,setDrafts]=useState(()=>readMessageDrafts(userId))
@@ -49,6 +49,7 @@ function AccountInbox({
   const selectionVersion=useRef(0)
   const sending=useRef(false)
   const composerRef=useRef(null)
+  const messageInputRef=useRef(null)
   const panelRef=useRef(null)
   const messageListRef=useRef(null)
   const readingAnchor=useRef(null)
@@ -177,7 +178,7 @@ function AccountInbox({
       .select('id,chat_id,sender_user_id,body,created_at').eq('chat_id',id)
       .order('created_at',{ascending:false}).limit(100)
     if(!mounted.current||version!==messagesVersion.current||activeChatRef.current!==id)return false
-    if(loadError){setMessages([]);setGroupNames({});setMessagesLoaded(false);setError('Messages: '+loadError.message);return false}
+    if(loadError){setMemberMenu(null);setMessages([]);setGroupNames({});setMessagesLoaded(false);setError('Messages: '+loadError.message);return false}
     const next=Array.isArray(data)?data.filter(row=>row&&row.chat_id===id&&typeof row.id==='string'&&typeof row.body==='string').slice().reverse():[]
     // Preserve the visible message, not merely scrollTop, when the bounded
     // latest-message window drops older rows while a conversation is open.
@@ -203,7 +204,7 @@ function AccountInbox({
       if(e.detail?.userId!==userId)return
       ++messagesVersion.current;++chatsVersion.current;++notificationVersion.current;++selectionVersion.current
       setMessages([]);setChats([]);setChatMembers([]);setNotifications([]);setGroupNames({})
-      activeChatRef.current='';setActiveChat('');setMessagesLoaded(false);onNavigation?.('messages')
+      setMemberMenu(null);activeChatRef.current='';setActiveChat('');setMessagesLoaded(false);onNavigation?.('messages')
       void Promise.all([loadChats(),loadNotifications()])
     }
     window.addEventListener('workset:block-changed',changed)
@@ -227,7 +228,7 @@ function AccountInbox({
     if(!userId)return
     const invalidate=()=>{
       ++notificationVersion.current;++chatsVersion.current;++messagesVersion.current;++selectionVersion.current
-      setNotifications([]);setChats([]);setChatMembers([]);setMessages([]);setGroupNames({})
+      setMemberMenu(null);setNotifications([]);setChats([]);setChatMembers([]);setMessages([]);setGroupNames({})
       setChatsLoaded(false);setMessagesLoaded(false)
     }
     const offline=()=>{invalidate();setError('Offline: reconnect to confirm social content.')}
@@ -271,6 +272,7 @@ function AccountInbox({
     const selection=++selectionVersion.current
     const current=()=>mounted.current&&selectionVersion.current===selection&&activeChatRef.current===id
     activeChatRef.current=id
+    setMemberMenu(null)
     readingAnchor.current=null
     followLatest.current=true;setAwayFromLatest(false)
     onNavigation?.('messages',id)
@@ -383,6 +385,7 @@ function AccountInbox({
     event?.preventDefault()
     if(sending.current||busy||!activeChat||!draft.trim())return
     if(navigator.onLine===false){setSendStatus('Offline — your draft is saved. Reconnect to send.');return}
+    messageInputRef.current?.focus({preventScroll:true})
     setStatus('');setSendStatus('Sending…')
     const id=activeChat
     const original=draft
@@ -460,6 +463,8 @@ function AccountInbox({
     return friendName(other?.user_id)
   }
   const displaySender=id=>id===userId?ownName:(groupNames[id]||friendName(id))
+  const directPeer=current?.kind==='direct'?chatMembers.find(m=>m.chat_id===activeChat&&m.user_id!==userId)?.user_id:null
+  const menuPeer=memberMenu?.peerId?friends.find(f=>f.user_id===memberMenu.peerId)||{user_id:memberMenu.peerId,display_name:displaySender(memberMenu.peerId)}:null
   const formatTime=value=>{
     return formatMessageTime(value)
   }
@@ -499,22 +504,21 @@ function AccountInbox({
         </div>
       </>:<>
         {activeChat?<div className="ws-chat-thread">
-          <div className="ws-chat-thread-head"><button type="button" onClick={()=>{++selectionVersion.current;++messagesVersion.current;activeChatRef.current='';onNavigation?.('messages');setActiveChat('');setMessages([]);setMessagesLoaded(false);setGroupNames({})}}>←</button><strong>{chatLabel(current)}</strong></div>
+          <div className="ws-chat-thread-head"><button type="button" onClick={()=>{++selectionVersion.current;++messagesVersion.current;activeChatRef.current='';onNavigation?.('messages');setActiveChat('');setMessages([]);setMessagesLoaded(false);setGroupNames({})}}>←</button><strong>{chatLabel(current)}</strong>{directPeer&&<button type="button" className="member-menu-trigger" aria-label="More member actions" onClick={()=>setMemberMenu({peerId:directPeer})}>⋮</button>}</div>
           <div className="ws-chat-reading-area">
           <div ref={messageListRef} className="ws-chat-messages" aria-live="polite" aria-label="Conversation messages" tabIndex={0} onScroll={trackMessageScroll}>
             {!messages.length&&<p className="ws-inbox-empty" role="status">{messagesLoaded?'Start the conversation.':error?'Messages could not load.':'Loading messages…'}</p>}
             {messages.map(m=><div className={'ws-chat-bubble '+(m.sender_user_id===userId?'mine':'theirs')} key={m.id} data-message-id={m.id}>
-              <small>{displaySender(m.sender_user_id)} · {formatTime(m.created_at)}</small>
+              <div className="ws-message-meta"><small>{displaySender(m.sender_user_id)} · {formatTime(m.created_at)}</small>{m.sender_user_id!==userId&&<button type="button" className="member-menu-trigger ws-message-menu" aria-label="Message actions" onClick={()=>setMemberMenu({peerId:m.sender_user_id,messageId:m.id})}>⋮</button>}</div>
               <div>{m.body}</div>
-              {m.sender_user_id!==userId&&<div className="workset-safety-actions"><ContentReport key={userId+':'+m.id} userId={userId} kind="message" contentId={m.id}/><ContentReport key={userId+':member:'+m.id} userId={userId} kind="user" contentId={m.sender_user_id}/><BlockMember userId={userId} peerId={m.sender_user_id} peerName={displaySender(m.sender_user_id)}/></div>}
             </div>)}
           </div>
           {awayFromLatest&&<button type="button" className="ws-chat-latest" onClick={scrollLatest}>↓ Latest messages</button>}
           </div>
           {sendStatus&&<p className="ws-chat-send-status" role="status">{sendStatus}</p>}
           <form ref={composerRef} className="ws-chat-composer" onSubmit={send}>
-            <textarea aria-label="Write a message" value={draft} onChange={e=>{setDraft(e.target.value);if(!sending.current)setSendStatus('')}} maxLength={2000} rows={2} placeholder="Write a message…"/>
-            <button type="submit" disabled={busy||!draft.trim()}>Send</button>
+            <textarea ref={messageInputRef} aria-label="Write a message" value={draft} onChange={e=>{setDraft(e.target.value);if(!sending.current)setSendStatus('')}} maxLength={2000} rows={2} placeholder="Write a message…"/>
+            <button type="submit" onPointerDown={e=>{if(document.activeElement===messageInputRef.current)e.preventDefault()}} onMouseDown={e=>{if(document.activeElement===messageInputRef.current)e.preventDefault()}} disabled={busy||!draft.trim()}>Send</button>
           </form>
         </div>:<div className="ws-inbox-scroll">
           <div className="ws-inbox-toolbar"><strong>Conversations</strong><button type="button" onClick={()=>setNewChat(v=>v?'':'choose')}>+ New</button></div>
@@ -540,5 +544,6 @@ function AccountInbox({
         </div>}
       </>}
     </div>
+    {menuPeer&&activeChat&&<MemberProfileSheet key={userId+':'+menuPeer.user_id+':'+(memberMenu.messageId||'profile')} userId={userId} peer={menuPeer} isFriend={friends.some(f=>f.user_id===menuPeer.user_id)} chatId={directPeer===menuPeer.user_id?activeChat:null} messageId={memberMenu.messageId} onClose={()=>setMemberMenu(null)} onMessage={id=>{setMemberMenu(null);if(id!==activeChatRef.current)void selectChat(id)}}/>}
   </section>
 }
