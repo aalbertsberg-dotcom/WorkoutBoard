@@ -1,4 +1,4 @@
-name: WorkSet P3.3 medium blocking baseline
+name: WorkSet P3.3 medium blocking validation
 on:
   pull_request:
     branches: [main]
@@ -6,6 +6,7 @@ on:
       - 'tests/sql/priority3-blocking-medium-*.sql'
       - '.github/workflows/priority3-blocking-medium.yml'
       - 'docs/release-review/priority3-blocking-medium.md'
+      - 'docs/release-review/priority3-blocking-medium-candidate.sql'
 permissions:
   contents: read
 jobs:
@@ -44,3 +45,12 @@ jobs:
           { printf 'BEGIN;\n'; cat "$candidate"; printf '\nCOMMIT;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1
           docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-medium-fixture.sql
           docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-medium-baseline.sql
+      - name: Verify exact Medium candidate rollback and disposable correction
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          candidate=docs/release-review/priority3-blocking-medium-candidate.sql
+          { printf 'BEGIN;\n'; cat "$candidate"; printf '\nROLLBACK;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1
+          { printf 'BEGIN;\n'; cat "$candidate"; printf '\nCOMMIT;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-medium-corrective.sql

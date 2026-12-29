@@ -1,6 +1,6 @@
 const {test,expect}=require('@playwright/test')
 
-test('P3.3 baseline: remote block with failed reconnect refresh retains stale inbox until confirmed reload',async({page})=>{
+test('P3.3 corrective: remote block with failed reconnect hides stale inbox and retains draft',async({page})=>{
  const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*'}
  const when='2026-12-20T12:00:00Z'
  let state='visible',failedMessageReads=0,failedNoticeReads=0,successfulHiddenReads=0,sendCalls=0
@@ -31,18 +31,22 @@ test('P3.3 baseline: remote block with failed reconnect refresh retains stale in
  await page.getByPlaceholder('Write a message…').fill('Synthetic unsent draft')
  await page.evaluate(()=>{sessionStorage.setItem('p33-offline','yes');window.dispatchEvent(new Event('offline'))})
  // No server confirmation is available while disconnected.
- await expect(page.getByText('Synthetic prior peer message',{exact:true})).toBeVisible()
+ await expect(page.getByText('Synthetic prior peer message',{exact:true})).toHaveCount(0)
+ await expect(page.getByPlaceholder('Write a message…')).toHaveValue('Synthetic unsent draft')
  state='failure'
  await page.evaluate(()=>{sessionStorage.removeItem('p33-offline');window.dispatchEvent(new Event('online'))})
  await expect.poll(()=>failedMessageReads).toBeGreaterThan(0)
  await expect.poll(()=>failedNoticeReads).toBeGreaterThan(0)
- await expect(page.getByText('Synthetic prior peer message',{exact:true})).toBeVisible()
+ await expect(page.getByText('Synthetic prior peer message',{exact:true})).toHaveCount(0)
  await expect(page.getByPlaceholder('Write a message…')).toHaveValue('Synthetic unsent draft')
  expect(sendCalls).toBe(0)
  state='hidden'
- // Retry path is explicit; do not depend on a particular polling interval.
- await page.getByRole('button',{name:'Retry loading',exact:true}).click()
+ // Force a confirmed refresh with focus; do not depend on a transient error button.
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
  await expect.poll(()=>successfulHiddenReads).toBeGreaterThan(0)
  await expect(page.getByText('Synthetic prior peer message',{exact:true})).toHaveCount(0)
+ await expect(page.getByPlaceholder('Write a message…')).toHaveValue('Synthetic unsent draft')
+ await page.getByRole('button',{name:/Notifications/}).click()
+ await expect(page.getByText('Synthetic peer notice',{exact:true})).toHaveCount(0)
  expect(sendCalls).toBe(0)
 })
