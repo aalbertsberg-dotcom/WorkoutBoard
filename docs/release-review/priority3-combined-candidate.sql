@@ -18,6 +18,9 @@ begin
  ('workset_moderation_private.report_content(text, uuid, text, uuid)','8e3fb6cf80fa81f8240f8c293104c66b','{postgres=X/postgres,authenticated=X/postgres}','search_path=""',true),
  ('workset_moderation_private.resolve_report(uuid, text, uuid)','fb6a4c2216b4de80d9b536a576f40668','{postgres=X/postgres,authenticated=X/postgres}','search_path=""',true),
  ('workset_moderation_private.restrict_reported_member(uuid, integer, uuid)','7a0fd6cdbb6bd8bce6178e3982ad2b4f','{postgres=X/postgres,authenticated=X/postgres}','search_path=""',true)
+,
+ ('public.invite_workset_user_by_email(uuid, text)','851f35b7b3e674b630edbd78466465c6','{postgres=X/postgres,authenticated=X/postgres}','search_path=""',true),
+ ('public.request_workset_friend_by_email(text)','18e4a21185657e75e073e263c45e6db3','{postgres=X/postgres,authenticated=X/postgres}','search_path=""',true)
  ) v(signature,body_hash,acl,config,definer) loop
   if not exists(select 1 from pg_proc where oid=to_regprocedure(e.signature) and md5(prosrc)=e.body_hash
    and proacl::text=e.acl and proconfig=array[e.config] and prosecdef=e.definer and pg_get_userbyid(proowner)='postgres')
@@ -433,6 +436,165 @@ begin
 end
 $function$;
 
+CREATE OR REPLACE FUNCTION public.invite_workset_user_by_email(target_session uuid, target_email text)
+ RETURNS TABLE(invite_id uuid, recipient_display_name text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  caller uuid := auth.uid();
+  recipient uuid;
+  recipient_name text;
+  sender_name text;
+begin
+  if caller is null or not workset_deletion_gate.current_account_active() or not workset_deletion_gate.current_email_verified() then
+  raise exception 'Verified active account required' using errcode='42501'; end if;
+
+  if not exists (
+    select 1 from public.shared_sessions s
+    where s.id = target_session
+      and s.host_user_id = caller
+      and s.status = 'open'
+  ) then
+    raise exception 'Only the host can invite users to an open session';
+  end if;
+
+  select u.id, coalesce(nullif(p.display_name,''), split_part(u.email,'@',1))
+    into recipient, recipient_name
+  from auth.users u
+  left join public.profiles p on p.id = u.id
+  where lower(u.email) = lower(trim(target_email))
+  limit 1;
+
+  if recipient is null then raise exception 'No Workset account found for that email'; end if;
+  begin perform workset_moderation_private.assert_shareable_text(recipient_name);
+  exception when invalid_parameter_value then recipient_name:='WorkSet member';end;
+  if recipient = caller then raise exception 'You are already the host'; end if;
+
+  select coalesce(nullif(p.display_name,''), split_part(u.email,'@',1))
+    into sender_name
+  from auth.users u
+  left join public.profiles p on p.id = u.id
+  where u.id = caller;
+
+  insert into public.together_invites (
+    session_id,sender_user_id,recipient_user_id,sender_display_name,status,created_at,responded_at
+  )
+  values (
+    target_session,caller,recipient,coalesce(sender_name,'Workset user'),'pending',now(),null
+  )
+  on conflict (session_id,recipient_user_id)
+  do update set
+    sender_user_id=excluded.sender_user_id,
+    sender_display_name=excluded.sender_display_name,
+    status='pending',
+    created_at=now(),
+    responded_at=null
+  returning id into invite_id;
+
+  return query select invite_id, recipient_name;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.request_workset_friend_by_email(target_email text)
+ RETURNS TABLE(friendship_id uuid, friendship_status text, friend_user_id uuid, friend_display_name text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  caller uuid := auth.uid();
+  target_user uuid;
+  target_name text;
+  caller_name text;
+  existing public.workset_friendships%rowtype;
+  created_id uuid;
+begin
+  if caller is null or not workset_deletion_gate.current_account_active() or not workset_deletion_gate.current_email_verified() then
+  raise exception 'Verified active account required' using errcode='42501'; end if;
+
+  select u.id, coalesce(nullif(p.display_name,''), split_part(u.email,'@',1))
+    into target_user,target_name
+  from auth.users u
+  left join public.profiles p on p.id=u.id
+  where lower(u.email)=lower(trim(target_email))
+  limit 1;
+
+  if target_user is null then raise exception 'No Workset account found for that email'; end if;
+  begin perform workset_moderation_private.assert_shareable_text(target_name);
+  exception when invalid_parameter_value then target_name:='WorkSet member';end;
+  if target_user=caller then raise exception 'You cannot add yourself as a friend'; end if;
+  -- A pre-existing accepted friendship must not bypass a block on the read/return path.
+  perform workset_block_private.lock_pair(caller,target_user);
+  if workset_block_private.pair_blocked(caller,target_user) then raise exception 'No Workset account found for that email' using errcode='42501'; end if;
+
+  select coalesce(nullif(p.display_name,''),split_part(u.email,'@',1))
+    into caller_name
+  from auth.users u
+  left join public.profiles p on p.id=u.id
+  where u.id=caller;
+
+  select * into existing
+  from public.workset_friendships f
+  where (f.requester_user_id=caller and f.addressee_user_id=target_user)
+     or (f.requester_user_id=target_user and f.addressee_user_id=caller)
+  limit 1;
+
+  if existing.id is not null then
+    if existing.status='accepted' then
+      return query select existing.id,'accepted'::text,target_user,target_name;
+      return;
+    end if;
+
+    if existing.status='pending' and existing.requester_user_id=target_user and existing.addressee_user_id=caller then
+      update public.workset_friendships
+      set status='accepted',responded_at=now()
+      where id=existing.id;
+      return query select existing.id,'accepted'::text,target_user,target_name;
+      return;
+    end if;
+
+    update public.workset_friendships
+    set requester_user_id=caller,
+        addressee_user_id=target_user,
+        requester_display_name=coalesce(caller_name,'Workset user'),
+        addressee_display_name=coalesce(target_name,'Workset user'),
+        status='pending',
+        created_at=now(),
+        responded_at=null
+    where id=existing.id;
+    return query select existing.id,'pending'::text,target_user,target_name;
+    return;
+  end if;
+
+  insert into public.workset_friendships(
+    requester_user_id,addressee_user_id,requester_display_name,addressee_display_name
+  )
+  values(caller,target_user,coalesce(caller_name,'Workset user'),coalesce(target_name,'Workset user'))
+  returning id into created_id;
+
+  return query select created_id,'pending'::text,target_user,target_name;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION workset_moderation_private.assert_shareable_text(p_text text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare normalized text; compact text;
+begin
+ normalized:=' '||btrim(regexp_replace(lower(normalize(coalesce(p_text,''),NFKC)),'[^[:alnum:]]+',' ','g'))||' ';
+ -- Preserve original boundary matching; additionally ignore specific invisible
+ -- formatting characters inside a phrase. Do not strip script joiners or accents.
+ compact:=' '||btrim(regexp_replace(lower(translate(normalize(coalesce(p_text,''),NFKC),U&'\200B\2060\FEFF\00AD','')),'[^[:alnum:]]+',' ','g'))||' ';
+ if exists(select 1 from workset_moderation_private.text_rules r where strpos(normalized,' '||r.phrase||' ')>0 or strpos(compact,' '||r.phrase||' ')>0) then
+  raise exception 'This content cannot be shared. Please revise it.' using errcode='22023';
+ end if;
+end $function$;
+
 do $postflight$
 declare e record;
 begin
@@ -676,6 +838,148 @@ begin
  return jsonb_build_object('log',to_jsonb(w),'session',to_jsonb(h),'shared_text_withheld',shared_text_withheld);
 end
 $expected$,'{postgres=X/postgres,authenticated=X/postgres}',false)
+,
+ ('public.invite_workset_user_by_email(uuid, text)',$expected$
+declare
+  caller uuid := auth.uid();
+  recipient uuid;
+  recipient_name text;
+  sender_name text;
+begin
+  if caller is null or not workset_deletion_gate.current_account_active() or not workset_deletion_gate.current_email_verified() then
+  raise exception 'Verified active account required' using errcode='42501'; end if;
+
+  if not exists (
+    select 1 from public.shared_sessions s
+    where s.id = target_session
+      and s.host_user_id = caller
+      and s.status = 'open'
+  ) then
+    raise exception 'Only the host can invite users to an open session';
+  end if;
+
+  select u.id, coalesce(nullif(p.display_name,''), split_part(u.email,'@',1))
+    into recipient, recipient_name
+  from auth.users u
+  left join public.profiles p on p.id = u.id
+  where lower(u.email) = lower(trim(target_email))
+  limit 1;
+
+  if recipient is null then raise exception 'No Workset account found for that email'; end if;
+  begin perform workset_moderation_private.assert_shareable_text(recipient_name);
+  exception when invalid_parameter_value then recipient_name:='WorkSet member';end;
+  if recipient = caller then raise exception 'You are already the host'; end if;
+
+  select coalesce(nullif(p.display_name,''), split_part(u.email,'@',1))
+    into sender_name
+  from auth.users u
+  left join public.profiles p on p.id = u.id
+  where u.id = caller;
+
+  insert into public.together_invites (
+    session_id,sender_user_id,recipient_user_id,sender_display_name,status,created_at,responded_at
+  )
+  values (
+    target_session,caller,recipient,coalesce(sender_name,'Workset user'),'pending',now(),null
+  )
+  on conflict (session_id,recipient_user_id)
+  do update set
+    sender_user_id=excluded.sender_user_id,
+    sender_display_name=excluded.sender_display_name,
+    status='pending',
+    created_at=now(),
+    responded_at=null
+  returning id into invite_id;
+
+  return query select invite_id, recipient_name;
+end;
+$expected$,'{postgres=X/postgres,authenticated=X/postgres}',true),
+ ('public.request_workset_friend_by_email(text)',$expected$
+declare
+  caller uuid := auth.uid();
+  target_user uuid;
+  target_name text;
+  caller_name text;
+  existing public.workset_friendships%rowtype;
+  created_id uuid;
+begin
+  if caller is null or not workset_deletion_gate.current_account_active() or not workset_deletion_gate.current_email_verified() then
+  raise exception 'Verified active account required' using errcode='42501'; end if;
+
+  select u.id, coalesce(nullif(p.display_name,''), split_part(u.email,'@',1))
+    into target_user,target_name
+  from auth.users u
+  left join public.profiles p on p.id=u.id
+  where lower(u.email)=lower(trim(target_email))
+  limit 1;
+
+  if target_user is null then raise exception 'No Workset account found for that email'; end if;
+  begin perform workset_moderation_private.assert_shareable_text(target_name);
+  exception when invalid_parameter_value then target_name:='WorkSet member';end;
+  if target_user=caller then raise exception 'You cannot add yourself as a friend'; end if;
+  -- A pre-existing accepted friendship must not bypass a block on the read/return path.
+  perform workset_block_private.lock_pair(caller,target_user);
+  if workset_block_private.pair_blocked(caller,target_user) then raise exception 'No Workset account found for that email' using errcode='42501'; end if;
+
+  select coalesce(nullif(p.display_name,''),split_part(u.email,'@',1))
+    into caller_name
+  from auth.users u
+  left join public.profiles p on p.id=u.id
+  where u.id=caller;
+
+  select * into existing
+  from public.workset_friendships f
+  where (f.requester_user_id=caller and f.addressee_user_id=target_user)
+     or (f.requester_user_id=target_user and f.addressee_user_id=caller)
+  limit 1;
+
+  if existing.id is not null then
+    if existing.status='accepted' then
+      return query select existing.id,'accepted'::text,target_user,target_name;
+      return;
+    end if;
+
+    if existing.status='pending' and existing.requester_user_id=target_user and existing.addressee_user_id=caller then
+      update public.workset_friendships
+      set status='accepted',responded_at=now()
+      where id=existing.id;
+      return query select existing.id,'accepted'::text,target_user,target_name;
+      return;
+    end if;
+
+    update public.workset_friendships
+    set requester_user_id=caller,
+        addressee_user_id=target_user,
+        requester_display_name=coalesce(caller_name,'Workset user'),
+        addressee_display_name=coalesce(target_name,'Workset user'),
+        status='pending',
+        created_at=now(),
+        responded_at=null
+    where id=existing.id;
+    return query select existing.id,'pending'::text,target_user,target_name;
+    return;
+  end if;
+
+  insert into public.workset_friendships(
+    requester_user_id,addressee_user_id,requester_display_name,addressee_display_name
+  )
+  values(caller,target_user,coalesce(caller_name,'Workset user'),coalesce(target_name,'Workset user'))
+  returning id into created_id;
+
+  return query select created_id,'pending'::text,target_user,target_name;
+end;
+$expected$,'{postgres=X/postgres,authenticated=X/postgres}',true),
+ ('workset_moderation_private.assert_shareable_text(text)',$expected$
+declare normalized text; compact text;
+begin
+ normalized:=' '||btrim(regexp_replace(lower(normalize(coalesce(p_text,''),NFKC)),'[^[:alnum:]]+',' ','g'))||' ';
+ -- Preserve original boundary matching; additionally ignore specific invisible
+ -- formatting characters inside a phrase. Do not strip script joiners or accents.
+ compact:=' '||btrim(regexp_replace(lower(translate(normalize(coalesce(p_text,''),NFKC),U&'\200B\2060\FEFF\00AD','')),'[^[:alnum:]]+',' ','g'))||' ';
+ if exists(select 1 from workset_moderation_private.text_rules r where strpos(normalized,' '||r.phrase||' ')>0 or strpos(compact,' '||r.phrase||' ')>0) then
+  raise exception 'This content cannot be shared. Please revise it.' using errcode='22023';
+ end if;
+end $expected$,'{postgres=X/postgres}',true)
  ) v(signature,body,acl,definer) loop
   if not exists(select 1 from pg_proc where oid=to_regprocedure(e.signature) and prosrc=e.body and proacl::text=e.acl and prosecdef=e.definer and pg_get_userbyid(proowner)='postgres' and proconfig=array['search_path=""'])
   then raise exception 'Combined postflight mismatch: %',e.signature;end if;
