@@ -106,7 +106,11 @@ test('Conversation scroll stays on older messages during refresh and latest retu
  const metrics=()=>list.evaluate(el=>({top:el.scrollTop,max:el.scrollHeight-el.clientHeight,height:el.clientHeight,pageY:window.scrollY}))
  await expect(list.locator('.ws-chat-bubble')).toHaveCount(100)
  await expect.poll(async()=>{const m=await metrics();return m.max>0&&Math.abs(m.max-m.top)<=2}).toBe(true)
- await list.evaluate(el=>{el.scrollTop=200})
+ // Select an actual retained message, independent of the safety controls' height.
+ await list.evaluate(el=>{
+  const row=el.querySelector('[data-message-id="scroll-2"]')
+  el.scrollTop+=row.getBoundingClientRect().top-el.getBoundingClientRect().top+12
+ })
  await expect(page.getByRole('button',{name:/Latest messages/})).toBeVisible()
  const anchor=()=>list.evaluate(el=>{const top=el.getBoundingClientRect().top;const row=Array.from(el.querySelectorAll('[data-message-id]')).find(x=>x.getBoundingClientRect().bottom>top);return {id:row?.dataset.messageId,offset:row?.getBoundingClientRect().top-top}})
  const before=await metrics(),beforeAnchor=await anchor(),priorReads=reads
@@ -120,6 +124,19 @@ test('Conversation scroll stays on older messages during refresh and latest retu
  expect(Math.abs(afterAnchor.offset-beforeAnchor.offset)).toBeLessThanOrEqual(3)
  expect(after.height).toBe(before.height)
  expect(after.pageY).toBe(before.pageY)
+ // Separately exercise an anchor that is evicted from the 100-message window.
+ // The nearest surviving message must remain at the top, not jump to latest.
+ await list.evaluate(el=>{el.scrollTop=0})
+ await expect.poll(async()=>(await anchor()).id).toBe('scroll-1')
+ const evictionReads=reads
+ messages.push({id:'new-102',chat_id:'chat-1',sender_user_id:'account-b',body:'Another incoming while reading',created_at:new Date(Date.parse(when)+102000).toISOString()})
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await expect.poll(()=>reads).toBeGreaterThan(evictionReads)
+ await expect(list.getByText('Another incoming while reading')).toHaveCount(1)
+ await expect.poll(async()=>(await anchor()).id).toBe('scroll-2')
+ await expect.poll(async()=>(await metrics()).top).toBeLessThanOrEqual(2)
+ expect((await metrics()).height).toBe(before.height)
+ expect((await metrics()).pageY).toBe(before.pageY)
  await page.getByRole('button',{name:/Latest messages/}).click()
  await expect.poll(async()=>{const m=await metrics();return Math.abs(m.max-m.top)<=2}).toBe(true)
  await expect(page.getByRole('button',{name:/Latest messages/})).toHaveCount(0)

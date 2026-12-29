@@ -185,7 +185,11 @@ function AccountInbox({
     readingAnchor.current=null
     if(!followLatest.current&&list){
       const top=list.getBoundingClientRect().top
-      const row=Array.from(list.querySelectorAll('[data-message-id]')).find(el=>el.getBoundingClientRect().bottom>top)
+      const retained=new Set(next.map(row=>row.id))
+      // The first visible row can itself leave the bounded history window.
+      // Anchor the first surviving row at or below the reading position instead.
+      // When older rows disappear, the browser clamps an impossible offset to 0.
+      const row=Array.from(list.querySelectorAll('[data-message-id]')).find(el=>retained.has(el.dataset.messageId)&&el.getBoundingClientRect().bottom>top)
       if(row)readingAnchor.current={chat:id,id:row.dataset.messageId,offset:row.getBoundingClientRect().top-top}
     }
     // Polls with identical content must not repaint or reset the reading position.
