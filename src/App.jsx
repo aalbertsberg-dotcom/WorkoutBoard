@@ -1315,6 +1315,13 @@ function App() {
   const [nutritionStartView,setNutritionStartView]=useState('log')
   const [profile,setProfile] = useState(null)
   const [communityShareResult,setCommunityShareResult]=useState(null)
+  const [sharedTextNotice,setSharedTextNotice]=useState(null)
+  useEffect(()=>{
+    const owner=session?.user?.id
+    const listener=e=>{if(owner&&e.detail?.userId===owner)setSharedTextNotice(e.detail)}
+    window.addEventListener('workset:shared-text-withheld',listener)
+    return()=>window.removeEventListener('workset:shared-text-withheld',listener)
+  },[session?.user?.id])
   useEffect(()=>{
     const owner=session?.user?.id
     const listener=e=>{if(owner&&e.detail?.userId===owner)setCommunityShareResult(e.detail)}
@@ -3709,8 +3716,9 @@ function App() {
     }
     if(erasedOnDevice(owner)||activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
 
+    let communityUnconfirmed=false
     if (complete && durableSession && profile?.community_opt_in) {
-      try{await supabase.from('community_activity').upsert({
+      try{const {error}=await supabase.from('community_activity').upsert({
         user_id:session.user.id,
         training_session_id:durableSession.id,
         display_name:profilePublicName(profile)||'Member',
@@ -3726,7 +3734,7 @@ function App() {
           estimated_1rm:workoutMetrics.estimated1rm || null,
           bodyweight:profile?.community_share_bodyweight ? (Number(payload.bodyweight || 0) || null) : null
         }
-      },{onConflict:'training_session_id'})}catch{/* optional sharing */}
+      },{onConflict:'training_session_id'});communityUnconfirmed=!!error}catch{communityUnconfirmed=true}
     }
 
     if(erasedOnDevice(owner)||activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
@@ -3736,7 +3744,7 @@ function App() {
     try{localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(draft.base,retained,newer)))}catch{}
     setLog(retained)
     setHistory(rows => [data,...rows.filter(row => row.id !== data.id && !(row.program === workoutProgram.dbName && row.week === week && row.lift === lift))])
-    setSaveState(newer?'Saved draft — newer edits retained':'Saved')
+    setSaveState(newer?'Saved draft — newer edits retained':result.data?.shared_text_withheld?'Saved privately — shared workout text withheld':communityUnconfirmed?'Saved privately — Community post not confirmed':'Saved')
     return newer?null:{...data,durableSession}
     }catch(error){if(classicDraftRef.current===draft)setSaveState('Saved draft — server save not confirmed');return null}
     finally{classicSaveLock.current=false}
@@ -4217,8 +4225,12 @@ function App() {
 
   const saveTogetherNote = async value => {
     if (!activeSession || activeSession.host_user_id !== session?.user?.id || activeSession.session_note === undefined) return
-    await supabase.from('shared_sessions').update({session_note:value}).eq('id',activeSession.id)
-    await refreshTogether(activeSession.id)
+    const owner=session.user.id,id=activeSession.id
+    const {error}=await supabase.from('shared_sessions').update({session_note:value}).eq('id',id)
+    if(activeOneRmUserRef.current!==owner)return
+    if(error){setTogetherMessage(error.code==='22023'?'This shared note cannot be published. Please revise it.':'Shared note save not confirmed. Your text remains available to edit.');return}
+    setTogetherMessage('')
+    await refreshTogether(id)
   }
 
   const endTogetherSession = async () => {
@@ -4411,6 +4423,7 @@ function App() {
                   <div><span>Volume</span><strong>{Number(completionSummary.volume||0).toLocaleString()} lb</strong></div>
                 </div>:null}
                 {communityShareResult?.userId===session.user.id&&communityShareResult?.sessionId===completionSummary.trainingSessionId&&communityShareResult.outcome==='unconfirmed'&&<p className="helper-text" role="status">Workout saved privately. The Community post could not be confirmed. {communityDiagnosticMessage(communityShareResult.diagnostic)}</p>}
+                {sharedTextNotice?.userId===session.user.id&&sharedTextNotice?.sessionId===completionSummary.trainingSessionId&&<p className="helper-text" role="status">Workout saved privately. The shared workout details were withheld because some text could not be published.</p>}
                 <WorkoutExport key={completionSummary.trainingSessionId||'completed'} row={completionSummary}/>
                 <WorkoutFeeling key={session.user.id+':'+completionSummary.trainingSessionId} userId={session.user.id} sessionId={completionSummary.trainingSessionId}/>
                 <CompletionReviewDetails summary={completionSummary}/>

@@ -364,7 +364,7 @@ function AccountInbox({
         target_chat:id,message_body:original.trim()
       })
       if(!mounted.current)return
-      if(sendError){if(activeChatRef.current===id)setSendStatus('Message not confirmed. Your draft is saved. Check the conversation before retrying.');return}
+      if(sendError){if(activeChatRef.current===id)setSendStatus(sendError.code==='22023'?'This message cannot be shared. Please revise it. Your draft is saved.':sendError.code==='42501'?'Message not sent. Check posting status or contact support. Your draft is saved.':'Message not confirmed. Your draft is saved. Check the conversation before retrying.');return}
       // Preserve edits made while the message was in flight and drafts in
       // other conversations. A delayed send must never clear another draft.
       setDrafts(current=>current[id]===original?({...current,[id]:''}):current)
