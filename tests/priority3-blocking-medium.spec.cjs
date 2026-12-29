@@ -11,7 +11,7 @@ test('P3.3 baseline: remote block with failed reconnect refresh retains stale in
   if(req.method()==='OPTIONS')return respond({})
   if(table==='workset_notifications'){
    if(state==='failure'){failedNoticeReads++;return respond({message:'Synthetic connection failure'},503)}
-   return respond(state==='hidden'?[]:[{id:'peer-notice',actor_user_id:'account-b',kind:'message',title:'Synthetic peer notice',body:'Prior preview',related_id:'chat-1',created_at:when}])
+   return respond(state==='hidden'?[]:[{id:'peer-notice',actor_user_id:'account-b',kind:'message',title:'Synthetic peer notice',body:'Prior preview',related_id:'chat-1',created_at:when,read_at:when}])
   }
   if(table==='workset_chat_members')return respond(state==='hidden'?[]:[{chat_id:'chat-1',user_id:'account-a'},{chat_id:'chat-1',user_id:'account-b'}])
   if(table==='workset_chats')return respond(u.searchParams.get('id')?.startsWith('eq.')?{program_group_id:null}:state==='hidden'?[]:[{id:'chat-1',kind:'direct',title:'',updated_at:when}])
@@ -26,7 +26,7 @@ test('P3.3 baseline: remote block with failed reconnect refresh retains stale in
  await page.goto('/tests/fixtures/inbox-isolation.html')
  await expect(page.getByText('Synthetic peer notice',{exact:true})).toBeVisible()
  await page.getByRole('button',{name:'Messages',exact:true}).click()
- await page.getByRole('button',{name:/^WorkSet member\b/}).click()
+ await page.locator('.ws-chat-list-row').filter({hasText:'Private message'}).click()
  await expect(page.getByText('Synthetic prior peer message',{exact:true})).toBeVisible()
  await page.getByPlaceholder('Write a message…').fill('Synthetic unsent draft')
  await page.evaluate(()=>{sessionStorage.setItem('p33-offline','yes');window.dispatchEvent(new Event('offline'))})
@@ -41,7 +41,7 @@ test('P3.3 baseline: remote block with failed reconnect refresh retains stale in
  expect(sendCalls).toBe(0)
  state='hidden'
  // Retry path is explicit; do not depend on a particular polling interval.
- await page.getByRole('button',{name:'Retry',exact:true}).click()
+ await page.getByRole('button',{name:'Retry loading',exact:true}).click()
  await expect.poll(()=>successfulHiddenReads).toBeGreaterThan(0)
  await expect(page.getByText('Synthetic prior peer message',{exact:true})).toHaveCount(0)
  expect(sendCalls).toBe(0)
