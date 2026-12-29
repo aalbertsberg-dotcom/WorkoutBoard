@@ -1,6 +1,8 @@
 import {isGeneratedHandle,publicDisplayName} from './publicIdentity.js'
 import {useEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
+import {attemptWorksetInviteEmail} from './inviteDelivery.js'
+import {sendPendingFriendEmail} from './friendInviteEmail.js'
 import {isVerifiedEmail} from './guestOnboarding.js'
 import {normalizeFriendUsername,validFriendUsername,friendUsernameValidation,usernameFriendMessage,confirmedUsernameChange} from './usernameFriends.js'
 
@@ -60,8 +62,13 @@ export default function UsernameFriendPanel({session,onChanged,displayName,manag
    const status=data.status,matched=['found','outgoing','incoming','accepted','declined'].includes(status)
    if(matched&&data.username!==exact){setResult(null);setMessage('Lookup returned a different username. Search again.');return}
    setResult(matched?{username:exact,status}:null)
+   const current=()=>revision===generation.current&&activeOwner.current===owner
+   const emailStatus=action==='send'&&status==='outgoing'
+    ?await sendPendingFriendEmail({client:supabase,owner,result:data,username:exact,action,isCurrent:current,deliver:attemptWorksetInviteEmail})
+    :null
+   if(!current())return
    if(action==='send'||['outgoing','incoming','accepted'].includes(status))await onChanged?.()
-   if(revision===generation.current&&activeOwner.current===owner)setMessage(usernameFriendMessage(status,action,exact))
+   if(current())setMessage([usernameFriendMessage(status,action,exact),emailStatus].filter(Boolean).join(' '))
   }catch{if(revision===generation.current&&activeOwner.current===owner)setMessage('Could not confirm the request. Reconnect and try again.')}
   finally{if(revision===generation.current&&activeOwner.current===owner){lock.current=false;setBusy(false)}}
  }

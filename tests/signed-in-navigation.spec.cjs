@@ -8,7 +8,7 @@ async function expandTodayCompleted(page){
  if(!await sheet.isVisible())await pill.click()
  await expect(sheet).toBeVisible()
 }
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withTwoMinuteRest=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0,communityGeneratedIdentity=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withTwoMinuteRest=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0,communityGeneratedIdentity=false,withUsernameInvite=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted,withGuest,seedAuthOnce})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -55,6 +55,8 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let communityOptIn=false,communityBlocked=false,communityBodyweight=false,communityRelationship='none'
   const communityActions=[]
   const communityWrites=[]
+  const inviteEmails=[]
+  const inviteFriendship='00000000-0000-4000-8000-000000000303'
   const chatMessages=[{id:'message-1',chat_id:chatId,sender_user_id:peerId,body:'Hello from your teammate',created_at:new Date().toISOString()}]
   // The WebKit test server uses a same-origin mock API, avoiding external DNS and CORS preflight differences. Chromium retains its existing mock endpoint.
   await page.route(/^https:\/\/example\.supabase\.co\/|^http:\/\/127\.0\.0\.1:417[45]\/(?:auth|rest|storage|functions)\/v1\//,async route=>{
@@ -382,6 +384,19 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(singular?row:[row])})
       return
     }
+    if((withCommunity||withUsernameInvite)&&url.includes('/rest/v1/workset_friendships')&&method==='GET'){
+      const params=new URL(url).searchParams
+      if(params.get('requester_user_id')==='eq.'+userId&&params.get('status')==='eq.pending'&&(params.get('addressee_user_id')==='eq.'+peerId||params.get('addressee_display_name')==='eq.@training-partner')){
+        await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([{id:inviteFriendship,requester_user_id:userId,addressee_user_id:peerId,status:'pending',addressee_display_name:'@training-partner'}])});return
+      }
+    }
+    if(withUsernameInvite&&url.includes('/rpc/workset_friend_identities')&&req.postDataJSON()?.p_friendships?.includes(inviteFriendship)){
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify([{friendship_id:inviteFriendship,user_id:peerId,username:'training-partner'}])});return
+    }
+    if((withCommunity||withUsernameInvite)&&url.includes('/functions/v1/workset-invite-email')){
+      const payload=req.postDataJSON();expect(payload).toEqual({kind:'friend_request',related_id:inviteFriendship});inviteEmails.push(payload)
+      await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({status:communityGeneratedIdentity?'opted_out':'sent'})});return
+    }
     if(url.includes('/rpc/workset_friend_identities')){
       await route.fulfill({status:404,contentType:'application/json',headers,body:JSON.stringify({code:'PGRST202',message:'Function not found'})});return
     }
@@ -396,7 +411,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     // Fail immediately if a worker ever takes control of this fixture.
     expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
   }
-  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites,setRemoteBodyweight:value=>{communityBodyweight=value},communityActions,setCommunityRelationship:value=>{communityRelationship=value}}
+  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites,inviteEmails,setRemoteBodyweight:value=>{communityBodyweight=value},communityActions,setCommunityRelationship:value=>{communityRelationship=value}}
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -3179,7 +3194,7 @@ test('Batch G history opens trends directly and keeps history back navigation',a
 })
 
 test('Verified member changes a seeded username, rejects conflicts and searches exact handle',async({page})=>{
- await signedIn(page)
+ const {inviteEmails}=await signedIn(page,{withUsernameInvite:true})
  let mine='member-1234567890abcdef',pending=false
  const calls=[],changes=[]
  await page.route(/\/rest\/v1\/rpc\/workset_username_friend(?:\?|$)/,async route=>{
@@ -3251,7 +3266,8 @@ test('Verified member changes a seeded username, rejects conflicts and searches 
  await search.getByRole('button',{name:'Find username'}).click()
  await expect(search.getByText('@training-partner',{exact:true})).toBeVisible()
  await search.getByRole('button',{name:'Send friend request'}).click()
- await expect(search.getByRole('status')).toHaveText('Friend request pending.')
+ await expect(search.getByRole('status')).toHaveText('Friend request pending. In-app and email invitations sent.')
+ expect(inviteEmails).toHaveLength(1)
  await expect(search.getByRole('button',{name:'Send friend request'})).toHaveCount(0)
  await expect(page.getByLabel("Friend's email")).toBeVisible()
  expect(calls.filter(([action])=>['lookup','send'].includes(action))).toEqual([['lookup','my-handle'],['lookup','andy'],['lookup','training-partner'],['send','training-partner']])
@@ -3277,7 +3293,7 @@ test('Account deletion preview guest confirmation requires typed consent and nev
 })
 
 test('Community modal sends directly and reflects four relationship states without email redirect',async({page})=>{
- const {communityActions,setCommunityRelationship}=await signedIn(page,{withCommunity:true,communityDelay:650})
+ const {communityActions,setCommunityRelationship,inviteEmails}=await signedIn(page,{withCommunity:true,communityDelay:650})
  await page.getByRole('button',{name:'Together',exact:true}).click()
  await page.getByRole('button',{name:'Community',exact:true}).click()
  await expect(page.getByText('No community workouts yet.',{exact:false})).toHaveCount(0)
@@ -3285,7 +3301,7 @@ test('Community modal sends directly and reflects four relationship states witho
  await card.click()
  const modal=page.getByRole('dialog',{name:'@community-teammate'})
  await modal.getByRole('button',{name:'Add Friend'}).click()
- await expect(modal.getByText('Request sent to @community-teammate.')).toBeVisible()
+ await expect(modal.getByText('Request sent to @community-teammate. In-app and email invitations sent.',{exact:true})).toBeVisible()
  await expect(modal.getByRole('button',{name:'Request Pending'})).toBeDisabled()
  await expect(page.getByText('Or find by email')).toHaveCount(0)
  await modal.getByRole('button',{name:'Cancel Request'}).click()
@@ -3304,6 +3320,7 @@ test('Community modal sends directly and reflects four relationship states witho
  await modal.getByRole('button',{name:'More member actions'}).click()
  await expect(modal.getByRole('button',{name:'Remove Friend'})).toBeEnabled()
  expect(communityActions.filter(x=>x!=='status')).toEqual(['send','cancel','accept'])
+ expect(inviteEmails).toHaveLength(1)
 })
 
 test('Whiteboard manual typing survives late OCR, parent renders and failed scans without example text',async({page})=>{
@@ -3499,7 +3516,7 @@ test('Community uses published display name instead of generated handle and reta
  await card.click()
  const modal=page.getByRole('dialog',{name:'Andy'})
  await modal.getByRole('button',{name:'Add Friend'}).click()
- await expect(modal.getByText('Request sent to Andy.',{exact:true})).toBeVisible()
+ await expect(modal.getByText('Request sent to Andy. In-app invitation sent. Recipient has disabled invitation emails.',{exact:true})).toBeVisible()
  await modal.getByRole('button',{name:'Cancel Request'}).click()
  await expect(modal.getByRole('button',{name:'Add Friend'})).toBeEnabled()
  await modal.getByRole('button',{name:'Close profile'}).click()
