@@ -1,0 +1,46 @@
+name: WorkSet P3.3 medium blocking baseline
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/sql/priority3-blocking-medium-*.sql'
+      - '.github/workflows/priority3-blocking-medium.yml'
+      - 'docs/release-review/priority3-blocking-medium.md'
+permissions:
+  contents: read
+jobs:
+  medium-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: workset_blocking
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d workset_blocking"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+      - name: Retrieve frozen High baseline and approved candidate
+        uses: actions/checkout@v6
+        with:
+          ref: f728a744b86f3af98d1a92557bbc0249cc8708f3
+          path: _p3_high
+          persist-credentials: false
+      - name: Reproduce Medium paths against approved High SQL in disposable PG17
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          fixture=_p3_high/tests/sql/priority3-blocking-high-fixture.sql
+          candidate=_p3_high/docs/release-review/priority3-blocking-high-candidate.sql
+          test "$(git hash-object "$fixture")" = f1607bc946b47a0683539fb83548621c21561fca
+          test "$(git hash-object "$candidate")" = 1b7482aaf499d1d4a1318af4238157d31d15cb6a
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < "$fixture"
+          { printf 'BEGIN;\n'; cat "$candidate"; printf '\nCOMMIT;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-medium-fixture.sql
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-medium-baseline.sql
