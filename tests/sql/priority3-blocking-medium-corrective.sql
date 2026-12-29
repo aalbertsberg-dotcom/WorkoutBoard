@@ -85,10 +85,10 @@ select pg_temp.check_case('blocked group member-status row hidden',not exists(se
 select pg_temp.check_case('blocked peer one-rep-max hidden in common session',not exists(select 1 from public.shared_session_one_rep_maxes(pg_temp.uid(102)) r where r.user_id=pg_temp.uid(1) and r.bench=100));
 select pg_temp.check_case('neutral C one-rep-max still visible',exists(select 1 from public.shared_session_one_rep_maxes(pg_temp.uid(102)) r where r.user_id=pg_temp.uid(3) and r.bench=120));
 select pg_temp.check_case('neutral C group status still visible',exists(select 1 from public.program_group_member_status where group_id=pg_temp.uid(201) and user_id=pg_temp.uid(3)));
-do $begin
+do $$begin
  begin perform public.shared_session_one_rep_maxes(pg_temp.uid(101));raise exception 'Blocked host session accepted';
  exception when insufficient_privilege then raise notice 'PASS corrective: blocked host one-rep-max denied';end;
-end$;
+end$$;
 select pg_temp.check_case('report retry after block returns original receipt',public.workset_report_content('message',pg_temp.uid(411),'spam',auth.uid())::text=current_setting('workset.test.receipt'));
 do $$begin
  begin
@@ -115,10 +115,10 @@ do $$begin
   raise notice 'PASS corrective: stale group acceptance denied';
  end;
 end$$;
-do $begin
+do $$begin
  begin perform public.respond_to_together_invite(pg_temp.uid(501),'declined');raise exception 'Retired live invite response accepted';
  exception when insufficient_privilege then raise notice 'PASS corrective: retired live invite decline rejected';end;
-end$;
+end$$;
 select pg_temp.check_case('B also blocks A',public.workset_set_user_block(pg_temp.uid(1),true,auth.uid(),'Synthetic A'));
 select pg_temp.sign_in(1);
 select pg_temp.check_case('A unblocks B',public.workset_set_user_block(pg_temp.uid(2),false,auth.uid())=false);
@@ -140,10 +140,10 @@ select pg_temp.check_case('fresh live invitation can be accepted',exists(select 
 select pg_temp.check_case('fresh program invitation can be accepted',public.respond_workset_program_group_invite(pg_temp.uid(502),'accepted')=pg_temp.uid(202));
 select pg_temp.sign_in(4,true);
 select pg_temp.check_case('guest table roster denied',not exists(select 1 from public.session_participants where session_id=pg_temp.uid(102)));
-do $begin
+do $$begin
  begin perform public.shared_session_one_rep_maxes(pg_temp.uid(102));raise exception 'Guest historical member accepted';
  exception when insufficient_privilege then raise notice 'PASS corrective: guest historical member denied';end;
-end$;
+end$$;
 select pg_temp.sign_in(5);
 do $$begin
  begin
