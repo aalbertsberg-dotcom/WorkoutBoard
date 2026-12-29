@@ -20,7 +20,21 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm -d --name workset-invite-pg -e POSTGRES_PASSWORD=synthetic-only postgres:17
-          for i in $(seq 1 60); do if docker exec workset-invite-pg pg_isready -U postgres >/dev/null 2>&1; then break; fi; sleep 1; done
+          # The image's temporary init server accepts Unix sockets before it shuts down.
+          # Wait for the final TCP listener and an authenticated SQL query instead.
+          ready=false
+          for i in $(seq 1 60); do
+            if docker exec -e PGPASSWORD=synthetic-only workset-invite-pg psql -X -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -Atc 'select 1' >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then
+            docker logs workset-invite-pg >&2 || true
+            echo "PostgreSQL final TCP listener did not become ready" >&2
+            exit 1
+          fi
           docker exec workset-invite-pg psql -X -U postgres -Atc 'select version()' | tee validation-output/sql.txt
           { echo BEGIN\;; cat validation/invite-email/fixture.sql validation/invite-email/invite-email-scoped-rpc-REVIEW.sql validation/invite-email/assertions.sql; echo ROLLBACK\;; } | docker exec -i workset-invite-pg psql -X -U postgres -v ON_ERROR_STOP=1 2>&1 | tee -a validation-output/sql.txt
           docker exec workset-invite-pg psql -X -U postgres -v ON_ERROR_STOP=1 -Atc "select to_regprocedure('public.workset_invite_email_claim(uuid,text,uuid)') is null" | grep -x t | tee -a validation-output/sql.txt
