@@ -69,7 +69,9 @@ jobs:
           if(legacy.status!==401)throw Error('Retired credential path negative control failed: '+legacy.status)
           console.log('PASS: legacy worker path denied')
           const result=await call({'x-workset-github-oidc':token})
-          const status=(await result.json().catch(()=>({}))).status
-          if(!result.ok||!['no_pending_alert','processed'].includes(status))throw Error('Worker not healthy: HTTP '+result.status)
+          const responseBody=await result.json().catch(()=>({}))
+          const status=responseBody.status
+          const bodyClass=['unauthorized','unconfigured','unavailable','invalid_request','no_pending_alert','processed'].includes(status)?status:responseBody.message==='Invalid JWT'?'gateway_invalid_jwt':responseBody.message==='Missing authorization header'?'gateway_missing_jwt':'other'
+          if(!result.ok||!['no_pending_alert','processed'].includes(status))throw Error('Worker not healthy: HTTP '+result.status+' ('+bodyClass+')')
           console.log('PASS: authenticated retry worker; '+status)
           NODE
