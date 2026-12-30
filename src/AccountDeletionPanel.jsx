@@ -2,11 +2,11 @@ import {useEffect,useRef,useState} from 'react'
 import {createAccountDeletionClient,deletionChoices} from './accountDeletionClient.js'
 import {supabase} from './supabase'
 import './accountDeletion.css'
-import {accountGateEnabled} from './accountAccessRules.js'
+import {accountLifecycleEnabled} from './accountAccessRules.js'
 
 // Not enabled in production. Requires server activation, app-wide sign-in
 // gate, and offline/realtime integration tests before enabling this flag.
-export const deletionPreviewEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_SUPABASE_URL)
+export const deletionPreviewEnabled=accountLifecycleEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_WORKSET_DELETION_PRODUCTION,import.meta.env.VITE_SUPABASE_URL)
 const labels={schedule:'Delete with 30-day recovery',delete_now:'Permanently delete now',restore:'Restore my account'}
 const descriptions={
  schedule:'Your account will be unavailable. You can explicitly restore it within 30 days. After the displayed deadline, permanent deletion begins.',
@@ -30,7 +30,7 @@ export default function AccountDeletionPanel({request=defaultRequest,onStatusCha
  const select=action=>{setChoice(action);setPassword('');setConfirmed(false);setMessage('')}
  const submit=async event=>{
   event.preventDefault()
-  if(lock.current||!choice||!confirmed||!password||!deletionChoices(current?.status).includes(choice))return
+  if(lock.current||!choice||!confirmed||!password||!deletionChoices(current?.status,current?.intakeEnabled!==false).includes(choice))return
   lock.current=true;setBusy(true);setMessage('')
   try{
    const status=await request(choice,password)
@@ -42,11 +42,12 @@ export default function AccountDeletionPanel({request=defaultRequest,onStatusCha
  }
  return <section className="simple-card ws-deletion-panel" aria-label="Account deletion and recovery">
   <div className="section-heading"><div><span className="card-label">ACCOUNT MANAGEMENT</span><h3>Delete or recover account</h3></div></div>
-  {current?.status==='active'&&<p>Choose recoverable deletion or permanent deletion. Download any training data you want to keep first.</p>}
+  {current?.intakeEnabled===false&&<p>New deletion requests are temporarily paused. Contact support if needed.</p>}
+  {current?.status==='active'&&current.intakeEnabled!==false&&<p>Choose recoverable deletion or permanent deletion. Download any training data you want to keep first.</p>}
   {current?.status==='scheduled'&&<div role="status"><strong>Account scheduled for deletion</strong><p>Recovery deadline: {new Date(current.purgeAt).toLocaleString()}. Sign-in alone does not restore your account.</p></div>}
   {current?.status==='purging'&&<div role="status"><strong>Permanent deletion in progress</strong><p>Recovery is no longer available. A confirmation will be sent to your confirmed email when processing completes, where possible.</p></div>}
   {current?.status==='deleted'&&<p role="status">Account deletion completed.</p>}
-  {!choice&&<div className="ws-deletion-actions">{deletionChoices(current?.status).map(action=><button type="button" key={action} disabled={busy} onClick={()=>select(action)}>{labels[action]}</button>)}</div>}
+  {!choice&&<div className="ws-deletion-actions">{deletionChoices(current?.status,current?.intakeEnabled!==false).map(action=><button type="button" key={action} disabled={busy} onClick={()=>select(action)}>{labels[action]}</button>)}</div>}
   {choice&&<form className="ws-deletion-confirm" onSubmit={submit}>
    <h4>{labels[choice]}</h4><p>{descriptions[choice]}</p>
    <label>Confirm your current password<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} disabled={busy}/></label>

@@ -2,7 +2,7 @@ import {createClient} from '@supabase/supabase-js'
 import {Capacitor,registerPlugin} from '@capacitor/core'
 import {createAndroidAuthStorage} from './androidAuthStorage.js'
 import {createErasureAwareAuthStorage} from './erasureAwareAuthStorage.js'
-import {accountGateEnabled} from './accountAccessRules.js'
+import {accountLifecycleEnabled} from './accountAccessRules.js'
 import {createAccountGatedFetch} from './localAccountAccess.js'
 import {boundedRestFetch,boundedPasswordFetch} from './restRequestTimeout.js'
 
@@ -21,7 +21,7 @@ const androidAuthStorage=nativeAndroid
   ?createAndroidAuthStorage(registerPlugin('WorksetSecureSession'))
   :null
 
-const erasureEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,supabaseUrl)
+const erasureEnabled=accountLifecycleEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_WORKSET_DELETION_PRODUCTION,supabaseUrl)
 const sessionKey=erasureEnabled?'sb-'+new URL(supabaseUrl).hostname.split('.')[0]+'-auth-token':null
 const guardedStorage=erasureEnabled?createErasureAwareAuthStorage(androidAuthStorage||globalThis.localStorage,{sessionKey}):null
 const origin=supabaseUrl?new URL(supabaseUrl).origin:''

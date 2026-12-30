@@ -3,7 +3,9 @@ import {readStartupBatch,confirmedReadRows} from './startupDeadline.js'
 import {communityMemberLabel,communityMemberHandle,communityRelationshipActions,joinCommunityMembers,communityActionMessage} from './communityMembers.js'
 import {communityErrorDiagnostic,communityDiagnosticMessage} from './communityWorkoutShare.js'
 import {guestDisplayLabel,adminGuestRow,visibleAdminUsers,workoutCountLabel} from './guestOnboarding.js'
-import {deletionPreviewEnabled} from './useAccountAccess.js'
+import {accountGateEnabled} from './accountAccessRules.js'
+// Self-service production activation must never unlock the retired admin paths.
+const deletionPreviewEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_SUPABASE_URL)
 import {ContentReport,AdminContentReports} from './ContentReport.jsx'
 import {BlockMember} from './BlockMember.jsx'
 import DetachedRestrictionReview from './DetachedRestrictionReview.jsx'

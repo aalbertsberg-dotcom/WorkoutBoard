@@ -22,12 +22,16 @@ export function createHostedRequestDependencies({runtimeCall,authVerifier,create
   allowAttempt:(account,session)=>runtimeCall('attempt',{account,session}),
   reauthenticate:createPasswordReauthentication(createEphemeralClient),
   transition:({accountId,sessionId,action})=>runtimeCall('request',{account:accountId,session:sessionId,action}),
+  readGate:()=>readRuntime(runtimeCall),
   guestTransition:({accountId,sessionId,action,digest})=>runtimeCall('guest',{account:accountId,session:sessionId,action,digest})
  }
 }
 export async function dispatchHostedRequest(deps,request){
  const action=request?.body?.action
- if(action==='guest_challenge'||action==='guest_delete_now')return handleGuestDeletionRequest(deps,request)
- // Same exact authenticated status path works for both guests and members.
- return handleDeletionRequest(deps,request)
+ const result=await (action==='guest_challenge'||action==='guest_delete_now'?handleGuestDeletionRequest(deps,request):handleDeletionRequest(deps,request))
+ if(result.status===200&&action==='status'){
+  const gate=await deps.readGate()
+  return {...result,body:{...result.body,intakeEnabled:gate.intake}}
+ }
+ return result
 }

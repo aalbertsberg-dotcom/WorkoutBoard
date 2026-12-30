@@ -1,5 +1,8 @@
 import UsernameFriendPanel from './UsernameFriendPanel.jsx'
+import AccountDeletionPanel from './AccountDeletionPanel.jsx'
 import {AccountDeletionRequest} from './AccountDeletionRequest.jsx'
+import {productionLifecycleEnabled} from './accountAccessRules.js'
+const hostedDeletion=productionLifecycleEnabled(import.meta.env.VITE_WORKSET_DELETION_PRODUCTION,import.meta.env.VITE_SUPABASE_URL)
 import GuestDeletionPanel from './GuestDeletionPanel.jsx'
 import {guestDeletionPreview} from './guestDeletionClient.js'
 import GuestEmailBanner from './GuestEmailBanner.jsx'
@@ -363,9 +366,10 @@ export default function MePage({
         {isGuestAccount(session.user)?<GuestEmailBanner key={session.user.id} session={session} appUrl={appUrl}/>:<AccountSecurityPanel session={session} appUrl={appUrl}/>}
         <div className="me-inner-card"><h4>Privacy &amp; your data</h4><p>Review how WorkSet handles your information and your account choices.</p><PrivacyPolicyLink/>{!isGuestAccount(session.user)&&<CommunitySharingControl profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>}</div>
         {!deletionPreviewEnabled&&!(guestDeletionPreview&&isGuestAccount(session.user))&&<div className="me-inner-card"><h4>Delete account</h4><p>Account deletion fulfillment is currently restricted to staging.</p></div>}
-        {!isGuestAccount(session.user)&&deletionPreviewEnabled&&<AccountDeletionRequest key={session.user.id} userId={session.user.id}/>}
+        {session.user.is_anonymous!==true&&deletionPreviewEnabled&&(hostedDeletion?<AccountDeletionPanel key={session.user.id} request={accountAccess.request} onStatusChange={accountAccess.onStatusChange}/>:<AccountDeletionRequest key={session.user.id} userId={session.user.id}/>)}
         {isGuestAccount(session.user)&&guestDeletionPreview&&<GuestDeletionPanel key={session.user.id} session={session}/>}
-        {isGuestAccount(session.user)&&deletionPreviewEnabled&&<p>Guest deletion requires staging verification; no automatic cleanup is enabled.</p>}
+        {session.user.is_anonymous===true&&hostedDeletion&&<GuestDeletionPanel key={session.user.id} session={session} hosted request={accountAccess.guestRequest} onStatusChange={accountAccess.onStatusChange}/>}
+        {isGuestAccount(session.user)&&deletionPreviewEnabled&&!hostedDeletion&&<p>Guest deletion requires staging verification; no automatic cleanup is enabled.</p>}
       </MeSection>
       {!isGuestAccount(session.user)&&<MeSection id="blocked-users" title="Blocked users" description="View and manage your blocked members" icon="⊘"><BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/></MeSection>}
       <MeSection id="app-data" title="App & Data"

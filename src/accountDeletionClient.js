@@ -2,9 +2,10 @@
 export function deletionStatus(value){
  if(!value||!['active','scheduled','purging','deleted'].includes(value.status))throw Error('Account status unavailable.')
  if(['scheduled','purging'].includes(value.status)&&(!value.purgeAt||!Number.isFinite(Date.parse(value.purgeAt))))throw Error('Account deadline unavailable.')
- return {status:value.status,purgeAt:value.purgeAt||null}
+ return {status:value.status,purgeAt:value.purgeAt||null,...(typeof value.intakeEnabled==='boolean'?{intakeEnabled:value.intakeEnabled}:{})}
 }
-export function deletionChoices(status){
+export function deletionChoices(status,intakeEnabled=true){
+ if(!intakeEnabled)return status==='scheduled'?['restore']:[]
  if(status==='active')return ['schedule','delete_now']
  if(status==='scheduled')return ['restore','delete_now']
  return []
