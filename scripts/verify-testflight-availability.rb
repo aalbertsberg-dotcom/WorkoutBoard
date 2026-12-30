@@ -23,14 +23,30 @@ def get(path,params={})
   raise "App Store Connect read failed (HTTP #{response.code})" unless response.is_a?(Net::HTTPSuccess)
   JSON.parse(response.body)
 end
+candidate_free=ARGV.first=='--candidate-free'
 preflight=ARGV.first=='--previous-build'
 abort 'Usage: --previous-build VERSION BUILD' if preflight&&ARGV.length!=3
-abort 'Unknown arguments' unless preflight||ARGV.empty?
+abort 'Usage: --candidate-free VERSION BUILD' if candidate_free&&ARGV.length!=3
+abort 'Unknown arguments' unless preflight||candidate_free||ARGV.empty?
 version=JSON.parse(File.read('package.json')).fetch('version')
-build_number=ENV.fetch('GITHUB_RUN_NUMBER')
-version,build_number=ARGV[1],ARGV[2] if preflight
+build_number=ENV['WORKSET_IOS_BUILD_NUMBER']||ENV['GITHUB_RUN_NUMBER']
+version,build_number=ARGV[1],ARGV[2] if preflight||candidate_free
+abort 'Missing build number' unless build_number&&build_number.match?(/\A[0-9]+\z/)
 app=get('apps',{'filter[bundleId]'=>'com.workset.mobile'}).fetch('data').first
 abort 'WorkSet app not found in App Store Connect' unless app
+if candidate_free
+  response=get('builds',{'filter[app]'=>app.fetch('id'),'filter[version]'=>build_number,'include'=>'preReleaseVersion','limit'=>'100'})
+  abort 'Build inventory paginated; inspect complete inventory before upload.' if response.dig('links','next')
+  included=response.fetch('included',[])
+  response.fetch('data').each do |row|
+    relation=row.dig('relationships','preReleaseVersion','data','id')
+    release=included.find{|item|item['type']=='preReleaseVersions'&&item['id']==relation}
+    abort 'Build release relationship missing; cannot verify availability.' unless release
+    abort "Candidate #{version} (#{build_number}) already exists; upload held." if release.dig('attributes','version')==version&&release.dig('attributes','platform')=='IOS'
+  end
+  puts "No existing iOS build #{version} (#{build_number}) found. This is an availability check, not an Apple reservation."
+  exit 0
+end
 (preflight ? 1 : 40).times do
   response=get('builds',{'filter[app]'=>app.fetch('id'),'filter[version]'=>build_number,'include'=>'preReleaseVersion,buildBetaDetail','limit'=>'100'})
   included=response.fetch('included',[])

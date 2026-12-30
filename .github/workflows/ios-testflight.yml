@@ -38,6 +38,19 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Resolve exact signed candidate identity
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          build="$GITHUB_RUN_NUMBER"
+          if [ "$version" = "2.16.44" ]; then
+            test "$RUNNER_OS" = "macOS"
+            # The existing request marker is not authorization for this release.
+            grep -Fx '2.16.44 (9) — owner-authorized coordinated iOS release' .github/ios-testflight-request.txt
+            build=9
+          fi
+          echo "WORKSET_IOS_BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          echo "Candidate: $version ($build)"
       - name: Require matching main deployment and validation
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,8 +82,12 @@ jobs:
           APPSTORE_API_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          if [ "$(node -p "require('./package.json').version")" = "2.16.29" ]; then
+          version="$(node -p "require('./package.json').version")"
+          if [ "$version" = "2.16.29" ] || [ "$version" = "2.16.44" ]; then
             ruby scripts/verify-testflight-availability.rb --previous-build 2.16.27 8
+          fi
+          if [ "$version" = "2.16.44" ]; then
+            ruby scripts/verify-testflight-availability.rb --candidate-free 2.16.44 9
           fi
       - name: Select App Store compatible Xcode and verify iOS SDK
         run: |
@@ -134,6 +151,7 @@ jobs:
           WORKSET_NATIVE_BUILD: 'true'
           VITE_SUPABASE_URL: https://lplybuzlgowxeszkvtqe.supabase.co
           VITE_WORKSET_GUEST_ONBOARDING: ${{ vars.WORKSET_GUEST_ONBOARDING || 'false' }}
+          VITE_WORKSET_DELETION_PRODUCTION: ${{ vars.WORKSET_DELETION_PRODUCTION || 'false' }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_PUBLIC_APP_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
       - name: Generate and configure iOS wrapper
@@ -157,7 +175,7 @@ jobs:
             sleep "$((attempt * 20))"
           done
           WORKSET_IOS_APP_VERSION="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")" \
-          WORKSET_IOS_BUILD_NUMBER="${{ github.run_number }}" \
+          WORKSET_IOS_BUILD_NUMBER="$WORKSET_IOS_BUILD_NUMBER" \
             bash scripts/configure-ios.sh
       - name: Import signing identity and provisioning profile
         env:
@@ -212,7 +230,7 @@ jobs:
           settings['CODE_SIGN_IDENTITY'] = 'Apple Distribution'
           settings['PROVISIONING_PROFILE_SPECIFIER'] = ENV.fetch('IOS_PROFILE_NAME')
           settings['MARKETING_VERSION'] = ENV.fetch('WORKSET_IOS_APP_VERSION')
-          settings['CURRENT_PROJECT_VERSION'] = ENV.fetch('GITHUB_RUN_NUMBER')
+          settings['CURRENT_PROJECT_VERSION'] = ENV.fetch('WORKSET_IOS_BUILD_NUMBER')
           attributes = project.root_object.attributes['TargetAttributes'] ||= {}
           (attributes[target.uuid] ||= {})['ProvisioningStyle'] = 'Manual'
           project.save
@@ -239,7 +257,7 @@ jobs:
           esac
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")" = "com.workset.mobile"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" = "$(node -p "require('./package.json').version")"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")" = "$GITHUB_RUN_NUMBER"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")" = "$WORKSET_IOS_BUILD_NUMBER"
           APP_DIR="$(dirname "$PLIST")"
           test -s "$APP_DIR/Assets.car"
           ICON_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$PLIST")
@@ -275,8 +293,12 @@ jobs:
           set -euo pipefail
           CURRENT=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')
           test "$CURRENT" = "$GITHUB_SHA" || { echo "::error::Release superseded before TestFlight upload"; exit 1; }
-          if [ "$(node -p "require('./package.json').version")" = "2.16.29" ]; then
+          version="$(node -p "require('./package.json').version")"
+          if [ "$version" = "2.16.29" ] || [ "$version" = "2.16.44" ]; then
             ruby scripts/verify-testflight-availability.rb --previous-build 2.16.27 8
+          fi
+          if [ "$version" = "2.16.44" ]; then
+            ruby scripts/verify-testflight-availability.rb --candidate-free 2.16.44 9
           fi
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           printf '%s' "$APPSTORE_API_PRIVATE_KEY" > "$HOME/.appstoreconnect/private_keys/AuthKey_${APPSTORE_API_KEY_ID}.p8"
