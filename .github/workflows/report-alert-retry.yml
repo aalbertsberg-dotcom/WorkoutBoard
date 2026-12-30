@@ -1,0 +1,75 @@
+name: Report alert retry worker
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/report-alert-retry.yml'
+      - 'supabase/functions/workset-report-alert/**'
+      - 'tests/reportAlertOidc.test.js'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/report-alert-retry.yml'
+      - 'supabase/functions/workset-report-alert/**'
+      - 'tests/reportAlertOidc.test.js'
+permissions: {}
+jobs:
+  verify:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: node --test tests/reportAlertOidc.test.js
+  retry:
+    # A PR/fork never receives a worker token. No checkout or third-party action
+    # runs in the credentialed job. Push is restricted to these paths on main.
+    if: github.repository == 'aalbertsberg-dotcom/WorkoutBoard' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: workset-report-alert-production
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+    env:
+      # This is the PUBLIC, legacy anon JWT for the Supabase gateway only.
+      # It cannot authorize a batch. No service-role credential is stored here.
+      WORKSET_GATEWAY_ANON_JWT: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxwbHlidXpsZ293eGVzemt2dHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzOTgyMzcsImV4cCI6MjEwODk3NDIzN30.MMKog8jLm3POE3MkWDOA3dFBsvfwnOKWMDDcbMpUeXE'
+    steps:
+      - name: Authenticate with GitHub OIDC and retry pending alerts
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const endpoint='https://lplybuzlgowxeszkvtqe.supabase.co/functions/v1/workset-report-alert'
+          const anon=process.env.WORKSET_GATEWAY_ANON_JWT
+          const requestUrl=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL)
+          if(requestUrl.protocol!=='https:')throw Error('OIDC endpoint must use HTTPS')
+          requestUrl.searchParams.set('audience',endpoint)
+          const requestToken=process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          const identityResponse=await fetch(requestUrl,{headers:{Authorization:'Bearer '+requestToken},redirect:'error',signal:AbortSignal.timeout(10000)})
+          if(!identityResponse.ok)throw Error('GitHub identity request failed: '+identityResponse.status)
+          const token=(await identityResponse.json()).value
+          if(typeof token!=='string'||!token)throw Error('No GitHub identity token')
+          console.log('::add-mask::'+token)
+          const headers={Authorization:'Bearer '+anon,apikey:anon,'Content-Type':'application/json'}
+          const call=async extra=>fetch(endpoint,{method:'POST',headers:{...headers,...extra},body:'{}',redirect:'error',signal:AbortSignal.timeout(180000)})
+          // Negative controls exercise the hosted gateway + worker authorization.
+          const denied=await call({'x-workset-github-oidc':'invalid'})
+          if(denied.status!==401)throw Error('Worker authorization negative control failed: '+denied.status)
+          console.log('PASS: invalid GitHub identity denied')
+          const legacy=await call({'x-workset-alert-worker':'retired-worker-path'})
+          if(legacy.status!==401)throw Error('Retired credential path negative control failed: '+legacy.status)
+          console.log('PASS: legacy worker path denied')
+          const result=await call({'x-workset-github-oidc':token})
+          const status=(await result.json().catch(()=>({}))).status
+          if(!result.ok||!['no_pending_alert','processed'].includes(status))throw Error('Worker not healthy: HTTP '+result.status)
+          console.log('PASS: authenticated retry worker; '+status)
+          NODE
