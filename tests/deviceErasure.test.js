@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {webcrypto} from 'node:crypto'
-import {checkDeviceReceipt,registerDeviceReceipt,erasedOnDevice,purgeKnownOwnerStorage,receiptPrefix} from '../src/deviceErasure.js'
+import {checkDeviceReceipt,registerDeviceReceipt,erasedOnDevice,purgeKnownOwnerStorage,receiptPrefix,isOwnerScopedStorageKey} from '../src/deviceErasure.js'
 const A='f4000000-0000-4000-8000-000000000001',B='f4000000-0000-4000-8000-000000000002'
 function storage(values={}){
  const data=new Map(Object.entries(values))
@@ -56,4 +56,30 @@ test('confirmed deletion clears only its own offline access marker',async()=>{
  local.setItem(key,JSON.stringify({userId:A,sessionId:A}))
  purgeKnownOwnerStorage(A,{local,session:storage()})
  assert.equal(local.getItem(key),null)
+})
+
+test('confirmed receipt clears newer account-scoped features and preserves peer and unknown keys',async()=>{
+ const keys=id=>['workset:random-wod:'+id,'workset:guidance:v1:'+id,'workset:workout-feelings:v1:'+id,
+  'workset:exercise-help:v1:'+id,'workset:exercise-help-welcome-cue:v1:'+id,'workset-board-current:'+id,
+  'wb-workout-focus:'+id+':plan','workset-board-draft-v1:'+id+':unsaved','workset-offline-state-v1:'+id+':workout-conflict-recovery-v1']
+ const keep=[...keys(B),'workset-board-draft-v1:'+A+'x:unsaved','wb-workout-focus:'+A+'x:plan','workset-board-current:'+A+'x','wb-program-favorites']
+ const local=storage(Object.fromEntries([...keys(A),...keep].map(key=>[key,'synthetic'])))
+ local.setItem(receiptPrefix+A,'ab'.repeat(32))
+ assert.equal(await checkDeviceReceipt({id:A,local,client:{rpc:async()=>({data:true})}}),true)
+ for(const key of keys(A))assert.equal(isOwnerScopedStorageKey(key,A),true)
+ for(const key of keep)assert.equal(isOwnerScopedStorageKey(key,A),false)
+ assert.equal(purgeKnownOwnerStorage(A,{local,session:storage()}),keys(A).length)
+ for(const key of keys(A))assert.equal(local.getItem(key),null)
+ for(const key of keep)assert.equal(local.getItem(key),'synthetic')
+ const {saveWorkoutFocus,readWorkoutFocus}=await import('../src/workoutFocusState.js')
+ const {saveBoardDraft,readBoardDraft}=await import('../src/whiteboardModel.js')
+ const {writeExercisePreferences,claimWelcomePulse}=await import('../src/exerciseHelpPreferences.js')
+ const {randomWorkoutState}=await import('../src/whiteboardWorkouts.js')
+ assert.equal(saveWorkoutFocus(A,'plan',{id:'exercise'},0,local),false)
+ assert.equal(readWorkoutFocus(A,'plan',local),null)
+ assert.equal(saveBoardDraft(local,A,null,{items:[],title:'Synthetic'}),false)
+ assert.equal(readBoardDraft(local,A,null),null)
+ assert.equal(writeExercisePreferences(A,{},local),false)
+ assert.equal(claimWelcomePulse(A,{experience:'Beginner',explanations:'Yes'},local),false)
+ assert.throws(()=>randomWorkoutState(local,A),/unavailable/)
 })

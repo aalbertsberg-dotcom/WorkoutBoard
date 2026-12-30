@@ -1,3 +1,4 @@
+import {erasedOnDevice} from './deviceErasure.js'
 // Geometry is normalized to the current whiteboard canvas (0..1).
 const clamp=(n,min=0,max=1)=>Math.min(max,Math.max(min,n))
 const pointDistance=(a,b,w,h)=>Math.hypot((a.x-b.x)*w,(a.y-b.y)*h)
@@ -64,12 +65,14 @@ export function boardDraftKey(userId,boardId){
   return 'workset-board-draft-v1:'+String(userId||'')+':'+String(boardId||'unsaved')
 }
 export function readBoardDraft(store,userId,boardId){
+  if(erasedOnDevice(userId,store))return null
   try{
     const value=JSON.parse(store?.getItem(boardDraftKey(userId,boardId))||'null')
     return value?.version===1&&Array.isArray(value.items)?value:null
   }catch{return null}
 }
 export function saveBoardDraft(store,userId,boardId,details,updatedAt=Date.now()){
+  if(erasedOnDevice(userId,store))return false
   if(!userId)return false
   try{
     store?.setItem(boardDraftKey(userId,boardId),JSON.stringify({

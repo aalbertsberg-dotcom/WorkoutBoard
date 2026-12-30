@@ -1,3 +1,4 @@
+import {isOwnerScopedStorageKey} from './deviceErasure.js'
 // Account-deletion lifecycle helper. Never call on sign-out or before
 // successful server-side deletion. Only explicitly owned keys are eligible.
 // The shared offline queue and IndexedDB drafts require separate cleanup.
@@ -7,21 +8,9 @@ const keys=storage=>Array.from({length:storage.length},(_,i)=>storage.key(i)).fi
 export function accountLocalDeletionKeys(storage,userId){
  requireOwner(userId);
  if(!storage)throw Error('Local storage unavailable');
- const exact=new Set([
-  'workset:device-nutrition:v1:'+userId,
-  'workset:nutrition:meal:'+userId,
-  'workset:random-wod:'+userId,
-  'workset:me-shortcuts:'+userId
- ]);
- const prefixes=[
-  'workset-offline-state-v1:'+userId+':',
-  'workset-local-draft-v2:'+userId+':',
-  'workset:completed-edit:'+userId+':',
-  'wb-draft-'+userId+'-'
- ];
  const result=new Set();
  for(const key of keys(storage)){
-  if(exact.has(key)||prefixes.some(prefix=>key.startsWith(prefix)))result.add(key);
+  if(isOwnerScopedStorageKey(key,userId))result.add(key);
   const marker='wb-planned-draft-user-';
   if(key.startsWith(marker)&&storage.getItem(key)===userId){
    const plan=key.slice(marker.length);

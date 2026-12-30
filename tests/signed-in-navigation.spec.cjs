@@ -2415,11 +2415,22 @@ test('Verified account erasure cleans real IndexedDB and two browser tabs withou
    await q.queueUpsert({userId:B,table:'planned_workouts',payload:{id:'plan-b',user_id:B},baseRevision:{kind:'insert'}})
    await d.persistWorkoutDraft(B,'plan-b',{note:'private B'})
    q.setOfflineSyncOwner(null)
-   for(const id of [A,B])localStorage.setItem('workset:device-nutrition:v1:'+id,'raw private nutrition')
+   for(const id of [A,B]){
+    localStorage.setItem('workset:device-nutrition:v1:'+id,'raw private nutrition')
+    localStorage.setItem('workset-board-draft-v1:'+id+':unsaved',JSON.stringify({version:1,items:[],title:'Private '+id}))
+    localStorage.setItem('wb-workout-focus:'+id+':plan','private focus')
+    localStorage.setItem('workset:workout-feelings:v1:'+id,'private feedback')
+    if(!await d.durableWrite('workset:workout-feelings:v1:'+id,{synthetic:id}))throw Error('Expected actual IndexedDB feedback')
+   }
+   localStorage.setItem('workset:local-account-access:v1',JSON.stringify({userId:B,sessionId:B}))
    localStorage.setItem('workset:device-erasure-receipt:v1:'+A,'ab'.repeat(32))
    sessionStorage.setItem('workset:message-drafts:'+A,'private A')
   },{A,B})
-  await other.evaluate(({A,B})=>{
+  // Load real modules before taking the second tab offline. Its durable
+  // cleanup must not need a fresh script or network request.
+  await other.evaluate(async({A,B})=>{
+   await Promise.all(['/src/deviceErasure.js','/src/deviceErasureCleanup.js','/src/durableStore.js','/src/offline.js','/src/messagePresentation.js','/src/whiteboardModel.js','/src/workoutFocusState.js','/src/erasureAwareAuthStorage.js','/src/localAccountAccess.js','/src/accountAccessRules.js'].map(path=>import(path)))
+   sessionStorage.setItem('workset:navigation-reload-v1',JSON.stringify({owner:A}))
    sessionStorage.setItem('workset:message-drafts:'+A,'private A second tab')
    sessionStorage.setItem('workset:message-drafts:'+B,'private B second tab')
   },{A,B})
@@ -2428,16 +2439,33 @@ test('Verified account erasure cleans real IndexedDB and two browser tabs withou
    if((await d.readOwnedDurableDrafts(A)).length!==1)throw Error('Expected actual IndexedDB draft before cleanup')
    const rejected=await e.checkDeviceReceipt({id:A,client:{rpc:async()=>({data:false})}})
    if(rejected||e.erasedOnDevice(A))throw Error('Unconfirmed deletion changed local state')
+   const unavailable=await e.checkDeviceReceipt({id:A,client:{rpc:async()=>({data:null,error:{message:'Network unavailable'}})}})
+   if(unavailable||e.erasedOnDevice(A)||!localStorage.getItem('workset-board-draft-v1:'+A+':unsaved')||!(await d.durableRead('workset:workout-feelings:v1:'+A)))throw Error('Unverified receipt discarded data')
    await e.checkDeviceReceipt({id:A,client:{rpc:async()=>({data:true})}})
    const result=await c.cleanupVerifiedDeviceOwner(A)
-   return {complete:result.complete,aDrafts:(await d.readOwnedDurableDrafts(A)).length,bDrafts:(await d.readOwnedDurableDrafts(B)).length,
+   // Read raw IndexedDB rather than a guarded application reader: absence
+   // must be physical, not just hidden by the erased-account marker.
+   const rawRating=id=>new Promise((resolve,reject)=>{
+    const open=indexedDB.open('workset-recovery-v1',1)
+    open.onerror=()=>reject(Error('IndexedDB open failed'))
+    open.onsuccess=()=>{const db=open.result,tx=db.transaction('records','readonly'),r=tx.objectStore('records').get('workset:workout-feelings:v1:'+id);r.onsuccess=()=>resolve(r.result??null);r.onerror=()=>reject(Error('IndexedDB read failed'));tx.oncomplete=()=>db.close()}
+   })
+   return {aRating:await rawRating(A),bRating:await rawRating(B),
+    aBoard:localStorage.getItem('workset-board-draft-v1:'+A+':unsaved'),bBoard:!!localStorage.getItem('workset-board-draft-v1:'+B+':unsaved'),
+    aFocus:localStorage.getItem('wb-workout-focus:'+A+':plan'),bFocus:localStorage.getItem('wb-workout-focus:'+B+':plan'),
+    aFeedback:localStorage.getItem('workset:workout-feelings:v1:'+A),bFeedback:localStorage.getItem('workset:workout-feelings:v1:'+B),
+    access:JSON.parse(localStorage.getItem('workset:local-account-access:v1')).userId,
+    complete:result.complete,aDrafts:(await d.readOwnedDurableDrafts(A)).length,bDrafts:(await d.readOwnedDurableDrafts(B)).length,
     aQueue:await q.readOwnedRecoveryQueue(A),bQueue:await q.readOwnedRecoveryQueue(B),aNutrition:localStorage.getItem('workset:device-nutrition:v1:'+A),bNutrition:localStorage.getItem('workset:device-nutrition:v1:'+B),
     proof:localStorage.getItem(e.receiptPrefix+A),marker:e.erasedOnDevice(A)}
   },{A,B})
   expect(first).toMatchObject({complete:true,aDrafts:0,bDrafts:1,aQueue:[],aNutrition:null,bNutrition:'raw private nutrition',proof:null,marker:true})
   expect(first.bQueue).toHaveLength(1)
+  expect(first).toMatchObject({aRating:null,bRating:{synthetic:B},aBoard:null,bBoard:true,aFocus:null,bFocus:'private focus',aFeedback:null,bFeedback:'private feedback',access:B})
+  await context.setOffline(true)
   const second=await other.evaluate(async({A,B})=>{
    const e=await import('/src/deviceErasure.js'),c=await import('/src/deviceErasureCleanup.js'),d=await import('/src/durableStore.js'),q=await import('/src/offline.js'),m=await import('/src/messagePresentation.js')
+   const board=await import('/src/whiteboardModel.js'),focus=await import('/src/workoutFocusState.js'),auth=await import('/src/erasureAwareAuthStorage.js')
    q.setOfflineSyncOwner(null)
    if(!e.erasedOwners().includes(A))throw Error('Missing cross-tab marker')
    const result=await c.cleanupVerifiedDeviceOwner(A)
@@ -2445,10 +2473,23 @@ test('Verified account erasure cleans real IndexedDB and two browser tabs withou
    const saved=await d.persistWorkoutDraft(A,'plan-a',{note:'stale'})
    let queued=false
    try{await q.queueUpsert({userId:A,table:'planned_workouts',payload:{id:'plan-a',user_id:A}});queued=true}catch{}
-   return {complete:result.complete,staleDraft:saved,staleQueue:queued,aMessage:sessionStorage.getItem('workset:message-drafts:'+A),bMessage:sessionStorage.getItem('workset:message-drafts:'+B)}
+   const staleRating=await d.durableWrite('workset:workout-feelings:v1:'+A,{synthetic:'late'})
+   const staleBoard=board.saveBoardDraft(localStorage,A,null,{title:'late',items:[]})
+   const staleFocus=focus.saveWorkoutFocus(A,'plan',{id:'late'},0,localStorage)
+   const sessionKey='fixture-erasure-auth'
+   const authStorage=auth.createErasureAwareAuthStorage(localStorage,{sessionKey})
+   const bSession=JSON.stringify({user:{id:B},access_token:'fixture-b'})
+   await authStorage.setItem(sessionKey,bSession)
+   let staleAuth=false
+   try{await authStorage.setItem(sessionKey,JSON.stringify({user:{id:A},access_token:'fixture-a'}));staleAuth=true}catch{}
+   const preservedAuth=await authStorage.getItem(sessionKey)===bSession
+   const route=await import('/src/accountAccessRules.js')
+   const erasedRoute=route.accountAccessRoute({enabled:true,session:{user:{id:A}},online:false,localVerified:true})
+   return {complete:result.complete,staleDraft:saved,staleQueue:queued,staleRating,staleBoard,staleFocus,staleAuth,preservedAuth,erasedRoute,
+    aNavigation:sessionStorage.getItem('workset:navigation-reload-v1'),aMessage:sessionStorage.getItem('workset:message-drafts:'+A),bMessage:sessionStorage.getItem('workset:message-drafts:'+B)}
   },{A,B})
-  expect(second).toEqual({complete:true,staleDraft:false,staleQueue:false,aMessage:null,bMessage:'private B second tab'})
- }finally{await other.close()}
+  expect(second).toEqual({complete:true,staleDraft:false,staleQueue:false,staleRating:false,staleBoard:false,staleFocus:false,staleAuth:false,preservedAuth:true,erasedRoute:'deleted',aNavigation:null,aMessage:null,bMessage:'private B second tab'})
+ }finally{await context.setOffline(false);await other.close()}
 })
 
 test('Privacy policy is readable without sign-in and matches the public page',async({page})=>{
