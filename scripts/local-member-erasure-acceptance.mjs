@@ -52,6 +52,15 @@ export async function testRegisteredMemberErasure({sql}){
  "insert into public.workset_chat_members(chat_id,user_id,joined_at) values("+q(direct)+","+q(target)+",now()),("+q(direct)+","+q(peer)+",now()),("+q(groupChat)+","+q(target)+",now()),("+q(groupChat)+","+q(peer)+",now());"+
  "insert into public.workset_chat_messages(id,chat_id,sender_user_id,body) values("+q(peerMessage)+","+q(direct)+","+q(peer)+",'Synthetic peer direct message'),("+q(targetMessage)+","+q(direct)+","+q(target)+",'Synthetic departing direct message'),("+q(groupPeerMessage)+","+q(groupChat)+","+q(peer)+",'Synthetic peer group message'),("+q(groupTargetMessage)+","+q(groupChat)+","+q(target)+",'Synthetic departing group message');"+
  "insert into public.one_rep_max_history(id,user_id,changed_by) values("+q(maxHistory)+","+q(peer)+","+q(target)+");")
+ const wodIds=[]
+ for(const x of [a,b]){
+  const handle=await req('/rest/v1/rpc/workset_username_friend',{token:x.access_token,method:'POST',body:{p_action:'ensure',p_username:null}})
+  assert.equal(handle.ok,true,'Handle setup failed: '+handle.status);assert.match(handle.data.username,/^member-[a-f0-9]{16}$/)
+  const wod=await req('/rest/v1/workset_wod_templates',{token:x.access_token,method:'POST',prefer:'return=representation',body:{user_id:x.user.id,title:'Synthetic private WOD',format:'Other',steps:['10 squats'],status:'private'}})
+  assert.equal(wod.ok,true,'WOD setup failed: '+wod.status);assert.match(wod.data[0].id,uuid);wodIds.push(wod.data[0].id)
+ }
+ // Establish existing usernames and private WODs while both members are
+ // unrestricted. Their later restrictions must not prevent self-erasure.
  // Current production moderation FK behavior, using synthetic owner fixtures.
  // No report email is sent by these rows; the alert timestamps are explicit.
  // A's reports and blocks disappear. B/C independent evidence and an existing
@@ -65,13 +74,12 @@ export async function testRegisteredMemberErasure({sql}){
   q(reportCB)+","+q(c.user.id)+","+q(peer)+",'user',"+q(peer)+",'other','','pending',null,null,null);"+
   "insert into workset_moderation_private.social_restrictions(user_id,report_id,expires_at,imposed_by) values("+q(target)+","+q(reportBA)+",'"+sanctionUntil+"',null),("+q(peer)+","+q(reportAB)+",'"+sanctionUntil+"',null);"+
   "insert into public.workset_user_blocks(blocker_user_id,blocked_user_id) values("+q(target)+","+q(peer)+"),("+q(peer)+","+q(target)+"),("+q(c.user.id)+","+q(peer)+");")
- const wodIds=[]
  for(const x of [a,b]){
-  const handle=await req('/rest/v1/rpc/workset_username_friend',{token:x.access_token,method:'POST',body:{p_action:'ensure',p_username:null}})
-  assert.equal(handle.ok,true,'Handle setup failed: '+handle.status);assert.match(handle.data.username,/^member-[a-f0-9]{16}$/)
-  const wod=await req('/rest/v1/workset_wod_templates',{token:x.access_token,method:'POST',prefer:'return=representation',body:{user_id:x.user.id,title:'Synthetic private WOD',format:'Other',steps:['10 squats'],status:'private'}})
-  assert.equal(wod.ok,true,'WOD setup failed: '+wod.status);assert.match(wod.data[0].id,uuid);wodIds.push(wod.data[0].id)
+  const denied=await req('/rest/v1/rpc/workset_username_friend',{token:x.access_token,method:'POST',body:{p_action:'ensure',p_username:null}})
+  assert.equal(denied.status,403,'Restricted member username action must be denied')
+  assert.equal(denied.data?.code,'42501','Restriction must deny at the database authorization boundary')
  }
+ console.log('PASS username actions denied after moderation restriction; existing handles retained for erasure checks')
  // Reuse the real server request adapter with a test-only owner SQL transport.
  // Explicit allowlist, exact validated UUIDs, fixed actions. No grants needed.
  // Actual service-role PostgREST request transport. Raw private tables remain inaccessible.
