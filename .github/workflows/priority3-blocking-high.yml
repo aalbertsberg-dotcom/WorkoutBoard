@@ -1,0 +1,49 @@
+name: WorkSet P3.3 high-priority blocking validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/sql/priority3-blocking-high-*.sql'
+      - 'docs/release-review/priority3-blocking-high-validation.md'
+      - 'docs/release-review/priority3-blocking-high-candidate.sql'
+      - '.github/workflows/priority3-blocking-high.yml'
+permissions:
+  contents: read
+jobs:
+  reproduce-high-gaps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: workset_blocking
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d workset_blocking"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+      - name: Reproduce installed high-priority paths using synthetic identities
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 -c 'show server_version'
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-high-fixture.sql
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-high-baseline.sql
+      - name: Validate candidate drift guards and transaction rollback
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          { printf 'BEGIN;\n'; cat docs/release-review/priority3-blocking-high-candidate.sql; printf '\nROLLBACK;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1
+      - name: Apply candidate only to disposable PostgreSQL and verify
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          { printf 'BEGIN;\n'; cat docs/release-review/priority3-blocking-high-candidate.sql; printf '\nCOMMIT;\n'; } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -d workset_blocking -v ON_ERROR_STOP=1 < tests/sql/priority3-blocking-high-candidate.sql
