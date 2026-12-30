@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {webcrypto} from 'node:crypto'
-import {ISSUER,AUDIENCE,REPOSITORY,REPOSITORY_ID,OWNER_ID,WORKFLOW_REF,verifyScheduledWorker} from '../supabase/functions/workset-report-alert/worker-oidc.mjs'
+import {ISSUER,AUDIENCE,REPOSITORY,REPOSITORY_ID,OWNER_ID,WORKFLOW_REF,verifyScheduledWorker,hasAnonGatewayRole} from '../supabase/functions/workset-report-alert/worker-oidc.mjs'
 if(!globalThis.crypto)globalThis.crypto=webcrypto
 const now=1809054000
 const kp=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify'])
@@ -45,4 +45,13 @@ test('rejection diagnostics contain only fixed reason codes, never token values'
  const token=await sign({repository_id:'not-the-repo'})
  assert.equal(await verify(token,{onReject:reason=>reasons.push(reason)}),false)
  assert.deepEqual(reasons,['claims_repository_id'])
+})
+
+test('gateway role filter allows only anon tokens, never service or user tokens',()=>{
+ const jwt=(role,alg='HS256')=>'Bearer '+b64({alg})+'.'+b64({role})+'.signature'
+ assert.equal(hasAnonGatewayRole(jwt('anon')),true)
+ assert.equal(hasAnonGatewayRole(jwt('anon','RS256')),true)
+ for(const v of [jwt('service_role'),jwt('authenticated'),jwt('anon','none'),'Bearer invalid','',null,undefined])assert.equal(hasAnonGatewayRole(v),false)
+ // The helper is not the authorization authority. Hosted verify_jwt plus
+ // verifyScheduledWorker must also succeed, even with an anon-shaped token.
 })

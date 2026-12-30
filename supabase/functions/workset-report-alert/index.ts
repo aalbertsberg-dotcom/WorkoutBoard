@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.57.4";
-import {verifyScheduledWorker} from "./worker-oidc.mjs";
+import {verifyScheduledWorker,hasAnonGatewayRole} from "./worker-oidc.mjs";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const output=(status:string,http=200)=>new Response(JSON.stringify({status}),{status:http,headers:cors});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -15,9 +15,9 @@ Deno.serve(async req=>{
  const workerHeader=req.headers.get("x-workset-github-oidc");
  const auth=req.headers.get("authorization")||"";
  if(req.headers.has("x-workset-alert-worker"))return output("unauthorized",401);
- const worker=workerHeader!==null&&auth==="Bearer "+anon&&await verifyScheduledWorker(workerHeader,{onReject:reason=>console.warn("report-worker identity denied: "+reason)});
+ const worker=workerHeader!==null&&hasAnonGatewayRole(auth)&&await verifyScheduledWorker(workerHeader,{onReject:reason=>console.warn("report-worker identity denied: "+reason)});
  if(workerHeader!==null&&!worker){
-  if(auth!=="Bearer "+anon)console.warn("report-worker identity denied: gateway_anon_mismatch");
+  if(!hasAnonGatewayRole(auth))console.warn("report-worker identity denied: gateway_anon_role_required");
   return output("unauthorized",401);
  }
  let report:string|null=null,caller:string|null=null;

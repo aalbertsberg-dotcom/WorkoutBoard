@@ -20,6 +20,19 @@ function object(part){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid JWT object')
  return value
 }
+// The platform authenticates Authorization with verify_jwt=true. This is a
+// least-privilege role filter only, NOT a JWT signature validator or a grant of
+// worker access. The independently signed GitHub OIDC token is mandatory.
+export function hasAnonGatewayRole(auth){
+ try{
+  const token=/^Bearer ([^\s]+)$/i.exec(auth)?.[1]
+  if(!token||token.length>16384)return false
+  const parts=token.split('.')
+  if(parts.length!==3||!parts[2])return false
+  const h=object(parts[0]),claims=object(parts[1])
+  return typeof h.alg==='string'&&h.alg!=='none'&&claims.role==='anon'
+ }catch{return false}
+}
 function trustedClaims(c,now){
  return c.iss===ISSUER&&c.aud===AUDIENCE&&SUBJECTS.has(c.sub)
   &&c.repository===REPOSITORY&&c.repository_id===REPOSITORY_ID&&c.repository_owner_id===OWNER_ID
