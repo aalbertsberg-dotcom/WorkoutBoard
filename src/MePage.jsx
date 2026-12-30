@@ -186,15 +186,15 @@ export default function MePage({
 
     </>:meView==='help'?<>
     <div className="me-subpage-header">
-      <button type="button" className="me-subpage-back" onClick={()=>openMeView('home')} aria-label="Back to Me">← Me</button>
+      <button type="button" className="me-subpage-back workset-back-control" onClick={()=>openMeView('home')} aria-label="Back to Me">← Back</button>
       <h2>Help &amp; Tips</h2><p>Find your way around WorkSet.</p>
     </div>
     <div className="me-help-actions" aria-label="Getting started actions"><button type="button" className="wide-button" onClick={()=>jumpToTrack('app-data')}>{isNativeAndroid()?'App installation & data':'Install WorkSet / home screen'} <span aria-hidden="true">›</span></button><button type="button" className="wide-button" onClick={shareInvite}>Share WorkSet</button>{inviteState&&<p role="status" className="me-inline-status">{inviteState}</p>}</div>
     <HelpTips onReplay={onReplayWelcomeTour}/>
     </>:meView==='inbox'?<>
     <div className="me-subpage-header">
-      <button type="button" className="me-subpage-back" onClick={()=>openMeView('home')} aria-label="Back to Me">
-        <span aria-hidden="true">←</span> Me
+      <button type="button" className="me-subpage-back workset-back-control" onClick={()=>openMeView('home')} aria-label="Back to Me">
+        ← Back
       </button>
       <h2>Inbox &amp; Messages</h2>
       <p>Notifications, invitations and private conversations</p>
@@ -211,8 +211,8 @@ export default function MePage({
 
     </>:meView==='training'?<>
     <div className="me-subpage-header">
-      <button type="button" className="me-subpage-back" onClick={()=>openMeView('home')} aria-label={savedNav()?.meFromProgress?'Back to Progress':'Back to Me'}>
-        <span aria-hidden="true">←</span> {savedNav()?.meFromProgress?'Progress':'Me'}
+      <button type="button" className="me-subpage-back workset-back-control" onClick={()=>openMeView('home')} aria-label={savedNav()?.meFromProgress?'Back to Progress':'Back to Me'}>
+        ← Back
       </button>
       <h2>Training &amp; Goals</h2>
       <p>Edit training details whenever you need to</p>
@@ -337,8 +337,8 @@ export default function MePage({
 
     </>:meView==='updates'?<WhatsNewPage onBack={()=>openMeView('settings')}/>:<>
     <div className="me-subpage-header">
-      <button type="button" className="me-subpage-back" onClick={()=>openMeView('home')} aria-label="Back to Me">
-        <span aria-hidden="true">←</span> Me
+      <button type="button" className="me-subpage-back workset-back-control" onClick={()=>openMeView('home')} aria-label="Back to Me">
+        ← Back
       </button>
       <h2>Settings &amp; Account</h2>
       <p>Manage WorkSet preferences and your account</p>

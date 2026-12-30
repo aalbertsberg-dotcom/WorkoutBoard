@@ -38,7 +38,7 @@ export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,o
  return <section className="simple-card free-workout-hub" aria-label="Free workout">
   <div className="free-hub-header">
    <div><span className="card-label">TRAIN YOUR WAY</span><h3 ref={heading} tabIndex={-1}>{view==='home'?'Free Workout':view==='browse'?'Browse Workouts':view==='replay'?"Today's random workouts":selected?.title}</h3></div>
-   <button type="button" className="secondary-action" disabled={busy} onClick={event=>{event.preventDefault();event.stopPropagation();back()}}>{view==='home'?'Close':'← Back'}</button>
+   <button type="button" className="secondary-action workset-back-control" disabled={busy} onClick={event=>{event.preventDefault();event.stopPropagation();back()}}>← Back</button>
   </div>
   {view==='home'&&<>
    <p className="free-hub-intro">Choose one of three ways to start your workout.</p>

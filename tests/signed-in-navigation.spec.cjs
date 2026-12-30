@@ -2337,9 +2337,9 @@ test('Free Workout hub opens from real signed-in Today and returns without creat
  await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
  await hub.getByRole('button',{name:'Generate a Workout'}).click();
  await expect(page.getByRole('region',{name:'Build something for you'})).toBeVisible();
- await page.getByRole('button',{name:'← Free Workout',exact:true}).click();
+ await page.getByRole('region',{name:'Build something for you'}).getByRole('button',{name:'← Back',exact:true}).click();
  await expect(hub.getByRole('heading',{name:'Free Workout',exact:true})).toBeVisible();
- await hub.getByRole('button',{name:'Close',exact:true}).click();
+ await hub.getByRole('button',{name:'← Back',exact:true}).click();
  await expect(hub).toHaveCount(0);
  await expect.poll(()=>page.evaluate(()=>Boolean(history.state?.worksetFreeWorkout))).toBe(false);
  await expect(page.locator('.app-header h1')).toHaveText('Today');
@@ -4272,7 +4272,13 @@ test('Finishing an untracked strength workout can skip Community once and Today 
  await page.getByRole('button',{name:'FINISH WORKOUT',exact:true}).click()
  const review=page.getByRole('region',{name:'Workout summary'})
  await expect(review).toBeVisible()
- await expect(review.getByRole('button',{name:'Back to Today',exact:true})).toBeInViewport()
+ const compactBack=review.getByRole('button',{name:'Back to Today',exact:true})
+ await expect(compactBack).toBeInViewport()
+ await expect(compactBack).toHaveText('← Today')
+ const backBox=await compactBack.boundingBox(),headingBox=await review.locator('.completion-review-heading').boundingBox()
+ expect(backBox.height).toBeGreaterThanOrEqual(44)
+ expect(backBox.width).toBeLessThan(headingBox.width/2)
+ await expect(review.locator('.completion-saved-inline')).toBeVisible()
  expect(workoutWrites).toHaveLength(1)
  expect(posts).toBe(0);expect(communityWrites).toEqual([])
  await page.getByRole('button',{name:'Today',exact:true}).click()

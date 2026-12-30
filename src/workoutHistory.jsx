@@ -237,8 +237,8 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
         <h2>{selected?'Workout details':selectedId?'Workout details':mode==='calendar'?'Your training calendar':'Your workout history'}</h2>
         <p>{selected?(editing?'Edit the saved workout':'Summary and recorded results'):'What you did, when you did it — no charts to dig through'}</p>
       </div>
-      <button type="button" className="secondary-action workset-back-control" onClick={editing?()=>editMode(false):selectedId&&returnOrigin?onBack:selectedId?openList:onBack}>
-        {editing?'← Summary':selectedId&&returnOrigin?'← '+returnOrigin:selectedId?'← All workouts':'← Back'}
+      <button type="button" className="secondary-action workset-back-control" title={editing?'Back to summary':selectedId&&returnOrigin?'Back to '+returnOrigin:selectedId?'Back to all workouts':'Back'} onClick={editing?()=>editMode(false):selectedId&&returnOrigin?onBack:selectedId?openList:onBack}>
+        {!editing&&selectedId&&returnOrigin==='Today'?'← Today':'← Back'}
       </button>
     </div>
     {!selectedId&&onOpenAnalytics&&<button type="button" className="secondary-action analytics-history-entry" onClick={onOpenAnalytics}>View training trends ›</button>}
