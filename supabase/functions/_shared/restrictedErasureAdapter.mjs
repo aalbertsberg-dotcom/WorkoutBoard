@@ -9,8 +9,12 @@ const count=v=>Number.isSafeInteger(v)&&v>=0
 const fields=['groupsTransferred','sessionsTransferred','chatsTransferred','directPairsScrubbed','actorNotificationsRemoved']
 const ownerPath=(path,id)=>typeof path==='string'&&path.startsWith(id+'/')&&path.split('/').every(x=>x&&x!=='.'&&x!=='..'&&!/[\\\u0000-\u001f\u007f]/.test(x))
 export function createRestrictedErasureDependencies({client,projectUrl,enabled=false,synthetic=false}={}){
- // Do not allow an environment flag to enable hosted deletion.
+ // Existing loopback contract stays unchanged.
  const ready=()=>enabled===true&&synthetic===true&&projectUrl===LOCAL&&client?.supabaseUrl===LOCAL
+ return createLeaseScopedErasureDependencies({client,ready})
+}
+// Reuse the same lease/path/inventory checks, never the local readiness flag.
+function createLeaseScopedErasureDependencies({client,ready}){
  let active=null,authorized=false,claiming=false
  const matches=s=>validScope(s)&&active!==null&&active.accountId===s.accountId&&active.leaseToken===s.leaseToken
  const rpc=async(action,s=null)=>{
@@ -84,4 +88,19 @@ export function createRestrictedErasureDependencies({client,projectUrl,enabled=f
    finally{if(matches(s)){active=null;authorized=false}}
   }
  }
+}
+
+export const PRODUCTION='https://lplybuzlgowxeszkvtqe.supabase.co'
+export function createHostedErasureDependencies({client,projectUrl,enabled=false,runtimeCall}={}){
+ const ready=()=>enabled===true&&projectUrl===PRODUCTION&&client?.supabaseUrl===PRODUCTION&&typeof runtimeCall==='function'
+ const scoped={auth:client?.auth,storage:client?.storage,rpc:async(name,args)=>{
+  if(!ready()||name!=='workset_erasure_worker_dispatch')return {error:true}
+  try{return {data:await runtimeCall('worker',{action:args.p_action,account:args.p_account,token:args.p_token}),error:null}}
+  catch{return {error:true}}
+ }}
+ const deps=createLeaseScopedErasureDependencies({client:scoped,ready})
+ return {...deps,assertReady:async()=>{
+  if(!ready())return false
+  try{const gate=await runtimeCall('readiness',{});return gate?.ready===true&&gate?.fulfillment===true}catch{return false}
+ }}
 }
