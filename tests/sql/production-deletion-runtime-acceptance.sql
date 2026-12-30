@@ -35,3 +35,11 @@ end $test$;
 reset role;
 rollback;
 select 'PASS dormant runtime, separate pause controls and service-only boundary' result;
+
+-- Replace ONLY the legacy test transport with the exact new grant candidate.
+-- Production already denies these grants and has no canonical trigger.
+revoke execute on function public.workset_deletion_session_valid(uuid,uuid),public.workset_deletion_allow_attempt(uuid,uuid),public.workset_deletion_request_for_session(uuid,uuid,text),public.workset_claim_deletion_notice(),public.workset_finish_deletion_notice(uuid,uuid,text),public.workset_guest_deletion_dispatch(uuid,uuid,text,text),workset_deletion_private.guest_dispatch(uuid,uuid,text,text),public.workset_erasure_worker_dispatch(text,uuid,uuid),workset_deletion_private.worker_dispatch(text,uuid,uuid) from service_role;
+drop trigger workset_guard_canonical_hard_delete on auth.users;
+\ir ../../docs/release-review/production-deletion-grants-candidate.sql
+update workset_deletion_private.runtime_control set lifecycle_ready=true,fulfillment_enabled=true,intake_enabled=true;
+notify pgrst,'reload schema';

@@ -91,8 +91,8 @@ export async function finishLocalErasure({a,b,c,sql,fixture}){
  assert.equal(sql("select count(*) from workset_deletion_private.requests where status in ('scheduled','purging')"),'1')
  // Real PostgREST service-role transport to the narrow candidate. No
  // direct table grants or owner SQL for the worker's canonical transitions.
- const endpoint='/rest/v1/rpc/workset_erasure_worker_dispatch'
- const invoke=(action,scope=null,token=service)=>api(endpoint,{method:'POST',token,body:{p_action:action,p_account:scope?.accountId??null,p_token:scope?.leaseToken??null}})
+ const endpoint='/rest/v1/rpc/workset_deletion_runtime'
+ const invoke=(action,scope=null,token=service)=>api(endpoint,{method:'POST',token,body:{p_operation:'worker',p_args:{action,account:scope?.accountId??null,token:scope?.leaseToken??null}}})
  const unauthorized=await invoke('claim',null,a.access_token)
  assert.equal(unauthorized.ok,false,'Member could invoke erasure worker')
  assert.equal((await invoke('claim',null,anon)).ok,false,'Anon could invoke erasure worker')

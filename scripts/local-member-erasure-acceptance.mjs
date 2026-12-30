@@ -1,11 +1,10 @@
-import {localDeletionRPC,requireLocalDeletionRPC} from './local-deletion-service-rpc.mjs'
+import {localDeletionRPC,requireLocalDeletionRPC,requireLocalRuntime,localRuntime} from './local-deletion-service-rpc.mjs'
 import {testTwoDeviceReplay} from './local-two-device-replay-acceptance.mjs'
 import {processDeletionNotice,createResendDeletionSender} from '../supabase/functions/_shared/accountDeletionNotice.mjs'
 // Registered account lifecycle, ONLY after the disposable guest gate passes.
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {handleDeletionRequest} from '../supabase/staging/functions/account-deletion/accountDeletionRequest.mjs'
-import {createDeletionRequestDependencies} from '../supabase/staging/functions/account-deletion/accountDeletionServiceAdapter.mjs'
+import {createHostedRequestDependencies,dispatchHostedRequest} from '../supabase/functions/_shared/hostedDeletionRequest.mjs'
 import {prepareLocalErasure,finishLocalErasure} from './local-guest-erasure-provider.mjs'
 const base='http://127.0.0.1:54321'
 const key=process.env.WORKSET_LOCAL_ANON_KEY
@@ -94,7 +93,6 @@ export async function testRegisteredMemberErasure({sql}){
  // Reuse the real server request adapter with a test-only owner SQL transport.
  // Explicit allowlist, exact validated UUIDs, fixed actions. No grants needed.
  // Actual service-role PostgREST request transport. Raw private tables remain inaccessible.
- const serviceClient={rpc:localDeletionRPC}
  const sessionId=JSON.parse(Buffer.from(a.access_token.split('.')[1],'base64url').toString()).session_id
  assert.match(sessionId,uuid)
  for(const token of [a.access_token,key]){
@@ -130,9 +128,15 @@ export async function testRegisteredMemberErasure({sql}){
    }
   }}
  }
- const deps=createDeletionRequestDependencies({assertReady:async()=>true,authVerifier,serviceClient,createEphemeralClient})
- const call=(x,body)=>handleDeletionRequest(deps,{authorization:'Bearer '+x.access_token,body})
+ const deps=createHostedRequestDependencies({runtimeCall:requireLocalRuntime,authVerifier,createEphemeralClient})
+ const call=(x,body)=>dispatchHostedRequest(deps,{authorization:'Bearer '+x.access_token,body})
  const action=(x,action,password=x.password)=>call(x,{action,confirm:action,password})
+ assert.equal((await call(a,{action:'status'})).body.intakeEnabled,true)
+ for(const x of [a,b])assert.ok((await localRuntime('readiness',{},x.access_token)).error)
+ sql('update workset_deletion_private.runtime_control set intake_enabled=false')
+ assert.equal((await call(a,{action:'status'})).body.intakeEnabled,false)
+ assert.ok((await call(a,{action:'delete_now',confirm:'delete_now',password:a.password})).status>=400)
+ sql('update workset_deletion_private.runtime_control set intake_enabled=true')
  assert.equal((await call(a,{action:'status'})).body.status,'active')
  assert.equal((await call(a,{action:'delete_now',confirm:'delete_now',password:a.password,accountId:peer})).status,400)
  assert.equal((await action(a,'delete_now',b.password)).status,403)
