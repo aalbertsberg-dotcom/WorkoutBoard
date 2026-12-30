@@ -1,3 +1,4 @@
+import {erasedOnDevice} from './deviceErasure.js'
 // Pure focus persistence for the planned-workout runner. Focus state is
 // scoped by account AND workout ID; workout/set data stays in durableStore.
 const MAX_AGE_MS=14*24*60*60*1000
@@ -9,7 +10,7 @@ export function workoutFocusKey(userId,plannedId){
 
 export function readWorkoutFocus(userId,plannedId,storage=typeof localStorage==='undefined'?null:localStorage){
   const key=workoutFocusKey(userId,plannedId)
-  if(!key||!storage)return null
+  if(!key||!storage||erasedOnDevice(userId,storage))return null
   try{
     const value=JSON.parse(storage.getItem(key)||'null')
     if(!value||value.version!==1||!value.exerciseId||!Number.isFinite(value.savedAt)||
@@ -20,7 +21,7 @@ export function readWorkoutFocus(userId,plannedId,storage=typeof localStorage===
 
 export function saveWorkoutFocus(userId,plannedId,exercise,setIndex=null,storage=typeof localStorage==='undefined'?null:localStorage){
   const key=workoutFocusKey(userId,plannedId)
-  if(!key||!storage||!exercise)return false
+  if(!key||!storage||!exercise||erasedOnDevice(userId,storage))return false
   const id=exercise.id
   if(id===undefined||id===null||String(id).length===0)return false
   const value={

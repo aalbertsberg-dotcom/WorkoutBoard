@@ -49,9 +49,10 @@ jobs:
           - platform: android
             os: ubuntu-24.04
           - platform: ios
-            # Intel runner successfully produced the signed 2.16.1 TestFlight build;
-            # ARM64 allocation previously failed before starting any steps.
-            os: macos-15-intel
+            # Unsigned validation only. Try the standard Apple Silicon macOS 15
+            # pool after repeated Intel runner cancellations before setup.
+            # Signed TestFlight workflow and all compile/privacy gates unchanged.
+            os: macos-15
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
     steps:

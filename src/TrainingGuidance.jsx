@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
+import {erasedOnDevice} from './deviceErasure.js'
 import {durableRead,durableWrite} from './durableStore.js'
 import {supabase} from './supabase'
 import {ExerciseHelpSettings} from './ExerciseHelp.jsx'
@@ -8,17 +9,18 @@ const readLocal=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)
 const writeLocal=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
 const announce=()=>window.dispatchEvent(new Event(eventName))
 function usePreferences(owner){
- const [prefs,setPrefs]=useState(()=>guidancePreferences(owner?readLocal(guidanceKey(owner),null):null))
+ const [prefs,setPrefs]=useState(()=>guidancePreferences(owner&&!erasedOnDevice(owner)?readLocal(guidanceKey(owner),null):null))
  useEffect(()=>{
-  const update=()=>setPrefs(guidancePreferences(owner?readLocal(guidanceKey(owner),null):null))
+  const update=()=>setPrefs(guidancePreferences(owner&&!erasedOnDevice(owner)?readLocal(guidanceKey(owner),null):null))
   update();window.addEventListener(eventName,update);window.addEventListener('storage',update)
   return()=>{window.removeEventListener(eventName,update);window.removeEventListener('storage',update)}
  },[owner])
  return prefs
 }
 const loadRatings=async owner=>{
- if(!owner)return {}
+ if(!owner||erasedOnDevice(owner))return {}
  const key=ratingKey(owner),local=validRatings(readLocal(key,{})),durable=validRatings(await durableRead(key))
+ if(erasedOnDevice(owner))return {}
  const result={...durable}
  for(const [id,row] of Object.entries(local))if(!result[id]||row.recordedAt>=result[id].recordedAt)result[id]=row
  return result
@@ -28,10 +30,12 @@ function saveRating(owner,id,feeling){
  const key=ratingKey(owner)
  const prior=writes.get(key)||Promise.resolve()
  const work=prior.catch(()=>{}).then(async()=>{
-  if(!owner||!id||!DIFFICULTIES.includes(feeling))throw Error('Invalid feedback.')
+  if(!owner||erasedOnDevice(owner)||!id||!DIFFICULTIES.includes(feeling))throw Error('Invalid feedback.')
   const rows=await loadRatings(owner)
+  if(erasedOnDevice(owner))throw Error('Account deleted.')
   rows[id]={feeling,recordedAt:new Date().toISOString()}
   const durable=await durableWrite(key,rows)
+  if(erasedOnDevice(owner))throw Error('Account deleted.')
   const local=writeLocal(key,rows)
   if(!durable&&!local)throw Error('Feedback could not be saved on this device.')
   announce()
@@ -57,7 +61,7 @@ export function GuidanceSettings({userId}){
  const labels={feedback:'Workout difficulty feedback',progression:'Training progression suggestions',programs:'Program recommendations',exercises:'Exercise demonstrations'}
  const descriptions={feedback:'Optional after-workout rating. Skipping never affects your workout.',progression:'Review repeated logged performance. Never changes prescribed weights.',programs:'Explore programs based on your goals and completed programs.',exercises:'Show a technique guide link on supported exercises.'}
  return <section className="me-inner-card guidance-settings" aria-label="Training guidance"><h4>Optional training guidance</h4><p>Settings and difficulty ratings are saved for this account on this device. No changes to programs or training maxes.</p>
- {Object.keys(GUIDANCE_DEFAULTS).filter(key=>key!=='exercises').map(key=><label className="settings-row" key={key}><div><strong>{labels[key]}</strong><span>{descriptions[key]}</span></div><input type="checkbox" checked={prefs[key]} onChange={e=>{if(!writeLocal(guidanceKey(userId),{...prefs,[key]:e.target.checked})){setError('Could not save preferences.');return}setError('');announce()}}/></label>)}
+ {Object.keys(GUIDANCE_DEFAULTS).filter(key=>key!=='exercises').map(key=><label className="settings-row" key={key}><div><strong>{labels[key]}</strong><span>{descriptions[key]}</span></div><input type="checkbox" checked={prefs[key]} onChange={e=>{if(erasedOnDevice(userId)||!writeLocal(guidanceKey(userId),{...prefs,[key]:e.target.checked})){setError('Could not save preferences.');return}setError('');announce()}}/></label>)}
  <ExerciseHelpSettings userId={userId}/>
  {error&&<p role="alert">{error}</p>}</section>
 }
