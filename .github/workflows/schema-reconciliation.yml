@@ -22,6 +22,8 @@ on:
       - 'docs/release-review/deletion-request-notice-boundary-candidate.sql'
       - 'docs/release-review/device-receipt-access-candidate.sql'
       - 'docs/release-review/detached-restriction-review-candidate.sql'
+      - 'docs/release-review/historical-backup-retirement-*.sql'
+      - 'tests/sql/historical-backup-retirement-fixture.sql'
       - 'src/deviceErasure.js'
       - 'scripts/local-deletion-service-rpc.mjs'
       - 'docs/release-review/guest-deletion-request-candidate.sql'
@@ -66,6 +68,25 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/community-member-friends-candidate.sql
           psql -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1 -f tests/sql/erasure-reference-verification-candidate.sql
           bash tests/sql/erasure-completion-race.sh
+      - name: Validate exact historical backup retirement in disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql_cmd=(psql -X -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1)
+          "${psql_cmd[@]}" -f tests/sql/historical-backup-retirement-fixture.sql
+          "${psql_cmd[@]}" -f docs/release-review/historical-backup-retirement-preflight.sql
+          # An external dependency must abort the transaction without dropping anything.
+          "${psql_cmd[@]}" -c 'create view public.workset_backup_fixture_dependency as select fixture from "backup_workset_2_4_16_20261115"."admin_users"'
+          if "${psql_cmd[@]}" -f docs/release-review/historical-backup-retirement-candidate.sql; then
+            echo '::error::Retirement ignored external dependency'; exit 1
+          fi
+          "${psql_cmd[@]}" -f docs/release-review/historical-backup-retirement-preflight.sql
+          "${psql_cmd[@]}" -c 'drop view public.workset_backup_fixture_dependency'
+          "${psql_cmd[@]}" -f docs/release-review/historical-backup-retirement-candidate.sql
+          test "$("${psql_cmd[@]}" -Atc "select count(*) from pg_namespace where nspname like 'backup_workset_%'")" = 0
+          echo 'PASS exact backup retirement, external dependency rejection and atomic rollback; synthetic only'
+
   isolated-supabase:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
