@@ -1,22 +1,24 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.57.4";
-const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type, x-workset-alert-worker","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
+import {verifyScheduledWorker} from "./worker-oidc.mjs";
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const output=(status:string,http=200)=>new Response(JSON.stringify({status}),{status:http,headers:cors});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const equalSecret=(a:string,b:string)=>{const aa=new TextEncoder().encode(a),bb=new TextEncoder().encode(b);let diff=aa.length^bb.length;for(let i=0;i<Math.max(aa.length,bb.length);i++)diff|=(aa[i]||0)^(bb[i]||0);return diff===0};
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
  if(req.method!=="POST")return output("invalid_request",405);
  const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
  const key=Deno.env.get("RESEND_API_KEY"),from=Deno.env.get("WORKSET_EMAIL_FROM");
  if(!url||!anon||!service||!key||!from)return output("unconfigured");
- const secret=Deno.env.get("WORKSET_REPORT_ALERT_WORKER_SECRET")||"";
- const workerHeader=req.headers.get("x-workset-alert-worker")||"";
+ // Gateway JWT verification stays enabled. The gateway receives only the public
+ // anon JWT for scheduled calls; the signed GitHub identity authorizes the batch.
+ const workerHeader=req.headers.get("x-workset-github-oidc");
  const auth=req.headers.get("authorization")||"";
- const worker=secret.length>=32&&workerHeader.length>0&&equalSecret(workerHeader,secret)&&equalSecret(auth,"Bearer "+service);
+ if(req.headers.has("x-workset-alert-worker"))return output("unauthorized",401);
+ const worker=workerHeader!==null&&auth==="Bearer "+anon&&await verifyScheduledWorker(workerHeader);
+ if(workerHeader!==null&&!worker)return output("unauthorized",401);
  let report:string|null=null,caller:string|null=null;
  if(!worker){
-  if(workerHeader)return output("unauthorized",401);
   const jwt=auth.replace(/^Bearer\s+/i,"");
   if(!jwt)return output("unauthorized",401);
   const scoped=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:auth}}});
