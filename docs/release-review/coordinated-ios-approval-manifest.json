@@ -16,7 +16,7 @@
   "proposed_ios": {
     "marketing_version": "2.16.44",
     "bundle_build": "9",
-    "status": "Pinned in prospective signed workflow; Apple availability unverified; no reservation or upload; package.json remains 2.16.43 to avoid premature versioned web/Android release."
+    "status": "Manual Apple upload history checked; 2.16.44 (9) not listed and held 2.16.27 (8) visible. Recheck before approved signing/upload; no reservation; package.json remains 2.16.43."
   },
   "activation_authorized": false,
   "upload_authorized": false,
@@ -135,10 +135,10 @@
     }
   ],
   "required_before_approval": [
-    "fresh encrypted DB and Storage snapshot and actual isolated restore; historical backup disposition approval",
-    "exact final CI and hosted disabled-state/permission/worker proof; check non-confirmed registered account support/verification path",
-    "controlled deletion-completion mailbox delivery (no actual production deletion)",
-    "original OCR image and physical acceptance; no claim from emulator alone",
-    "App Store Connect build availability and held-build status"
+    "Fresh encrypted DB and Storage snapshot and isolated database restore evidenced; complete restored ACL/application and historical unique-record/legal-hold disposition before retirement.",
+    "Exact final CI and hosted disabled-state/permission/worker proof; check non-confirmed registered account support/verification path.",
+    "Controlled deletion-completion mailbox delivery (no actual production deletion).",
+    "Owner-approved replacement real whiteboard fixtures and physical acceptance; original filename no longer required; no claim from emulator alone.",
+    "Manual App Store Connect upload history checked; repeat exact availability and held-build check before signing/upload."
   ]
 }

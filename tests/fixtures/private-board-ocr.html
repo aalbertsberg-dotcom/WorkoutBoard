@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WorkSet private photo check</title></head>
+<body><h1>WorkSet private photo check</h1><p>Local developer-only probe of the real WorkSet OCR engine. No account, workout save or photo upload.</p>
+<form id="probe"><label>Photo <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>
+<p>Optional crop: percentage to trim from each side.</p><label>Left <input id="left" type="number" min="0" max="80" value="0"></label> <label>Right <input id="right" type="number" min="0" max="80" value="0"></label> <label>Top <input id="top" type="number" min="0" max="80" value="0"></label> <label>Bottom <input id="bottom" type="number" min="0" max="80" value="0"></label>
+<p><button id="normal" type="submit" value="normal">Normal scan</button> <button id="enhanced" type="submit" value="enhanced">Enhanced scan</button> <button id="cancel" type="button">Cancel</button></p></form>
+<p id="status" role="status">Ready</p><p id="metrics"></p><label>Editable recognized text<br><textarea id="result" rows="14" cols="70"></textarea></label><details><summary>Raw OCR</summary><pre id="raw"></pre></details>
+<script type="module" src="./private-board-ocr.js"></script></body></html>
