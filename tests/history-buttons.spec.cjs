@@ -90,7 +90,7 @@ test('Delete opens centered prompt, Keep cancels, Delete actually removes record
 
 test('History back, list, filters, search, calendar and month navigation all respond',async({page})=>{
   await openHistory(page)
-  await page.getByRole('button',{name:'← All workouts'}).click()
+  await page.getByRole('button',{name:'← Back',exact:true}).click()
   await expect(page.getByRole('button',{name:'Calendar',exact:true})).toBeVisible()
   await page.getByRole('button',{name:'List & search'}).click()
   await expect(page.getByRole('button',{name:/Walk.*View details/s})).toBeVisible()

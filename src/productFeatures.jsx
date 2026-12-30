@@ -1108,7 +1108,7 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
     const activity=String(workout.metcon?.activity||planned.title||'Cardio')
     const isGeneric=String(workout.quick_cardio_kind||'')==='conditioning'
     return <section className="flex-runner quick-cardio-runner">
-      <button type="button" className="quick-cardio-back" onClick={()=>setCancelConfirm(true)}>← Today</button>
+      <button type="button" className="quick-cardio-back workset-back-control" onClick={()=>setCancelConfirm(true)}>← Today</button>
 
       <div className="quick-cardio-head">
         <div>

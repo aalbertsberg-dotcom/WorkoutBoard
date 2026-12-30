@@ -34,7 +34,9 @@ test('Progress rows for recent workouts open the matching session and return',as
  await expect(page.getByRole('heading',{name:'Workout details'})).toBeVisible()
  await expect(page.getByRole('heading',{name:'Walk'})).toBeVisible()
  await expect(page.locator('#progress-test-links')).toContainText(flexId)
- await page.getByRole('button',{name:'← Progress'}).click()
+ const back=page.getByRole('button',{name:'← Back',exact:true})
+ await expect(back).toHaveAttribute('title','Back to Progress')
+ await back.click()
  await expect(page.getByRole('heading',{name:'Completed workouts'})).toBeVisible()
 })
 test('Legacy program workout opens read-only details with recorded weights',async({page})=>{
@@ -46,7 +48,9 @@ test('Legacy program workout opens read-only details with recorded weights',asyn
   await expect(page.getByText('185 lb × 3 reps')).toBeVisible()
  await expect(page.getByRole('button',{name:'Delete',exact:true})).toHaveCount(0)
  await expect(page.locator('#progress-test-links')).toContainText('legacy-'+legacyId)
- await page.getByRole('button',{name:'← Progress'}).click()
+ const back=page.getByRole('button',{name:'← Back',exact:true})
+ await expect(back).toHaveAttribute('title','Back to Progress')
+ await back.click()
  await expect(page.getByRole('heading',{name:'Completed workouts'})).toBeVisible()
 })
 test('History shows loading rather than a false empty state during fetch',async({page})=>{

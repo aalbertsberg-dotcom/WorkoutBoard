@@ -61,7 +61,7 @@ export default function SmartProgramBuilder({session,displayName='',oneRepMaxes=
   finally{lock.current=false;setBusy(false)}
  }
  return <section className="simple-card smart-builder" aria-label={single?'Build something for you':'Build a program'}>
-  <div className="smart-builder-heading"><div><span className="card-label">OPTIONAL TRAINING · STEP {reviewing?2:1} OF 2</span><h3 ref={reviewing?reviewHeading:settingsHeading} tabIndex={-1}>{reviewing?(single?'Review your workout':'Review your program'):(single?'Build something for you':'Build a program')}</h3></div>{onClose&&<button type="button" className="secondary-action smart-builder-close" onClick={onClose} disabled={busy}>Close</button>}</div>
+  <div className="smart-builder-heading"><div><span className="card-label">OPTIONAL TRAINING · STEP {reviewing?2:1} OF 2</span><h3 ref={reviewing?reviewHeading:settingsHeading} tabIndex={-1}>{reviewing?(single?'Review your workout':'Review your program'):(single?'Build something for you':'Build a program')}</h3></div>{onClose&&<button type="button" className={'secondary-action smart-builder-close'+(single?' workset-back-control':'')} onClick={onClose} disabled={busy}>{single?'← Back':'Close'}</button>}</div>
   {!reviewing&&<>
   {single&&onManual&&<button type="button" className="secondary-action smart-manual" onClick={onManual} disabled={busy}>Add exercises myself</button>}
   <p className="helper-text">Choose what you have today. Nothing changes your current program or maxes. Suggested loads are conservative starting points; adjust to a comfortable effort.</p>
