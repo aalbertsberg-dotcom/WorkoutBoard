@@ -52,6 +52,19 @@ export async function testRegisteredMemberErasure({sql}){
  "insert into public.workset_chat_members(chat_id,user_id,joined_at) values("+q(direct)+","+q(target)+",now()),("+q(direct)+","+q(peer)+",now()),("+q(groupChat)+","+q(target)+",now()),("+q(groupChat)+","+q(peer)+",now());"+
  "insert into public.workset_chat_messages(id,chat_id,sender_user_id,body) values("+q(peerMessage)+","+q(direct)+","+q(peer)+",'Synthetic peer direct message'),("+q(targetMessage)+","+q(direct)+","+q(target)+",'Synthetic departing direct message'),("+q(groupPeerMessage)+","+q(groupChat)+","+q(peer)+",'Synthetic peer group message'),("+q(groupTargetMessage)+","+q(groupChat)+","+q(target)+",'Synthetic departing group message');"+
  "insert into public.one_rep_max_history(id,user_id,changed_by) values("+q(maxHistory)+","+q(peer)+","+q(target)+");")
+ // Current production moderation FK behavior, using synthetic owner fixtures.
+ // No report email is sent by these rows; the alert timestamps are explicit.
+ // A's reports and blocks disappear. B/C independent evidence and an existing
+ // B sanction survive; only the reference to A's cascaded report is nulled.
+ // This validates current behavior, not a retention-policy approval.
+ const reportAB=randomUUID(),reportBA=randomUUID(),reportCB=randomUUID()
+ const sanctionUntil='2099-01-01T00:00:00Z'
+ sql("insert into public.workset_content_reports(id,reporter_user_id,reported_user_id,content_kind,content_id,reason,evidence,status,admin_email_requested_at,admin_email_claimed_at,admin_email_claim_id) values("+
+  q(reportAB)+","+q(target)+","+q(peer)+",'user',"+q(peer)+",'other','','reviewed',now(),now(),"+q(randomUUID())+"),("+
+  q(reportBA)+","+q(peer)+","+q(target)+",'user',"+q(target)+",'other','','reviewed',null,null,null),("+
+  q(reportCB)+","+q(c.user.id)+","+q(peer)+",'user',"+q(peer)+",'other','','pending',null,null,null);"+
+  "insert into workset_moderation_private.social_restrictions(user_id,report_id,expires_at,imposed_by) values("+q(target)+","+q(reportBA)+",'"+sanctionUntil+"',null),("+q(peer)+","+q(reportAB)+",'"+sanctionUntil+"',null);"+
+  "insert into public.workset_user_blocks(blocker_user_id,blocked_user_id) values("+q(target)+","+q(peer)+"),("+q(peer)+","+q(target)+"),("+q(c.user.id)+","+q(peer)+");")
  const wodIds=[]
  for(const x of [a,b]){
   const handle=await req('/rest/v1/rpc/workset_username_friend',{token:x.access_token,method:'POST',body:{p_action:'ensure',p_username:null}})
@@ -135,6 +148,13 @@ export async function testRegisteredMemberErasure({sql}){
  assert.equal(sql("select count(*) from public.workset_chat_messages where id="+q(groupPeerMessage)+" and sender_user_id="+q(peer)+" and body='Synthetic peer group message'"),'1')
  assert.equal(sql("select count(*) from public.workset_chat_messages where id in ("+q(targetMessage)+","+q(groupTargetMessage)+")"),'0')
  assert.equal(sql("select count(*) from public.one_rep_max_history where id="+q(maxHistory)+" and user_id="+q(peer)+" and changed_by is null"),'1')
+ assert.equal(sql("select count(*) from public.workset_content_reports where id in ("+q(reportAB)+","+q(reportBA)+")"),'0')
+ assert.equal(sql("select count(*) from public.workset_content_reports where id="+q(reportCB)+" and reporter_user_id="+q(c.user.id)+" and reported_user_id="+q(peer)+" and status='pending' and admin_email_requested_at is null"),'1')
+ assert.equal(sql("select count(*) from workset_moderation_private.social_restrictions where user_id="+q(target)),'0')
+ assert.equal(sql("select count(*) from workset_moderation_private.social_restrictions where user_id="+q(peer)+" and report_id is null and expires_at='"+sanctionUntil+"'"),'1')
+ assert.equal(sql("select count(*) from public.workset_user_blocks where blocker_user_id="+q(target)+" or blocked_user_id="+q(target)),'0')
+ assert.equal(sql("select count(*) from public.workset_user_blocks where blocker_user_id="+q(c.user.id)+" and blocked_user_id="+q(peer)),'1')
+ console.log('PASS current moderation cascades, pending alert metadata removal, independent peer report/block preservation and existing restriction expiry retained')
  // A retired direct conversation must not accept new contact, even from
  // the surviving member. Test trigger itself via synthetic owner SQL.
  sql("do $retired$ begin begin insert into public.workset_chat_messages(id,chat_id,sender_user_id,body) values(gen_random_uuid(),"+q(direct)+","+q(peer)+",'Synthetic later message'); raise exception 'Retired conversation accepted new message'; exception when insufficient_privilege then null; end; end $retired$;")

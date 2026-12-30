@@ -23,6 +23,49 @@ alter table public.program_group_results add constraint fixture_erasure_group_re
 alter table public.shared_sessions add constraint fixture_erasure_session_host_fk foreign key(host_user_id) references auth.users(id) on delete cascade not valid;
 alter table public.session_participants add constraint fixture_erasure_participant_owner_fk foreign key(user_id) references auth.users(id) on delete cascade not valid, add constraint fixture_erasure_participant_session_fk foreign key(session_id) references public.shared_sessions(id) on delete cascade not valid;
 alter table public.session_results add constraint fixture_erasure_result_owner_fk foreign key(user_id) references auth.users(id) on delete cascade not valid, add constraint fixture_erasure_result_session_fk foreign key(session_id) references public.shared_sessions(id) on delete cascade not valid;
+-- Refresh the historical moderation fixture to the observed P3.2/P3.7
+-- report shape. Existing FK and block-table constraints already match.
+-- Run only after the prior legacy ACL/feature acceptance, in unlinked CI.
+alter table public.workset_content_reports
+ drop constraint workset_content_reports_content_kind_check,
+ drop constraint workset_content_reports_status_check,
+ add constraint workset_content_reports_content_kind_check check
+  (content_kind in ('message','community_post','user') and
+   (content_kind <> 'user' or (content_id=reported_user_id and evidence=''))),
+ add constraint workset_content_reports_status_check check
+  ((content_kind='user' and status in ('pending','dismissed','reviewed')) or
+   (content_kind in ('message','community_post') and status in ('pending','dismissed','removed'))),
+ add column admin_email_requested_at timestamptz,
+ add column admin_email_claimed_at timestamptz,
+ add column admin_email_claim_id uuid,
+ add column admin_email_sent_at timestamptz;
+alter table public.workset_content_reports alter column admin_email_requested_at set default now();
+alter table public.workset_content_reports
+ add constraint workset_report_alert_claim_valid check
+  (admin_email_claim_id is null or (admin_email_claimed_at is not null and admin_email_sent_at is null and admin_email_requested_at is not null)),
+ add constraint workset_report_alert_sent_valid check
+  (admin_email_sent_at is null or (admin_email_requested_at is not null and admin_email_claim_id is null));
+-- Confirm the exact current moderation FK graph; never relax a fixture FK
+-- merely to make Auth erasure pass.
+do $moderation_fk$
+declare e record;
+begin
+ for e in select * from (values
+ ('public.workset_content_reports','reporter_user_id','auth.users','c'),
+ ('public.workset_content_reports','reported_user_id','auth.users','c'),
+ ('public.workset_content_reports','resolved_by','auth.users','n'),
+ ('public.workset_user_blocks','blocker_user_id','auth.users','c'),
+ ('public.workset_user_blocks','blocked_user_id','auth.users','c'),
+ ('workset_moderation_private.social_restrictions','user_id','auth.users','c'),
+ ('workset_moderation_private.social_restrictions','imposed_by','auth.users','n'),
+ ('workset_moderation_private.social_restrictions','report_id','public.workset_content_reports','n')
+ ) v(table_name,column_name,parent_name,delete_action) loop
+  if not exists(select 1 from pg_constraint f join pg_attribute a on a.attrelid=f.conrelid and a.attnum=f.conkey[1]
+   where f.contype='f' and f.conrelid=to_regclass(e.table_name) and cardinality(f.conkey)=1
+   and a.attname=e.column_name and f.confrelid=to_regclass(e.parent_name) and f.confdeltype::text=e.delete_action)
+  then raise exception 'Moderation FK drift: %.%',e.table_name,e.column_name;end if;
+ end loop;
+end $moderation_fk$;
 -- Upload via real Storage API as guest. Exact local test bucket, owner folder
 -- and active account gate. Never use SQL to delete Storage metadata.
 insert into storage.buckets(id,name,public) values('workoutboard-progress','workoutboard-progress',false);
