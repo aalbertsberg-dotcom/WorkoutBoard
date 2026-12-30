@@ -131,3 +131,95 @@ export function boardLineRasterDimensions(width,height){
  const padding=Math.min(20,Math.max(8,Math.round(contentHeight*.12)))
  return {contentWidth,contentHeight,padding,width:contentWidth+2*padding,height:contentHeight+2*padding}
 }
+
+
+// Independent binary alternative, never the only recognition raster. Otsu on
+// lighting-normalized pixels; refuse blank, low-contrast and almost-solid boards.
+export function binarizeBoardAlternative(rgba,width,height){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width*height>2200*2200||rgba.length!==width*height*4)return false
+ const histogram=new Uint32Array(256),n=width*height
+ let sum=0
+ for(let i=0;i<rgba.length;i+=4){const v=Math.round(.2126*rgba[i]+.7152*rgba[i+1]+.0722*rgba[i+2]);histogram[v]++;sum+=v}
+ let low=0,high=255
+ while(low<255&&!histogram[low])low++
+ while(high>0&&!histogram[high])high--
+ if(high-low<55)return false
+ let weight=0,leftSum=0,best=-1,threshold=0
+ for(let t=0;t<255;t++){
+  weight+=histogram[t];leftSum+=t*histogram[t]
+  if(!weight||weight===n)continue
+  const difference=leftSum/weight-(sum-leftSum)/(n-weight)
+  const score=(weight/n)*(1-weight/n)*difference*difference
+  if(score>best){best=score;threshold=t}
+ }
+ // Limit the normalized threshold so light board texture is not mistaken for ink.
+ threshold=Math.max(75,Math.min(185,threshold))
+ let dark=0
+ for(let v=0;v<=threshold;v++)dark+=histogram[v]
+ if(dark/n<.005||dark/n>.45||best<180)return false
+ for(let i=0;i<rgba.length;i+=4){
+  const value=.2126*rgba[i]+.7152*rgba[i+1]+.0722*rgba[i+2]<=threshold?0:255
+  rgba[i]=rgba[i+1]=rgba[i+2]=value
+ }
+ return true
+}
+
+// Projection-based estimate for small camera tilt, not perspective rectification.
+// The entire source is retained by the caller. Reject weak or boundary maxima;
+// do not turn ambiguous vertical/multi-column layouts into a forced rotation.
+export function estimateBoardSkew(rgba,width,height){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<40||height<40||width*height>2200*2200||rgba.length!==width*height*4)return 0
+ const stride=Math.max(2,Math.ceil(Math.sqrt(width*height/160000))),edgeX=Math.floor(width*.04),edgeY=Math.floor(height*.04)
+ const points=[]
+ for(let y=edgeY;y<height-edgeY;y+=stride)for(let x=edgeX;x<width-edgeX;x+=stride){
+  if(rgba[(y*width+x)*4]<128)points.push(x,y)
+ }
+ if(points.length<160||points.length/2>width*height/(stride*stride)*.4)return 0
+ const bins=new Uint32Array(Math.ceil((height+width*.25)/stride)+4)
+ const score=angle=>{
+  bins.fill(0);const slope=Math.tan(angle*Math.PI/180),offset=width*.125
+  for(let i=0;i<points.length;i+=2){const index=Math.round((points[i+1]-slope*(points[i]-width/2)+offset)/stride);if(index>=0&&index<bins.length)bins[index]++}
+  let total=0
+  for(const v of bins)total+=v*v
+  return total
+ }
+ const baseline=score(0);let best=baseline,angle=0
+ for(let a=-6;a<=6;a++){if(!a)continue;const s=score(a);if(s>best){best=s;angle=a}}
+ return Math.abs(angle)===6||best<baseline*1.12?0:angle
+}
+
+// Tight handwriting often has much less whitespace than printed rows. Keep
+// every foreground band, refuse ambiguous columns and limit padding to the
+// actual inter-line whitespace. Never discard punctuation or a clipped line.
+export function compactBoardRows(rgba,width,height){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width*height>2200*2200||rgba.length!==width*height*4)return []
+ const groups=[],gap=Math.max(2,Math.round(height*.003)),minInk=Math.max(2,Math.round(width*.002))
+ let first=-1,last=-1
+ for(let y=0;y<height;y++){
+  let ink=0
+  for(let x=0;x<width;x++)if(rgba[(y*width+x)*4]<128)ink++
+  if(ink<minInk)continue
+  if(first<0||y-last>gap){if(first>=0)groups.push([first,last]);first=y}
+  last=y
+ }
+ if(first>=0)groups.push([first,last])
+ if(groups.length<2||groups.length>12)return []
+ const boxes=[]
+ for(const [top,bottom] of groups){
+  const h=bottom-top+1
+  if(h<7||h>height*.30)return []
+  let left=width,right=-1
+  for(let y=top;y<=bottom;y++)for(let x=0;x<width;x++)if(rgba[(y*width+x)*4]<128){left=Math.min(left,x);right=Math.max(right,x)}
+  if(right-left+1<h*.65||right-left+1>width*.92&&h<height*.018)return []
+  boxes.push({left,right,top,bottom,h})
+ }
+ const typical=boxes.map(b=>b.h).sort((a,b)=>a-b)[Math.floor(boxes.length/2)]
+ for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++)if(Math.max(boxes[i].left-boxes[j].right,boxes[j].left-boxes[i].right)>typical*3)return []
+ return boxes.map((box,i)=>{
+  const pad=Math.max(8,Math.round(box.h*.2))
+  const y=Math.max(0,box.top-pad,i?Math.floor((boxes[i-1].bottom+box.top)/2)+1:0)
+  const end=Math.min(height,box.bottom+pad+1,i+1<boxes.length?Math.floor((box.bottom+boxes[i+1].top)/2)+1:height)
+  const x=Math.max(0,box.left-pad)
+  return {x,y,width:Math.min(width,box.right+pad+1)-x,height:end-y}
+ })
+}

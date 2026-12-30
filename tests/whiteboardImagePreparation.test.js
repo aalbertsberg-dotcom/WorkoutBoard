@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {boardScanDimensions,boardCropRect,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows,boardLineRasterDimensions} from '../src/whiteboardImagePreparation.js'
+import {boardScanDimensions,boardCropRect,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows,boardLineRasterDimensions,binarizeBoardAlternative,estimateBoardSkew,compactBoardRows} from '../src/whiteboardImagePreparation.js'
 test('photo scaling stays bounded and preserves proportions',()=>{
  assert.deepEqual(boardScanDimensions(600,400),{width:1200,height:800})
  assert.deepEqual(boardScanDimensions(4000,2000),{width:2200,height:1100})
@@ -73,4 +73,44 @@ test('raw line raster enlarges small writing proportionally and adds a bounded w
  assert.equal(wide.contentWidth,2200);assert.equal(wide.contentHeight,20)
  assert.ok(wide.width<=2240&&wide.height<=2240)
  assert.throws(()=>boardLineRasterDimensions(0,10),/Invalid/)
+})
+
+
+test('binary alternative separates dark ink without rewriting blank or unsuitable input',()=>{
+ const w=120,h=80,rgba=new Uint8ClampedArray(w*h*4)
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const value=x>10&&x<100&&y>25&&y<35?65:235+Math.floor(x/25)
+  rgba.set([value,value,value,255],(y*w+x)*4)
+ }
+ assert.equal(binarizeBoardAlternative(rgba,w,h),true)
+ assert.equal(rgba[(30*w+30)*4],0)
+ assert.equal(rgba[(10*w+30)*4],255)
+ assert.equal(rgba[3],255)
+ for(const value of [25,240]){
+  const blank=new Uint8ClampedArray(w*h*4).fill(value),before=blank.slice()
+  assert.equal(binarizeBoardAlternative(blank,w,h),false);assert.deepEqual(blank,before)
+ }
+})
+
+test('small skew is estimated from slanted bands and blank layouts are not rotated',()=>{
+ const w=420,h=270,rgba=new Uint8ClampedArray(w*h*4).fill(255)
+ for(const center of [55,115,175,225])for(let x=40;x<380;x++){
+  if(x%24>19)continue
+  const y=Math.round(center+(x-w/2)*Math.tan(4*Math.PI/180))
+  for(let dy=-4;dy<=4;dy++)rgba[(y+dy)*w*4+x*4]=0
+ }
+ assert.ok(Math.abs(estimateBoardSkew(rgba,w,h)-4)<=1)
+ assert.equal(estimateBoardSkew(new Uint8ClampedArray(w*h*4).fill(255),w,h),0)
+})
+
+test('compact line boxes preserve closely spaced rows without overlapping or clipping',()=>{
+ const w=400,h=250,rgba=new Uint8ClampedArray(w*h*4).fill(255)
+ const ink=(x0,y0,x1,y1)=>{for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)rgba[(y*w+x)*4]=0}
+ ink(25,30,325,61);ink(30,69,340,99);ink(40,108,250,139);ink(70,153,220,181)
+ const before=rgba.slice(),boxes=compactBoardRows(rgba,w,h)
+ assert.equal(boxes.length,4)
+ for(let i=0;i<boxes.length-1;i++)assert.ok(boxes[i].y+boxes[i].height<=boxes[i+1].y)
+ assert.ok(boxes[0].y<=30&&boxes[0].y+boxes[0].height>=61)
+ assert.ok(boxes[1].y<=69&&boxes[1].y+boxes[1].height>=99)
+ assert.deepEqual(rgba,before)
 })

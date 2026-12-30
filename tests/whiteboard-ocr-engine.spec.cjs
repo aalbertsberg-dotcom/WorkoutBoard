@@ -68,3 +68,16 @@ test('Private local OCR input uses the actual engine without external requests o
  await expect(page.locator('#result')).toHaveValue('Reviewed local transcription')
  expect(external).toEqual([])
 })
+
+
+test('Actual OCR keeps ordered handwritten rows on a tilted shadowed synthetic board',async({page})=>{
+ test.setTimeout(120000)
+ await page.goto('/ocr-engine-probe.html')
+ await page.waitForFunction(()=>typeof window.runBoardOcrProbe==='function')
+ const result=await page.evaluate(()=>window.runBoardOcrProbe({native:false,enhanced:true,handwritten:true,skewed:true}))
+ expect(result.error,JSON.stringify(result)).toBeUndefined()
+ expect(result.text.toUpperCase().replace(/\s+/g,' ')).toMatch(/12\s+ROWS.*8\s+PUSH\s+UPS.*REST.*30/)
+ expect(result.preprocessedRead).toBe(true)
+ expect(result.rawText).toBeTruthy()
+ expect(result.progress.at(-1)).toBe(100)
+})

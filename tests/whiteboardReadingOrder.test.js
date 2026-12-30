@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {orderBoardRead,boardReadCandidate,chooseBoardRead,needsBoardLineRead,isFragmentedBoardRead,isUnreliableBoardRead} from '../src/whiteboardReadingOrder.js'
+import {orderBoardRead,boardReadCandidate,chooseBoardRead,needsBoardLineRead,isFragmentedBoardRead,isUnreliableBoardRead,choosePreparedBoardRead,needsExplicitBoardReview} from '../src/whiteboardReadingOrder.js'
 const line=(text,x0,y0,x1,y1)=>({text,bbox:{x0,y0,x1,y1}})
 const data=(text,lines,confidence=80)=>({text,confidence,blocks:[{paragraphs:[{lines}]}]})
 test('OCR geometry restores top to bottom single-column order and keeps wrapped text intact',()=>{
@@ -70,4 +70,19 @@ test('fragmented high-confidence garbage is flagged; numeric strength rows are n
  assert.equal(isUnreliableBoardRead(valid),false)
  assert.equal(chooseBoardRead(broken,valid).selected,valid)
  assert.equal(chooseBoardRead(valid,broken).selected,valid)
+})
+
+
+test('preprocessed reads require stronger confidence and similar coverage; repetitions are not synthesized',()=>{
+ const original=boardReadCandidate({text:'4 PULL UPS\n32 SWINGS',confidence:49},'original')
+ const longerNoise=boardReadCandidate({text:'4 PULL UPS 32 SWINGS MANY NOISY WORDS',confidence:51},'noise')
+ const improved=boardReadCandidate({text:'4 PULL UPS\n32 SWINGS',confidence:80},'binary')
+ const wrong=boardReadCandidate({text:'0 PULL UPS\n31 SWINGS',confidence:85},'other')
+ assert.equal(choosePreparedBoardRead(original,longerNoise),original)
+ assert.equal(choosePreparedBoardRead(original,improved),improved)
+ assert.equal(needsExplicitBoardReview(improved,[original,improved]),false)
+ assert.equal(needsExplicitBoardReview(improved,[wrong,improved]),true)
+ assert.equal(needsExplicitBoardReview(original,[original]),true)
+ assert.equal(isUnreliableBoardRead({...improved,requiresReview:true}),true)
+ assert.equal(original.text,'4 PULL UPS\n32 SWINGS')
 })
