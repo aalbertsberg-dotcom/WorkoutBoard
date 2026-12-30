@@ -1,4 +1,5 @@
 import {localDeletionRPC,requireLocalDeletionRPC} from './local-deletion-service-rpc.mjs'
+import {testTwoDeviceReplay} from './local-two-device-replay-acceptance.mjs'
 import {processDeletionNotice,createResendDeletionSender} from '../supabase/functions/_shared/accountDeletionNotice.mjs'
 // Registered account lifecycle, ONLY after the disposable guest gate passes.
 import assert from 'node:assert/strict'
@@ -185,6 +186,7 @@ export async function testRegisteredMemberErasure({sql}){
  assert.equal(sql("select count(*) from public.workset_content_reports where id="+q(reportCB)),'1')
  assert.equal(sql("select count(*) from public.workset_user_blocks where blocker_user_id="+q(c.user.id)+" and blocked_user_id="+q(peer)),'1')
  console.log('PASS detached restriction admin-only review, stale expiry rejection and lift; independent evidence and blocks preserved')
+ await testTwoDeviceReplay({owner:b,other:c})
  // A retired direct conversation must not accept new contact, even from
  // the surviving member. Test trigger itself via synthetic owner SQL.
  sql("do $retired$ begin begin insert into public.workset_chat_messages(id,chat_id,sender_user_id,body) values(gen_random_uuid(),"+q(direct)+","+q(peer)+",'Synthetic later message'); raise exception 'Retired conversation accepted new message'; exception when insufficient_privilege then null; end; end $retired$;")

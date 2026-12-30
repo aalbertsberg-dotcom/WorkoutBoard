@@ -70,6 +70,21 @@ begin
   then raise exception 'Moderation FK drift: %.%',e.table_name,e.column_name;end if;
  end loop;
 end $moderation_fk$;
+-- Hydration CAS uses actual authenticated PostgREST; replace only the
+-- previously empty ACL-test placeholder with the observed live shape.
+alter table public.hydration_entries
+ alter column id set default gen_random_uuid(),
+ add column user_id uuid not null references auth.users(id) on delete cascade,
+ add column entry_date date not null,
+ add column amount_oz numeric not null,
+ add column created_at timestamptz not null default now(),
+ add column updated_at timestamptz not null default now(),
+ add column deleted_at timestamptz;
+grant select,insert,update,delete on public.hydration_entries to authenticated;
+create policy hydration_entries_owner on public.hydration_entries for all to authenticated
+ using((select auth.uid())=user_id) with check((select auth.uid())=user_id);
+create policy workset_active_account_gate on public.hydration_entries as restrictive for all to authenticated
+ using((select workset_deletion_gate.current_account_active())) with check((select workset_deletion_gate.current_account_active()));
 -- Upload via real Storage API as guest. Exact local test bucket, owner folder
 -- and active account gate. Never use SQL to delete Storage metadata.
 insert into storage.buckets(id,name,public) values('workoutboard-progress','workoutboard-progress',false);

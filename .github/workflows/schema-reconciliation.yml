@@ -30,6 +30,8 @@ on:
       - 'scripts/*guest-deletion*.mjs'
       - 'scripts/local-guest-erasure-provider.mjs'
       - 'scripts/local-member-erasure-acceptance.mjs'
+      - 'scripts/local-two-device-replay-acceptance.mjs'
+      - 'src/offlineDiaryRevision.js'
       - 'tests/sql/local-guest-erasure-provider.sql'
       - 'supabase/functions/_shared/accountErasureWorker.mjs'
       - 'supabase/functions/_shared/restrictedErasureAdapter.mjs'
@@ -70,7 +72,7 @@ jobs:
           bash tests/sql/erasure-completion-race.sh
       - name: Validate exact historical backup retirement in disposable PostgreSQL
         env:
-          PGPASSWORD: postgres
+          PGPASSWORD: test-only
         run: |
           set -euo pipefail
           psql_cmd=(psql -X -h 127.0.0.1 -U postgres -d workset_test -v ON_ERROR_STOP=1)
