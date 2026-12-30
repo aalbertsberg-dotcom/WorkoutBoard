@@ -39,3 +39,10 @@ test('rejects modified signatures, malformed tokens and unavailable JWKS',async(
  assert.equal(await verify(token,{fetchImpl:async()=>({ok:false})}),false)
  assert.equal(await verify(token,{fetchImpl:async()=>({ok:true,json:async()=>({keys:[jwk,jwk]})})}),false)
 })
+
+test('rejection diagnostics contain only fixed reason codes, never token values',async()=>{
+ const reasons=[]
+ const token=await sign({repository_id:'not-the-repo'})
+ assert.equal(await verify(token,{onReject:reason=>reasons.push(reason)}),false)
+ assert.deepEqual(reasons,['claims_repository_id'])
+})

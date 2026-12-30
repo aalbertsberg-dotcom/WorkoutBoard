@@ -15,8 +15,11 @@ Deno.serve(async req=>{
  const workerHeader=req.headers.get("x-workset-github-oidc");
  const auth=req.headers.get("authorization")||"";
  if(req.headers.has("x-workset-alert-worker"))return output("unauthorized",401);
- const worker=workerHeader!==null&&auth==="Bearer "+anon&&await verifyScheduledWorker(workerHeader);
- if(workerHeader!==null&&!worker)return output("unauthorized",401);
+ const worker=workerHeader!==null&&auth==="Bearer "+anon&&await verifyScheduledWorker(workerHeader,{onReject:reason=>console.warn("report-worker identity denied: "+reason)});
+ if(workerHeader!==null&&!worker){
+  if(auth!=="Bearer "+anon)console.warn("report-worker identity denied: gateway_anon_mismatch");
+  return output("unauthorized",401);
+ }
  let report:string|null=null,caller:string|null=null;
  if(!worker){
   const jwt=auth.replace(/^Bearer\s+/i,"");
