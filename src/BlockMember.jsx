@@ -1,4 +1,4 @@
-import {useRef,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
 export function BlockMember({userId,peerId,peerName,onChanged,initialOpen=false}){
  const [open,setOpen]=useState(initialOpen),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
@@ -31,6 +31,7 @@ export function BlockedMembers({userId}){
   }catch{setMessage('Unable to load blocked members.')}
   finally{pending.current=false;setBusy(false)}
  }
+ useEffect(()=>{void load()},[userId])
  const unblock=async peerId=>{
   if(pending.current)return
   pending.current=true;setBusy(true);setMessage('')
@@ -42,5 +43,5 @@ export function BlockedMembers({userId}){
   }catch{setMessage('Could not confirm the unblock.')}
   finally{pending.current=false;setBusy(false)}
  }
- return <section className="simple-card" aria-label="Blocked members"><h3>Blocked members</h3><p className="helper-text">Unblocking restores access to prior conversations and relationships if the other member has not also blocked you.</p><button type="button" className="secondary-action" disabled={busy} onClick={load}>Load blocked members</button>{message&&<p role="status">{message}</p>}{rows&&<div>{rows.length?rows.map(r=><article key={r.blocked_user_id}><strong>{r.blocked_display_name||'WorkSet member'}</strong><p>Blocked {new Date(r.created_at).toLocaleDateString()}</p><button type="button" className="secondary-action" disabled={busy} onClick={()=>unblock(r.blocked_user_id)}>Unblock</button></article>):<p>No blocked members.</p>}</div>}</section>
+ return <section className="simple-card" aria-label="Blocked users"><h3>Blocked users</h3><p className="helper-text">Unblocking restores access to prior conversations and relationships if the other member has not also blocked you.</p><button type="button" className="secondary-action" disabled={busy} onClick={load}>{busy?'Loading…':'Refresh blocked users'}</button>{message&&<p role="status">{message}</p>}{rows&&<div>{rows.length?rows.map(r=><article key={r.blocked_user_id}><strong>{r.blocked_display_name||'WorkSet member'}</strong><p>Blocked {new Date(r.created_at).toLocaleDateString()}</p><button type="button" className="secondary-action" disabled={busy} onClick={()=>unblock(r.blocked_user_id)}>Unblock</button></article>):<p>No blocked members.</p>}</div>}</section>
 }

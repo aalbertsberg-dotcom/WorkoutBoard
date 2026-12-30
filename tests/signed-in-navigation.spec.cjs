@@ -8,7 +8,7 @@ async function expandTodayCompleted(page){
  if(!await sheet.isVisible())await pill.click()
  await expect(sheet).toBeVisible()
 }
-async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withTwoMinuteRest=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0,communityGeneratedIdentity=false,withUsernameInvite=false}={}){
+async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,withTwoMinuteRest=false,withUnstartedStrength=false,withAlternatingStrength=false,withStrengthSession=false,withOvernightWalk=false,withNotification=false,withChat=false,withSchedule=false,withTrackedPreview=false,withQuickWater=false,withRecoveredSession=false,withAdmin=false,withBatchH=false,newSignup=false,tourCompleted=false,withMissingMaxes=false,withCommunity=false,withGuest=false,seedAuthOnce=false,communityDelay=0,communityGeneratedIdentity=false,withUsernameInvite=false,initialCommunityOptIn=false}={}){
   await page.addInitScript(({user,newSignup,tourCompleted,withGuest,seedAuthOnce})=>{
     // The 4174 WebKit server deliberately uses same-origin mock API calls.
     // A real service worker would bypass Playwright's page routes once it
@@ -52,8 +52,9 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
   let chatRead=false
   const chatId='00000000-0000-4000-8000-000000000301'
   const peerId='00000000-0000-4000-8000-000000000302'
-  let communityOptIn=false,communityBlocked=false,communityBodyweight=false,communityRelationship='none'
+  let communityOptIn=initialCommunityOptIn,communityBlocked=false,communityBodyweight=false,communityRelationship='none'
   const communityActions=[]
+  const reportCalls=[]
   const communityWrites=[]
   const inviteEmails=[]
   const inviteFriendship='00000000-0000-4000-8000-000000000303'
@@ -362,8 +363,8 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
       if(communityDelay)await new Promise(resolve=>setTimeout(resolve,communityDelay))
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify(communityBlocked?[]:[{id:'community-test-post',user_id:peerId,display_name:communityGeneratedIdentity?'Andy':'Member',title:'Bench day',created_at:new Date().toISOString(),summary:{volume:100}}])});return
     }
-    if(withCommunity&&url.includes('/rpc/workset_report_content')){
-      const body=req.postDataJSON();expect(body.p_target).toBe('community-test-post');expect(body.p_expected_user).toBe(userId)
+    if((withCommunity||withChat)&&url.includes('/rpc/workset_report_content')){
+      const body=req.postDataJSON();expect(body.p_target).toBe(body.p_kind==='user'?peerId:body.p_kind==='message'?'message-1':'community-test-post');expect(body.p_expected_user).toBe(userId);reportCalls.push(body)
       await route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify('report-receipt')});return
     }
     if(withCommunity&&url.includes('/rpc/workset_set_user_block')){
@@ -411,7 +412,7 @@ async function signedIn(page,{withStartedWalk=false,withStartedStrength=false,wi
     // Fail immediately if a worker ever takes control of this fixture.
     expect(await page.evaluate(()=>Boolean(navigator.serviceWorker?.controller))).toBe(false)
   }
-  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites,inviteEmails,setRemoteBodyweight:value=>{communityBodyweight=value},communityActions,setCommunityRelationship:value=>{communityRelationship=value}}
+  return {workoutWrites,maxWrites,trackingWrites,versionWrites,communityWrites,cancelWrites,inviteEmails,reportCalls,setRemoteBodyweight:value=>{communityBodyweight=value},communityActions,setCommunityRelationship:value=>{communityRelationship=value}}
 }
 test('Real signed-in WorkSet navigates Today, Together, Plan, Board and Me without errors',async({page})=>{
   const errors=[]
@@ -1356,7 +1357,7 @@ test('Finishing an untracked strength workout opens a focused review before retu
   await expect(page.locator('.header-timer-live')).toHaveCount(0)
   await page.goBack()
   await expect(review).toBeVisible()
-  await review.getByRole('button',{name:'Done · back to Today'}).click()
+  await review.getByRole('button',{name:'Back to Today',exact:true}).click()
   await expect(review).toHaveCount(0)
   await expect(page.getByText('What are we doing today?',{exact:true})).toBeVisible()
 })
@@ -1551,7 +1552,7 @@ test('iPhone regression: populated notification thread opens and sends without a
  const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log('Browser exception:',e.message)})
  page.on('console',msg=>{if(msg.type()==='error')console.log('Browser console:',msg.text())})
  const activate=locator=>browserName==='webkit'?locator.tap():locator.click()
- await signedIn(page,{withChat:true})
+ const {reportCalls}=await signedIn(page,{withChat:true})
  const bell=page.getByRole('button',{name:/1 unread WorkSet notifications/})
  await expect(bell).toBeVisible()
  await activate(bell)
@@ -1560,6 +1561,16 @@ test('iPhone regression: populated notification thread opens and sends without a
  await expect(page.locator('.me-view-inbox')).toBeVisible()
  await expect(page.locator('.ws-chat-thread')).toBeVisible()
  await expect(page.locator('.ws-chat-messages')).toContainText('Hello from your teammate')
+ const message=page.locator('.ws-chat-bubble.theirs').first()
+ await expect(message.getByRole('button',{name:'Report member',exact:true})).toHaveCount(0)
+ await message.getByRole('button',{name:'Message actions'}).click()
+ const sheet=page.getByRole('dialog',{name:'Member profile'})
+ await sheet.getByRole('button',{name:'Report member',exact:true}).click()
+ await sheet.getByLabel('Reason').selectOption('spam')
+ await sheet.getByRole('button',{name:'Submit report'}).click()
+ await expect(sheet.getByRole('status')).toContainText('Report received')
+ expect(reportCalls).toHaveLength(1);expect(reportCalls[0].p_kind).toBe('user')
+ await sheet.getByRole('button',{name:'Close member profile'}).click()
  await page.getByPlaceholder('Write a message…').fill('Reply from browser')
  await page.getByRole('button',{name:'Send',exact:true}).click()
  await expect(page.locator('.ws-chat-messages')).toContainText('Reply from browser')
@@ -2479,7 +2490,7 @@ test('Admin moderation queue prioritizes pending reports and verifies decisions'
   if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers:moderationHeaders});return}
   const params=new URL(route.request().url()).searchParams
   const status=params.get('status')?.replace(/^eq\./,'')
-  expect(['pending','removed','dismissed']).toContain(status)
+  expect(['pending','removed','dismissed','reviewed']).toContain(status)
   const matching=rows.filter(r=>r.status===status).sort((a,b)=>status==='pending'?a.created_at.localeCompare(b.created_at):b.created_at.localeCompare(a.created_at))
   const offset=Number(params.get('offset')||0),limit=Number(params.get('limit')||25)
   const data=matching.slice(offset,offset+limit)
@@ -2498,8 +2509,8 @@ test('Admin moderation queue prioritizes pending reports and verifies decisions'
  await page.getByRole('button',{name:'Me',exact:true}).click()
  await page.getByRole('button',{name:/Administration/}).click()
  const queue=page.getByRole('region',{name:'Community moderation reports'})
- await queue.getByRole('button',{name:'Load reports'}).click()
  await expect(queue.getByText('Showing 1–25 of 27')).toBeVisible()
+ await expect(queue.getByLabel('27 pending reports')).toBeVisible()
  await expect(queue.getByText('Old resolved report',{exact:true})).toHaveCount(0)
  await queue.getByRole('button',{name:'Next',exact:true}).click()
  await expect(queue.getByText('Showing 26–27 of 27')).toBeVisible()
@@ -2531,6 +2542,19 @@ test('Admin moderation queue prioritizes pending reports and verifies decisions'
  await expect(queue.locator('article')).toHaveCount(0)
  await queue.getByRole('button',{name:'Load reports'}).click()
  await expect(queue.getByText('Showing 1–25 of 26')).toBeVisible()
+ rejectDecision=false
+ rows.unshift({id:'member-report',reported_user_id:'synthetic-member',content_kind:'user',reason:'harassment',evidence:'',created_at:'2025-12-31T00:00:00Z',status:'pending',resolved_at:null})
+ await queue.getByRole('button',{name:'Refresh reports'}).click()
+ const memberReport=queue.locator('article').filter({hasText:'Member · harassment'})
+ await expect(memberReport.getByRole('button',{name:'Remove reported content'})).toHaveCount(0)
+ await memberReport.getByRole('button',{name:'Mark reviewed'}).click()
+ await dialog.getByRole('button',{name:'Confirm',exact:true}).click()
+ await expect(queue.getByRole('status')).toContainText('Member report reviewed')
+ expect(calls.at(-1)).toMatchObject({p_report:'member-report',p_action:'reviewed'})
+ await queue.getByLabel('Report status').selectOption('reviewed')
+ await expect(memberReport).toBeVisible()
+ await expect(memberReport.getByRole('button',{name:'Remove reported content'})).toHaveCount(0)
+ await expect(memberReport.getByRole('button',{name:'Restrict posting for 7 days'})).toBeVisible()
 })
 
 test('Combined offline account access preserves local session and locks remote writes until verified',async({page})=>{
@@ -2732,8 +2756,14 @@ test('Batch A Community privacy syncs across settings and feed and moderation is
  await expect(profile.getByRole('button',{name:'Add Friend'})).toBeEnabled()
  await profile.getByRole('button',{name:'More member actions'}).click()
  await expect(profile.getByRole('button',{name:'Remove Friend'})).toHaveCount(0)
- await profile.getByRole('button',{name:'Report',exact:true}).click()
+ await profile.getByRole('button',{name:'Report post',exact:true}).click()
  await profile.getByLabel('Reason').selectOption('spam')
+ await profile.getByRole('button',{name:'Submit report'}).click()
+ await expect(profile.getByRole('status')).toContainText('Report received')
+ await profile.getByRole('button',{name:'← Member actions'}).click()
+ await profile.getByRole('button',{name:'More member actions'}).click()
+ await profile.getByRole('button',{name:'Report member',exact:true}).click()
+ await profile.getByLabel('Reason').selectOption('harassment')
  await profile.getByRole('button',{name:'Submit report'}).click()
  await expect(profile.getByRole('status')).toContainText('Report received')
  await profile.getByRole('button',{name:'← Member actions'}).click()
@@ -3313,7 +3343,8 @@ test('Community modal sends directly and reflects four relationship states witho
  await expect(modal.getByRole('button',{name:'Decline',exact:true})).toBeEnabled()
  await modal.getByRole('button',{name:'More member actions'}).click()
  await expect(modal.getByRole('button',{name:'Remove Friend'})).toHaveCount(0)
- await expect(modal.getByRole('button',{name:'Report',exact:true})).toHaveCount(0)
+ await expect(modal.getByRole('button',{name:'Report post',exact:true})).toHaveCount(0)
+ await expect(modal.getByRole('button',{name:'Report member',exact:true})).toBeVisible()
  await expect(modal.getByRole('button',{name:'Block',exact:true})).toBeVisible()
  await modal.getByRole('button',{name:'Accept',exact:true}).click()
  await expect(modal.getByRole('button',{name:'Friends',exact:true})).toBeDisabled()
@@ -3622,9 +3653,12 @@ test('Admin Back matches detail controls without overlapping header utilities or
   expect(geometry.actions.right).toBeLessThanOrEqual(geometry.viewport+1)
   expect(geometry.back.left).toBeGreaterThanOrEqual(geometry.header.left)
  }
+ await page.route(/\/rest\/v1\/rpc\/workset_admin_block_status$/,async route=>route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},body:JSON.stringify({outgoing:2,incoming:1})}))
  await page.locator('.admin-user-row').first().click()
+ await expect(page.getByRole('region',{name:'Read-only block status'})).toContainText('Blocked users: 2')
+ await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeLessThanOrEqual(5)
  await expect(page.getByRole('button',{name:'Request user deletion'})).toBeDisabled()
- await page.getByRole('button',{name:'← All users'}).click()
+ await back.click()
  await expect(page.getByRole('button',{name:'Load deletion requests'})).toBeDisabled()
  await back.click()
  await expect(page.locator('.app-header h1')).toHaveText('Me')
@@ -4165,4 +4199,101 @@ test('Sync Review opens the single conflict directly and keeps account with a pr
  },{userId,id})).toEqual({pending:0,saved:true})
  expect(writes).toBe(0)
  await expect(page.getByRole('heading',{name:'Settings & Account'})).toHaveCount(0)
+})
+
+test('P3.4–P3.6 member posting status, appeal and accurate privacy policy',async({page})=>{
+ await signedIn(page)
+ let calls=0
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+ await page.route(/\/rest\/v1\/rpc\/workset_posting_status$/,async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  expect(route.request().postDataJSON()).toEqual({p_report:null});calls++
+  return route.fulfill({status:200,contentType:'application/json',headers,body:JSON.stringify({restricted:true,expires_at:'2027-01-15T00:00:00Z'})})
+ })
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ const section=page.locator('[data-me-section="community"]')
+ await section.locator('.me-section-toggle').click()
+ await page.getByRole('button',{name:'Check posting status'}).click()
+ await expect(page.getByText(/Posting restricted until/)).toBeVisible()
+ expect(calls).toBe(1)
+ await expect(page.getByRole('link',{name:'Appeal a moderation decision'})).toHaveAttribute('href',/mailto:a\.aalbertsberg@gmail\.com/)
+ await page.goto('/privacy/index.html')
+ await expect(page.getByText(/In-app account deletion is not currently enabled/)).toBeVisible()
+ await expect(page.getByText(/Individual FatSecret nutrition records/)).toBeVisible()
+ await page.goto('/support/index.html')
+ await expect(page.getByRole('heading',{name:'Community safety and appeals'})).toBeVisible()
+})
+test('P3.4–P3.6 reviewed member report supports explicit restriction without account removal',async({page})=>{
+ await signedIn(page,{withAdmin:true})
+ const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info','Access-Control-Expose-Headers':'Content-Range'}
+ let calls=[]
+ const row={id:'reviewed-member-report',reported_user_id:'synthetic-member',content_kind:'user',reason:'harassment',evidence:'',created_at:'2026-12-20T12:00:00Z',status:'reviewed',resolved_at:'2026-12-20T13:00:00Z'}
+ await page.route(/\/rest\/v1\/workset_content_reports\?/,async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  const status=new URL(route.request().url()).searchParams.get('status')
+  const data=status==='eq.reviewed'?[row]:[]
+  return route.fulfill({status:200,contentType:'application/json',headers:{...headers,'Content-Range':data.length?'0-0/1':'*/0'},body:JSON.stringify(data)})
+ })
+ await page.route(/\/rest\/v1\/rpc\/workset_(restrict_reported_member|posting_status)$/,async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers})
+  const args=route.request().postDataJSON();calls.push(args);expect(args.p_report).toBe(row.id)
+  if(route.request().url().endsWith('workset_posting_status'))return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({restricted:false,expires_at:null})})
+  expect(args.p_expected_user).toBe(userId);expect(args.p_days).toBe(7)
+  return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify('2027-01-15T00:00:00Z')})
+ })
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Administration/}).click()
+ const queue=page.getByRole('region',{name:'Community moderation reports'})
+ await queue.getByLabel('Report status').selectOption('reviewed')
+ const article=queue.locator('article')
+ await expect(article.getByText('Account-level report; no content attached.')).toBeVisible()
+ await expect(article.getByRole('button',{name:'Remove reported content'})).toHaveCount(0)
+ await article.getByRole('button',{name:'Check current restriction'}).click()
+ await expect(queue.getByRole('status')).toContainText('No active posting restriction.')
+ await article.getByRole('button',{name:'Restrict posting for 7 days'}).click()
+ await page.getByRole('alertdialog',{name:'Confirm moderation decision'}).getByRole('button',{name:'Confirm',exact:true}).click()
+ await expect(queue.getByRole('status')).toContainText('Posting restricted until')
+ expect(calls).toHaveLength(2)
+})
+
+test('Finishing an untracked strength workout can skip Community once and Today exits summary',async({page})=>{
+ const {workoutWrites,communityWrites}=await signedIn(page,{withStartedStrength:true,withCommunity:true,initialCommunityOptIn:true})
+ let posts=0
+ await page.route(url=>url.pathname.endsWith('/rest/v1/community_activity'),async route=>{
+  if(route.request().method()!=='POST')return route.fallback()
+  posts++
+  return route.fulfill({status:201,headers:{'Access-Control-Allow-Origin':'*'},body:'[]'})
+ })
+ const choice=page.getByRole('checkbox',{name:/Post to Community/})
+ await expect(choice).toBeChecked()
+ await choice.uncheck()
+ await expect(choice).not.toBeChecked()
+ await page.getByRole('button',{name:'FINISH WORKOUT',exact:true}).click()
+ const review=page.getByRole('region',{name:'Workout summary'})
+ await expect(review).toBeVisible()
+ await expect(review.getByRole('button',{name:'Back to Today',exact:true})).toBeInViewport()
+ expect(workoutWrites).toHaveLength(1)
+ expect(posts).toBe(0);expect(communityWrites).toEqual([])
+ await page.getByRole('button',{name:'Today',exact:true}).click()
+ await expect(review).toHaveCount(0)
+ await expect(page.getByText('What are we doing today?',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Together',exact:true}).click()
+ await page.getByRole('button',{name:'Community',exact:true}).click()
+ await expect(page.getByRole('switch',{name:'Community sharing'})).toHaveAttribute('aria-checked','true')
+})
+test('Reporting and blocking a member: Blocked users has its own auto-loaded Settings section',async({page})=>{
+ await signedIn(page)
+ await page.route(url=>url.pathname.endsWith('/rest/v1/workset_user_blocks'),async route=>{
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}})
+  expect(route.request().method()).toBe('GET')
+  expect(new URL(route.request().url()).searchParams.get('blocker_user_id')).toBe('eq.'+userId)
+  return route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},body:JSON.stringify([{blocked_user_id:'synthetic-peer',blocked_display_name:'Synthetic blocked member',created_at:'2026-12-20T12:00:00Z'}])})
+ })
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ await page.locator('[data-me-section="blocked-users"] .me-section-toggle').click()
+ const list=page.getByRole('region',{name:'Blocked users'})
+ await expect(list.getByText('Synthetic blocked member')).toBeVisible()
+ await expect(list.getByRole('button',{name:'Unblock',exact:true})).toBeVisible()
 })

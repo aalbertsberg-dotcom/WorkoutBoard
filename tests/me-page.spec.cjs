@@ -386,12 +386,13 @@ test('iPhone regression: Settings menu cards share width, row height and label a
  await openMe(page)
  await openSettings(page)
  const rows=page.locator('.me-view-settings .me-section-group > .me-collapsible, .me-view-settings .me-section-group > .me-settings-link')
- await expect(rows).toHaveCount(8)
+ await expect(rows).toHaveCount(9)
  await expect(rows.filter({hasText:'Public username'})).toHaveCount(1)
+ await expect(rows.filter({hasText:'Blocked users'})).toHaveCount(1)
  const geometry=await rows.evaluateAll(items=>items.map(el=>{
   const box=el.getBoundingClientRect()
   const label=el.querySelector('.me-section-label').getBoundingClientRect()
-  return {x:box.x,width:box.width,height:box.height,y:box.y,labelX:label.x,labelRight:label.right,right:box.right}
+  return {title:el.querySelector('.me-section-label strong')?.textContent?.trim(),x:box.x,width:box.width,height:box.height,y:box.y,labelX:label.x,labelRight:label.right,right:box.right}
  }))
  for(const row of geometry){
   expect(Math.abs(row.x-geometry[0].x)).toBeLessThanOrEqual(1)
@@ -400,7 +401,9 @@ test('iPhone regression: Settings menu cards share width, row height and label a
   expect(row.labelRight).toBeLessThan(row.right)
   expect(row.height).toBeGreaterThanOrEqual(65)
  }
- const update=geometry[5],whatsNew=geometry[6]
+ const update=geometry.find(row=>row.title==='App updates'),whatsNew=geometry.find(row=>row.title==="What's New")
+ expect(update).toBeDefined()
+ expect(whatsNew).toBeDefined()
  expect(Math.abs(update.height-whatsNew.height)).toBeLessThanOrEqual(2)
  expect(Math.abs(whatsNew.y-update.y-update.height-8)).toBeLessThanOrEqual(2)
 })

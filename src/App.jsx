@@ -1,6 +1,6 @@
 import {profilePublicName,socialDisplayName,secondaryPublicHandle} from './publicIdentity.js'
 import {readFriendIdentities,friendIdentity} from './friendIdentities.js'
-import {communityDiagnosticMessage} from './communityWorkoutShare.js'
+import {communityDiagnosticMessage,communityCompletionConsent} from './communityWorkoutShare.js'
 import UsernameFriendPanel from './UsernameFriendPanel.jsx'
 import {useInitialUsername} from './useInitialUsername.js'
 import {clearLocalAccess,revokeRemoteAccess} from './localAccountAccess.js'
@@ -29,6 +29,7 @@ import {signupTourMetadata} from './welcomeTourRules.js'
 import ProgramGroups from './ProgramGroups.jsx'
 import {useTeamProgressPublisher} from './useTeamProgressPublisher.js'
 import InboxBell from './InboxBell.jsx'
+import MemberProfileSheet from './MemberProfileSheet.jsx'
 import {attemptWorksetInviteEmail} from './inviteDelivery.js'
 import LiveSessionRecaps from './LiveSessionRecaps.jsx'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -1315,6 +1316,13 @@ function App() {
   const [nutritionStartView,setNutritionStartView]=useState('log')
   const [profile,setProfile] = useState(null)
   const [communityShareResult,setCommunityShareResult]=useState(null)
+  const [sharedTextNotice,setSharedTextNotice]=useState(null)
+  useEffect(()=>{
+    const owner=session?.user?.id
+    const listener=e=>{if(owner&&e.detail?.userId===owner)setSharedTextNotice(e.detail)}
+    window.addEventListener('workset:shared-text-withheld',listener)
+    return()=>window.removeEventListener('workset:shared-text-withheld',listener)
+  },[session?.user?.id])
   useEffect(()=>{
     const owner=session?.user?.id
     const listener=e=>{if(owner&&e.detail?.userId===owner)setCommunityShareResult(e.detail)}
@@ -1393,6 +1401,8 @@ function App() {
   const [friendMessage,setFriendMessage] = useState('')
   const [friendInviteAddress,setFriendInviteAddress] = useState('')
   const [friendManageOpen,setFriendManageOpen] = useState(false)
+  const [friendProfile,setFriendProfile]=useState(null)
+  useEffect(()=>setFriendProfile(null),[session?.user?.id])
   const [managedAthletes,setManagedAthletes] = useState([])
   const [selectedManagedAthleteIds,setSelectedManagedAthleteIds] = useState([])
   const [managedAthleteEditorOpen,setManagedAthleteEditorOpen] = useState(false)
@@ -1480,6 +1490,8 @@ function App() {
   },[session?.user?.id])
   const [conditioningOpen,setConditioningOpen] = useState(false)
   const [completionSummary,setCompletionSummary] = useState(null)
+  const completionBackRef=useRef(false)
+  completionBackRef.current=activeTab==='today'&&Boolean(completionSummary)
   useEffect(()=>{if(completionSummary&&activeTab==='today')window.scrollTo({top:0,behavior:'auto'})},[completionSummary,activeTab])
   const [baselineFinishReview,setBaselineFinishReview] = useState(null)
   const [extraWorkoutOpen,setExtraWorkoutOpen] = useState(false)
@@ -1601,6 +1613,8 @@ function App() {
   }
 
   const navigateBack = () => {
+    if(activeTab==='admin'&&!window.dispatchEvent(new Event('workset-admin-back',{cancelable:true})))return
+    if(activeTab==='today'&&completionSummary){openToday();return}
     const depth=Number(window.history.state?.worksetDepth??appNavDepth??0)
     if(depth>0){
       window.history.back()
@@ -1639,9 +1653,7 @@ function App() {
         setPlannedBackCancelRequest(v=>v+1)
         break
       case 'close-completion':
-        if(completionSummary?.returnToTogether)navigateTo('together',{replace:true})
-        setCompletionSummary(null)
-        setBaselineFinishReview(null)
+        openToday()
         break
       case 'close-overlay':
         setExtraWorkoutOpen(false)
@@ -1777,6 +1789,12 @@ function App() {
       }
       if(nextDayPreviewRef.current && next?.todayView!=='program'){
         setNextDayPreviewOpen(false)
+      }
+      if(completionBackRef.current){
+        setCompletionSummary(null);setBaselineFinishReview(null)
+        const url=new URL(window.location.href);url.hash=''
+        window.history.replaceState({...next,worksetApp:true,tab:'today',worksetWorkout:false,workoutId:null,todayView:'chooser',todayOverlay:null},'',url.toString())
+        setActiveTab('today');setAppNavDepth(Number(next?.worksetDepth||0));window.scrollTo({top:0,left:0,behavior:'auto'});return
       }
       if(!next?.worksetApp)return
       setActiveTab(next.tab||'today')
@@ -2952,6 +2970,7 @@ function App() {
 
   const openToday = () => {
     const go=()=>{
+      setCompletionSummary(null);setBaselineFinishReview(null)
       setNextDayPreviewOpen(false)
       setProgramPreviewChoiceKey('')
       setExtraWorkoutOpen(false)
@@ -3347,11 +3366,13 @@ function App() {
     const changed=e=>{
       if(e.detail?.userId!==session?.user?.id)return
       const peer=e.detail.peerId
-      if(e.detail.blocked){setFriends(rows=>rows.filter(r=>r.user_id!==peer));setIncomingFriendRequests(rows=>rows.filter(r=>r.user_id!==peer));setOutgoingFriendRequests(rows=>rows.filter(r=>r.user_id!==peer));setSelectedFriendIds(ids=>ids.filter(id=>id!==peer))}
+      if(e.detail.blocked||e.detail.removed)setFriendProfile(null)
+      if(e.detail.blocked||e.detail.removed){setFriends(rows=>rows.filter(r=>r.user_id!==peer));setIncomingFriendRequests(rows=>rows.filter(r=>r.user_id!==peer));setOutgoingFriendRequests(rows=>rows.filter(r=>r.user_id!==peer));setSelectedFriendIds(ids=>ids.filter(id=>id!==peer))}
       void refreshFriends()
     }
     window.addEventListener('workset:block-changed',changed)
-    return()=>window.removeEventListener('workset:block-changed',changed)
+    window.addEventListener('workset:friends-changed',changed)
+    return()=>{window.removeEventListener('workset:block-changed',changed);window.removeEventListener('workset:friends-changed',changed)}
   },[session?.user?.id])
 
   const requestWorksetFriend = async () => {
@@ -3680,6 +3701,8 @@ function App() {
       setClassicReview(null);setLog(next);setSaveState(choice==='device'?'Saved draft — tap Save draft or Finish':'Saved')
     }catch(error){setSaveState(error.message)}
   }
+  const [skipClassicCommunity,setSkipClassicCommunity]=useState(false)
+  useEffect(()=>setSkipClassicCommunity(false),[classicKey])
   const saveWorkout = async (complete=false) => {
     if(!session?.user||classicSaveLock.current||erasedOnDevice(session.user.id))return null
     const owner=session.user.id,draft=classicDraftRef.current
@@ -3709,8 +3732,9 @@ function App() {
     }
     if(erasedOnDevice(owner)||activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
 
-    if (complete && durableSession && profile?.community_opt_in) {
-      try{await supabase.from('community_activity').upsert({
+    let communityUnconfirmed=false
+    if (complete && durableSession && communityCompletionConsent(session.user,profile,!skipClassicCommunity)) {
+      try{const {error}=await supabase.from('community_activity').upsert({
         user_id:session.user.id,
         training_session_id:durableSession.id,
         display_name:profilePublicName(profile)||'Member',
@@ -3726,7 +3750,7 @@ function App() {
           estimated_1rm:workoutMetrics.estimated1rm || null,
           bodyweight:profile?.community_share_bodyweight ? (Number(payload.bodyweight || 0) || null) : null
         }
-      },{onConflict:'training_session_id'})}catch{/* optional sharing */}
+      },{onConflict:'training_session_id'});communityUnconfirmed=!!error}catch{communityUnconfirmed=true}
     }
 
     if(erasedOnDevice(owner)||activeOneRmUserRef.current!==owner||classicDraftRef.current!==draft)return null
@@ -3736,7 +3760,7 @@ function App() {
     try{localStorage.setItem(classicKey,JSON.stringify(classicDraftEnvelope(draft.base,retained,newer)))}catch{}
     setLog(retained)
     setHistory(rows => [data,...rows.filter(row => row.id !== data.id && !(row.program === workoutProgram.dbName && row.week === week && row.lift === lift))])
-    setSaveState(newer?'Saved draft — newer edits retained':'Saved')
+    setSaveState(newer?'Saved draft — newer edits retained':result.data?.shared_text_withheld?'Saved privately — shared workout text withheld':communityUnconfirmed?'Saved privately — Community post not confirmed':'Saved')
     return newer?null:{...data,durableSession}
     }catch(error){if(classicDraftRef.current===draft)setSaveState('Saved draft — server save not confirmed');return null}
     finally{classicSaveLock.current=false}
@@ -4217,8 +4241,12 @@ function App() {
 
   const saveTogetherNote = async value => {
     if (!activeSession || activeSession.host_user_id !== session?.user?.id || activeSession.session_note === undefined) return
-    await supabase.from('shared_sessions').update({session_note:value}).eq('id',activeSession.id)
-    await refreshTogether(activeSession.id)
+    const owner=session.user.id,id=activeSession.id
+    const {error}=await supabase.from('shared_sessions').update({session_note:value}).eq('id',id)
+    if(activeOneRmUserRef.current!==owner)return
+    if(error){setTogetherMessage(error.code==='22023'?'This shared note cannot be published. Please revise it.':'Shared note save not confirmed. Your text remains available to edit.');return}
+    setTogetherMessage('')
+    await refreshTogether(id)
   }
 
   const endTogetherSession = async () => {
@@ -4383,6 +4411,7 @@ function App() {
           completionSummary ? (
             <section className="page-section completion-review-page" aria-label="Workout summary"><section className="workout-complete-summary">
                 <div className="completion-review-heading"><div className="completion-check">✓</div><span className="completion-save-badge" role="status">{completionSummary.offline?"Saved on device · waiting to sync":completionSummary.legacyOnly?"Saved to original workout log":"Workout saved"}</span></div>
+                <button type="button" className="secondary-action completion-back-top" onClick={openToday}>Back to Today</button>
                 <div><span className="card-label">WORKOUT COMPLETE · SUMMARY</span><h2>{completionSummary.title||'Workout complete'}</h2><p>{completionSummary.program||trackedProgramsInfo.find(x=>x.key===plannedToday?.workout?.tracking_program_key)?.name||trackedTodayInfo?.name||'Workout'}</p></div>
                 {completionSummary.outdoor?<div className="completion-outdoor-summary">
                   {completionSummary.outdoor.routeAvailable&&completionSummary.outdoor.points?.length>1&&<RouteMap points={completionSummary.outdoor.points} compact/>}
@@ -4411,6 +4440,7 @@ function App() {
                   <div><span>Volume</span><strong>{Number(completionSummary.volume||0).toLocaleString()} lb</strong></div>
                 </div>:null}
                 {communityShareResult?.userId===session.user.id&&communityShareResult?.sessionId===completionSummary.trainingSessionId&&communityShareResult.outcome==='unconfirmed'&&<p className="helper-text" role="status">Workout saved privately. The Community post could not be confirmed. {communityDiagnosticMessage(communityShareResult.diagnostic)}</p>}
+                {sharedTextNotice?.userId===session.user.id&&sharedTextNotice?.sessionId===completionSummary.trainingSessionId&&<p className="helper-text" role="status">Workout saved privately. The shared workout details were withheld because some text could not be published.</p>}
                 <WorkoutExport key={completionSummary.trainingSessionId||'completed'} row={completionSummary}/>
                 <WorkoutFeeling key={session.user.id+':'+completionSummary.trainingSessionId} userId={session.user.id} sessionId={completionSummary.trainingSessionId}/>
                 <CompletionReviewDetails summary={completionSummary}/>
@@ -4447,7 +4477,7 @@ function App() {
                   <small className="baseline-history-note">The actual test sets stay in workout history so you can always see where each estimate came from.</small>
                 </section>}
                 <div className="completion-review-actions">
-                  <button type="button" className="primary-action" onClick={()=>{const together=completionSummary.returnToTogether;setCompletionSummary(null);setBaselineFinishReview(null);if(together){navigateTo('together',{replace:true})}else{window.scrollTo({top:0,behavior:'auto'})}}}>{completionSummary.returnToTogether?'Return to Together':'Done · back to Today'}</button>
+                  <button type="button" className="primary-action" onClick={openToday}>Done · back to Today</button>
                   {completionSummary.trainingSessionId&&!completionSummary.offline&&<button type="button" className="secondary-action" onClick={()=>openHistory(completionSummary.trainingSessionId,true,true)}>Edit workout</button>}
                   {completionSummary.offline&&<><p className="helper-text">Your completed workout is saved on this device and is visible in Workout History while waiting to sync.</p><button type="button" className="secondary-action" onClick={()=>window.dispatchEvent(new Event('workset:retry-offline-sync'))}>Retry sync</button></>}
                   {completionSummary.trainingSessionId&&<button type="button" className="secondary-action" onClick={()=>openHistory(completionSummary.trainingSessionId,false,true)}>View saved workout</button>}
@@ -4914,6 +4944,7 @@ function App() {
               <div><button type="button" className="secondary-action" onClick={()=>setClassicCancelConfirm(false)} disabled={classicCancelling}>Keep workout</button><button type="button" className="danger-action" onClick={cancelClassicWorkout} disabled={classicCancelling}>{classicCancelling?'Cancelling…':'Yes, cancel'}</button></div>
             </section></DialogPortal>}
             <div className="finish-wrap">
+              {profile?.community_opt_in===true&&<label className="finish-community-choice"><input type="checkbox" checked={!skipClassicCommunity} disabled={classicCancelling||saveState==='Saving…'} onChange={e=>setSkipClassicCommunity(!e.target.checked)}/> Post to Community <small>Only for this workout</small></label>}
               <button className={'finish ' + (log.complete ? 'done' : '')} onClick={finishWorkout} disabled={classicCancelling}>
                 {log.complete ? '✓ WORKOUT FINISHED' : sharedWorkoutActive ? 'FINISH MY SHARED WORKOUT' : 'FINISH WORKOUT'}
               </button>
@@ -4995,12 +5026,11 @@ function App() {
                   <p className="helper-text">Friends have their own Workset account. Select who you're training with and Workset will invite them when you start.</p>
 
                   {friends.length>0?<div className="together-partner-chips friend-chips">
-                    {friends.map(friend=><button
+                    {friends.map(friend=><div className="friend-chip-with-menu" key={friend.user_id}><button
                       type="button"
-                      key={friend.user_id}
                       className={selectedFriendIds.includes(friend.user_id)?'selected':''}
                       onClick={()=>setSelectedFriendIds(ids=>ids.includes(friend.user_id)?ids.filter(id=>id!==friend.user_id):[...ids,friend.user_id])}
-                    ><strong>{friend.display_name}</strong>{secondaryPublicHandle(friend.display_name,friend.username)&&<small>{secondaryPublicHandle(friend.display_name,friend.username)}</small>}<span>{selectedFriendIds.includes(friend.user_id)?'Training with you':'Friend'}</span></button>)}
+                    ><strong>{friend.display_name}</strong>{secondaryPublicHandle(friend.display_name,friend.username)&&<small>{secondaryPublicHandle(friend.display_name,friend.username)}</small>}<span>{selectedFriendIds.includes(friend.user_id)?'Training with you':'Friend'}</span></button><button type="button" className="member-menu-trigger" aria-label={'More actions for '+friend.display_name} onClick={()=>setFriendProfile(friend)}>⋮</button></div>)}
                   </div>:<p className="helper-text">No Workset friends yet. Add someone by their exact username or email.</p>}
 
                   {friendAddOpen&&<div className="friend-add-panel">
@@ -5024,8 +5054,9 @@ function App() {
 
                   {friends.length>0&&<button type="button" className="together-manage-link" onClick={()=>setFriendManageOpen(v=>!v)}>{friendManageOpen?'Close friend management':'Manage friends'}</button>}
                   {friendManageOpen&&friends.length>0&&<div className="together-partner-manage-list">
-                    {friends.map(friend=><div key={friend.user_id}><span>{friend.display_name}</span><div><button type="button" className="danger-lite" onClick={()=>removeWorksetFriend(friend)}>Remove</button></div></div>)}
+                    {friends.map(friend=><div key={friend.user_id}><span>{friend.display_name}</span><div><button type="button" className="member-menu-trigger" aria-label={'More actions for '+friend.display_name} onClick={()=>setFriendProfile(friend)}>⋮</button></div></div>)}
                   </div>}
+                  {friendProfile&&<MemberProfileSheet key={session.user.id+':'+friendProfile.user_id} userId={session.user.id} peer={friendProfile} isFriend={friends.some(f=>f.user_id===friendProfile.user_id)} onClose={()=>setFriendProfile(null)} onMessage={chatId=>{setFriendProfile(null);openMeInbox({view:'messages',chatId})}}/>}
                   <button type="button" className="wide-button together-groups-link" onClick={()=>setTogetherView('community')}>My Team · Follow program progress ›</button>
                 </section>
 

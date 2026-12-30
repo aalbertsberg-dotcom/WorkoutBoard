@@ -24,7 +24,7 @@ test('cohort activity looks up only shared posts for this exact program',()=>{
 test('new community posts carry actual finish timestamps and workout weeks',()=>{
   const runner=read('src/productFeatures.jsx')
   const app=read('src/App.jsx')
-  assert.match(runner,/communityConsent:communityCompletionConsent\(communityUser,communityProfile\)/)
+  assert.match(runner,/communityConsent:communityCompletionConsent\(communityUser,communityProfile,!skipCommunity\)/)
   assert.match(runner,/week:planned.source_week\|\|null/)
   assert.match(runner,/completed_at:now/)
   const completed='2026-12-20T15:00:00Z'
@@ -36,7 +36,7 @@ test('new community posts carry actual finish timestamps and workout weeks',()=>
   assert.equal(post.summary.week,4)
   assert.equal(post.summary.completed_at,completed)
   assert.equal(communityCompletionPost(row,{...profile,community_opt_in:false},{bodyweight:false},plan),null)
-  assert.match(app,/if \(complete && durableSession && profile\?\.community_opt_in\)/)
+  assert.match(app,/if \(complete && durableSession && communityCompletionConsent\(session.user,profile,!skipClassicCommunity\)\)/)
   assert.match(app,/program_key:'classic:'\+workoutProgramId/)
   assert.match(app,/week,\s+completed_at:now/)
 })
