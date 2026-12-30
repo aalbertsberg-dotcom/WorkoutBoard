@@ -1,0 +1,84 @@
+name: WorkSet temporary Intel iOS validation
+
+# Owner-approved fallback for PR #197 only. No signing or distribution.
+# The normal macos-15 workflow and signed TestFlight workflow are unchanged.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/ios-intel-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workset-intel-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  intel-ios:
+    name: ios Intel native compile (no release)
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.number == 197 &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'release/coordinated-ios-readiness') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/release/coordinated-ios-readiness')
+    runs-on: macos-15-intel
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Confirm Intel macOS validation environment
+        run: |
+          test "$(uname -m)" = x86_64
+          sw_vers
+          xcodebuild -version
+      - name: Install dependencies
+        run: npm ci
+      - name: Shared regression tests
+        run: npm test
+      - name: Compile web assets for native validation
+        run: npm run build:native
+        env:
+          WORKSET_NATIVE_BUILD: 'true'
+          WORKSET_ANDROID_OCR_PROBE: 'false'
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_workset_native_validation_only
+          VITE_PUBLIC_APP_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+      - name: Inventory lockfile-pinned iOS required-reason API candidates
+        run: python3 scripts/audit-ios-required-reasons.py
+      - name: Generate iOS wrapper and sync plugins
+        run: |
+          # cap add generates the Xcode project before attempting CocoaPods sync.
+          # If the CDN is temporarily unavailable, retry sync without recreating
+          # the generated project. Preserve failures for incomplete scaffolding.
+          if ! npx cap add ios; then
+            test -f ios/App/App.xcodeproj/project.pbxproj
+            test -f ios/App/Podfile
+          fi
+          for attempt in 1 2 3; do
+            if npx cap sync ios; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::iOS dependency synchronization failed after three attempts"
+              exit 1
+            fi
+            echo "::warning::iOS sync failed; retrying after $((attempt * 20)) seconds"
+            sleep "$((attempt * 20))"
+          done
+          bash scripts/configure-ios.sh
+      - name: Compile unsigned iOS simulator
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/WorkSet-iOS" CODE_SIGNING_ALLOWED=NO build
+      - name: Verify compiled iOS privacy manifest and SDK inventory
+        run: python3 scripts/verify-ios-privacy.py "$RUNNER_TEMP/WorkSet-iOS/Build/Products/Debug-iphonesimulator/App.app"
