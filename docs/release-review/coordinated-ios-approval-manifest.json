@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "prepared": "2026-12-30",
+  "pr": 197,
+  "source_commit": "5a60a28dd6032682cb0ebebc90b646ee814d3fdc",
+  "production": {
+    "version": "2.16.43",
+    "build": "7749de70",
+    "deletion_rpc_count": 18,
+    "deletion_rpc_enabled": 0,
+    "deletion_fingerprint": "8208eedaaf4eb5402cc2ef1c5c4e4720",
+    "held_testflight": "2.16.27 (8)"
+  },
+  "proposed_ios": {
+    "marketing_version": "2.16.44",
+    "bundle_build": "9",
+    "status": "proposed, not reserved; confirm App Store Connect availability and pin signed workflow before authorization",
+    "runner": "macos-15"
+  },
+  "activation_authorized": false,
+  "upload_authorized": false,
+  "files": [
+    {
+      "path": "docs/release-review/guest-deletion-request-candidate.sql",
+      "git_blob_sha": "f0ae415369b73c25121bd2dc70c9cb95b43a6926",
+      "classification": "review candidate; dormant until approved"
+    },
+    {
+      "path": "docs/release-review/erasure-reference-verification-candidate.sql",
+      "git_blob_sha": "3edf8d8f5d0bebbfdc1090546b1e604ab182fb9d",
+      "classification": "review candidate; dormant until approved"
+    },
+    {
+      "path": "docs/release-review/erasure-worker-dispatch-candidate.sql",
+      "git_blob_sha": "5b9f43102e979b6744a8344d79001cccf3d2dfc0",
+      "classification": "review candidate; dormant until approved"
+    },
+    {
+      "path": "docs/release-review/deletion-request-notice-boundary-candidate.sql",
+      "git_blob_sha": "ec258dc23fcf38e65979594b0a5c2fdc60336d42",
+      "classification": "review candidate; dormant until approved"
+    },
+    {
+      "path": "docs/release-review/device-receipt-access-candidate.sql",
+      "git_blob_sha": "d05de0d72cae1612857983706c80a9b9b65415b1",
+      "classification": "review candidate; dormant until approved"
+    },
+    {
+      "path": "docs/release-review/detached-restriction-review-candidate.sql",
+      "git_blob_sha": "c70cfe830df6aa32345615eea9ca0be4421f2663",
+      "classification": "review candidate; dormant until approved"
+    },
+    {
+      "path": "docs/release-review/detached-restriction-review-preflight.sql",
+      "git_blob_sha": "6e5ae8b2d8b1d0a4da3333114c0a3ee7023c9917",
+      "classification": "read-only"
+    },
+    {
+      "path": "docs/release-review/historical-backup-retirement-candidate.sql",
+      "git_blob_sha": "be11bf2f9d9139197ed48e555f8e25789609f2c5",
+      "classification": "destructive; separate recovery evidence and approval required"
+    },
+    {
+      "path": "docs/release-review/historical-backup-retirement-preflight.sql",
+      "git_blob_sha": "fe98f3858629b6c131be5aae777356075bcba6be",
+      "classification": "read-only"
+    },
+    {
+      "path": "supabase/staging/functions/account-deletion/accountDeletionRequest.mjs",
+      "git_blob_sha": "f872cc16586847dad4d716fb66deff834303f22e",
+      "classification": "tested core; not production Edge deployment"
+    },
+    {
+      "path": "supabase/staging/functions/account-deletion/accountDeletionServiceAdapter.mjs",
+      "git_blob_sha": "5dd24e2173a228eee5a7f0a19d7cd1531bb6422f",
+      "classification": "tested core; not production Edge deployment"
+    },
+    {
+      "path": "supabase/staging/functions/account-deletion/guestDeletionRequest.mjs",
+      "git_blob_sha": "c3af6550fd41a40d06e95eff9572f3b7b78247d4",
+      "classification": "tested core; not production Edge deployment"
+    },
+    {
+      "path": "supabase/functions/_shared/accountErasureWorker.mjs",
+      "git_blob_sha": "70ea0347b5540c755c480e02eba437067fe46362",
+      "classification": "tested core; not production Edge deployment"
+    },
+    {
+      "path": "supabase/functions/_shared/restrictedErasureAdapter.mjs",
+      "git_blob_sha": "cfec732876566bdd7c2e4925885080abf4f14ab4",
+      "classification": "tested core; not production Edge deployment"
+    },
+    {
+      "path": "supabase/functions/_shared/accountDeletionNotice.mjs",
+      "git_blob_sha": "207550b188226b6d271069b5baf72f016ca3c740",
+      "classification": "tested core; not production Edge deployment"
+    }
+  ],
+  "required_before_approval": [
+    "actual encrypted production database and Storage backup; isolated restore; approved legacy disposition and retention",
+    "hosted request and fulfillment endpoints and client capability gate; exact narrow grant/trigger manifest; disabled-by-default verification and stop/recovery",
+    "controlled completion-notice mailbox verification",
+    "green exact-head CI; resolve original OCR image and physical sync acceptance scope",
+    "confirm signed version/build availability and actual App Store Connect configuration"
+  ]
+}

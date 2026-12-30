@@ -25,7 +25,7 @@ December 17, 2026. PR #144; issue #143 remains the release authority. This hando
 | --- | --- | --- |
 | Candidate revision | Exact tested Git SHA, version, backend and schema inventory | Pending consolidated build |
 | Community + erasure | All regression checks, live canonical deletion and cleanup of synthetic stage accounts, operator assigned | Live erasure retest outstanding |
-| Public URLs | Anonymous HTTPS access to support and privacy policy v1.0; correct contents and reciprocal links | Candidate source ready; live access not verified |
+| Public URLs | Anonymous HTTPS access to support and privacy policy v1.1, then accurately updated activation policy; correct contents and reciprocal links | Candidate source ready; live access not verified |
 | Review accounts | Verified sign-in, sample data and accessible social/deletion flows | Provision after target backend approval |
 | Screenshots | Genuine accepted iPhone captures and applicable iPad captures, asset validator and visual privacy review | Capture after acceptance |
 | iOS archive | Signed archive, actual SDK, device family, bundle ID, icon, entitlements and privacy manifest verification | Signed build pending |
@@ -35,3 +35,7 @@ December 17, 2026. PR #144; issue #143 remains the release authority. This hando
 | Public submission | Issue #143 evidence complete and explicit owner approval | Priority 9 |
 
 Do not mark Priority 6 production-ready or issue #143 complete just because this documentation exists. Preparation is complete once repository checks pass; actual release assets and declarations remain dependent on acceptance. No production rollout, uploads, account creation or App Store Connect writes are performed by this handoff.
+
+## Coordinated reviewer provisioning (not provisioned)
+
+Use dedicated non-admin synthetic identities: primary reviewer with sample workout/nutrition/history, companion for messaging and sharing, disposable deletion reviewer. No reuse of andy or existing testers. Provision only against final approved backend; verify access from signed candidate; credentials directly in App Store Connect only. Separate genuine anonymous account tests guest deletion. Preserve primary and companion while disposable account tests deletion. No real-user records in reviewer samples.

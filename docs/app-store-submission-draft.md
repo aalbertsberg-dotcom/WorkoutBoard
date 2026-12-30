@@ -1,6 +1,6 @@
 # WorkSet App Store submission — entry-ready candidate
 
-Updated December 17, 2026. Candidate baseline 2.16.17 (not a reserved release version). No App Store Connect fields changed. Verify all fields against the accepted signed build before submitting.
+Updated December 30, 2026. Accepted production baseline v2.16.43 build 7749de70. Proposed consolidated iOS candidate 2.16.44 (9), not assigned or reserved; verify build availability and pin signed workflow before approval. No App Store Connect fields changed. Verify all fields against the accepted signed build before submitting.
 
 ## Product page (English — US)
 
@@ -56,7 +56,7 @@ WorkSet is a fitness and nutrition tracker. A WorkSet account is required for ac
 
 Today: start a workout, enter sets/reps/weights, complete it and view the result. Plan: browse a program and its scheduled workouts. Food & Water: search foods and log food or water. Progress: inspect the workout history and training trends.
 
-Together: use the supplied connected test member to review messaging and optional community sharing. Report a received message or community post using Report; block a member using Block member. Me → Settings & Account contains the blocked members list and Community & Support guidance. Reports are reviewed by authorized moderators.
+Together: use the supplied connected test member to review messaging and optional community sharing. Use a message's three-dot menu for Report message or Report member; use the member profile for Block member. Me → Settings & Account → Blocked users shows blocked members; Community & Support explains posting status and appeals. Reports are reviewed by authorized moderators.
 
 Me → Settings & Account → Account & Security contains the privacy policy and account deletion controls. Use the separate disposable review account for testing permanent deletion. The recovery option suspends access with a 30-day recovery period; the immediate option initiates irreversible processing. Private workouts remain private unless deliberately shared.
 
@@ -75,3 +75,5 @@ Six genuine app screenshots following docs/app-store-screenshot-capture.md; no m
 ## Release gate
 
 Issue #143 and the release checklist remain controlling. Resolve live community/erasure acceptance, operational deletion and mail, privacy publication, physical tests, archive verification, review-account access and owner approval before public submission. App Store Connect writes, release version bump, production deployment and TestFlight upload remain separate authorized steps.
+
+December 30 review note gate: only describe deletion controls as available after actual activation and acceptance. Verified members may choose recovery or immediate processing; passwordless guests must be able to request permanent deletion without email/password upgrade. No reviewer account creation, public submission, upload, pricing, or territory changes authorized by this draft.
