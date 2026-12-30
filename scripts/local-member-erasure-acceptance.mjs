@@ -80,6 +80,16 @@ export async function testRegisteredMemberErasure({sql}){
   assert.equal(denied.data?.code,'42501','Restriction must deny at the database authorization boundary')
  }
  console.log('PASS username actions denied after moderation restriction; existing handles retained for erasure checks')
+ // C is a synthetic, verified administrator solely for the scoped review.
+ sql("insert into public.admin_users(user_id) values("+q(c.user.id)+");")
+ const review=async(x,action,expiry=null,expected=x.user.id)=>req('/rest/v1/rpc/workset_admin_review_detached_restriction',{token:x.access_token,method:'POST',body:{p_target:peer,p_expected_user:expected,p_action:action,p_expected_expiry:expiry}})
+ assert.equal((await review(b,'inspect')).status,403)
+ assert.equal((await review(c,'inspect',null,b.user.id)).status,403)
+ const attached=await review(c,'inspect')
+ assert.equal(attached.ok,true);assert.deepEqual(attached.data,{status:'none'})
+ const attachedLift=await review(c,'lift',sanctionUntil)
+ assert.equal(attachedLift.ok,true);assert.deepEqual(attachedLift.data,{status:'none'})
+ assert.equal(sql("select count(*) from workset_moderation_private.social_restrictions where user_id="+q(peer)+" and report_id="+q(reportAB)),'1')
  // Reuse the real server request adapter with a test-only owner SQL transport.
  // Explicit allowlist, exact validated UUIDs, fixed actions. No grants needed.
  // Actual service-role PostgREST request transport. Raw private tables remain inaccessible.
@@ -163,6 +173,18 @@ export async function testRegisteredMemberErasure({sql}){
  assert.equal(sql("select count(*) from public.workset_user_blocks where blocker_user_id="+q(target)+" or blocked_user_id="+q(target)),'0')
  assert.equal(sql("select count(*) from public.workset_user_blocks where blocker_user_id="+q(c.user.id)+" and blocked_user_id="+q(peer)),'1')
  console.log('PASS current moderation cascades, pending alert metadata removal, independent peer report/block preservation and existing restriction expiry retained')
+ const detached=await review(c,'inspect')
+ assert.equal(detached.ok,true);assert.equal(detached.data.status,'active')
+ assert.equal(Date.parse(detached.data.expires_at),Date.parse(sanctionUntil))
+ assert.equal((await review(b,'lift',detached.data.expires_at)).status,403)
+ const stale=await review(c,'lift','2098-01-01T00:00:00Z')
+ assert.equal(stale.ok,true);assert.deepEqual(stale.data,{status:'changed'})
+ const lifted=await review(c,'lift',detached.data.expires_at)
+ assert.equal(lifted.ok,true);assert.deepEqual(lifted.data,{status:'lifted'})
+ assert.deepEqual((await review(c,'inspect')).data,{status:'none'})
+ assert.equal(sql("select count(*) from public.workset_content_reports where id="+q(reportCB)),'1')
+ assert.equal(sql("select count(*) from public.workset_user_blocks where blocker_user_id="+q(c.user.id)+" and blocked_user_id="+q(peer)),'1')
+ console.log('PASS detached restriction admin-only review, stale expiry rejection and lift; independent evidence and blocks preserved')
  // A retired direct conversation must not accept new contact, even from
  // the surviving member. Test trigger itself via synthetic owner SQL.
  sql("do $retired$ begin begin insert into public.workset_chat_messages(id,chat_id,sender_user_id,body) values(gen_random_uuid(),"+q(direct)+","+q(peer)+",'Synthetic later message'); raise exception 'Retired conversation accepted new message'; exception when insufficient_privilege then null; end; end $retired$;")

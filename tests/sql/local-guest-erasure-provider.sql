@@ -2,6 +2,10 @@
 \ir ../../docs/release-review/erasure-worker-dispatch-candidate.sql
 \ir ../../docs/release-review/deletion-request-notice-boundary-candidate.sql
 \ir ../../docs/release-review/device-receipt-access-candidate.sql
+\ir ../../docs/release-review/detached-restriction-review-candidate.sql
+-- Disposable-only role activation for actual JWT/PostgREST acceptance.
+grant execute on function public.workset_admin_review_detached_restriction(uuid,uuid,text,timestamptz) to authenticated;
+grant execute on function workset_moderation_private.review_detached_restriction(uuid,uuid,text,timestamptz) to authenticated;
 -- ONLY in disposable local CI, after the full request/ACL suites.
 -- Fixture shapes are deliberately partial; install selected production-like
 -- cascade relationships, not a production schema migration.
