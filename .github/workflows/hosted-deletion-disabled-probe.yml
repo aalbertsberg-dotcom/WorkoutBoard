@@ -1,0 +1,28 @@
+name: WorkSet hosted disabled-state probe (PR 197)
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['.github/workflows/hosted-deletion-disabled-probe.yml']
+permissions:
+  contents: read
+jobs:
+  disabled:
+    if: github.event.pull_request.number == 197 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'release/coordinated-ios-readiness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      WORKSET_GATEWAY_ANON_JWT: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxwbHlidXpsZ293eGVzemt2dHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzOTgyMzcsImV4cCI6MjEwODk3NDIzN30.MMKog8jLm3POE3MkWDOA3dFBsvfwnOKWMDDcbMpUeXE'
+    steps:
+      - name: Verify both hosted endpoints fail closed with disabled controls
+        run: |
+          set -euo pipefail
+          for endpoint in account-deletion workset-deletion-worker; do
+            url="https://lplybuzlgowxeszkvtqe.supabase.co/functions/v1/$endpoint"
+            response=$(mktemp)
+            status=$(curl --silent --show-error --max-time 30 --output "$response" --write-out '%{http_code}' --request POST "$url" --header "Authorization: Bearer $WORKSET_GATEWAY_ANON_JWT" --header "apikey: $WORKSET_GATEWAY_ANON_JWT" --header "Content-Type: application/json" --data '{}')
+            echo "$endpoint: HTTP $status"
+            test "$status" = 503
+            jq -e '.code == "unavailable"' "$response" >/dev/null
+            rm -f "$response"
+          done

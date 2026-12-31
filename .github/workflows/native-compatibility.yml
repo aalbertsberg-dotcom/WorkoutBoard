@@ -49,10 +49,10 @@ jobs:
           - platform: android
             os: ubuntu-24.04
           - platform: ios
-            # Unsigned validation only. Try the standard Apple Silicon macOS 15
-            # pool after repeated Intel runner cancellations before setup.
-            # Signed TestFlight workflow and all compile/privacy gates unchanged.
-            os: macos-15
+            # Owner-approved temporary Intel allocation fallback after #619
+            # cancelled before setup. Retain every compile/privacy check.
+            # Revisit the standard ARM runner once allocation is reliable.
+            os: macos-15-intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
     steps:

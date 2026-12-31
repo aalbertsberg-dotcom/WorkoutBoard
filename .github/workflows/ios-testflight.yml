@@ -29,6 +29,9 @@ concurrency:
 
 jobs:
   testflight:
+    # Keep signed distribution held until the owner has verified hosted
+    # readiness and enabled the production client and scheduled worker.
+    if: vars.WORKSET_DELETION_PRODUCTION == 'true' && vars.WORKSET_DELETION_WORKER_ENABLED == 'true'
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 85
     steps:

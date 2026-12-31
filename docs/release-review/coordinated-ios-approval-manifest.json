@@ -123,7 +123,7 @@
     },
     {
       "path": ".github/workflows/ios-testflight.yml",
-      "git_blob_sha": "c7e918f631348eed186d9aa442901802662168da"
+      "git_blob_sha": "96f8c78a347217c8fec88d6389906555ea0cc62a"
     },
     {
       "path": "scripts/verify-testflight-availability.rb",
@@ -140,5 +140,28 @@
     "Controlled deletion-completion mailbox delivery (no actual production deletion).",
     "Owner-approved replacement real whiteboard fixtures and physical acceptance; original filename no longer required; no claim from emulator alone.",
     "Manual App Store Connect upload history checked; repeat exact availability and held-build check before signing/upload."
-  ]
+  ],
+  "release_gate_adjustment": {
+    "parent_commit": "e6660a07cbdda17046db45f470f0013209ad5cf0",
+    "reason": "Owner-authorized Intel fallback; signed distribution held until production client and worker flags are true; exact hosted disabled-state probe.",
+    "prior_signed_workflow_git_blob_sha": "c7e918f631348eed186d9aa442901802662168da",
+    "files": [
+      {
+        "path": ".github/workflows/native-compatibility.yml",
+        "git_blob_sha": "c1b69829f49cf79be9ef38a1b13bd5f2bb54601f"
+      },
+      {
+        "path": ".github/workflows/ios-testflight.yml",
+        "git_blob_sha": "96f8c78a347217c8fec88d6389906555ea0cc62a"
+      },
+      {
+        "path": ".github/workflows/android-release.yml",
+        "git_blob_sha": "d8b3f12d82e24b26f5de44a09e8854da3f4eccc1"
+      },
+      {
+        "path": ".github/workflows/hosted-deletion-disabled-probe.yml",
+        "git_blob_sha": "b46f1fe5e8a6a73b712574197141cb28e198e509"
+      }
+    ]
+  }
 }
