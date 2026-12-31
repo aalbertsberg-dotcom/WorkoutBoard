@@ -1,2 +1,2 @@
-2.16.44 (9) — owner-authorized coordinated iOS release
+2.16.44 (10) — owner-authorized final UI acceptance iOS release
 Same-commit deployment, validation, Apple availability, signing and privacy gates mandatory. One candidate only. Public App Store submission and external group changes excluded.

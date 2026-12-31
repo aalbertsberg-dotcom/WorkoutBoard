@@ -49,8 +49,8 @@ jobs:
           if [ "$version" = "2.16.44" ]; then
             test "$RUNNER_OS" = "macOS"
             # The existing request marker is not authorization for this release.
-            grep -Fx '2.16.44 (9) — owner-authorized coordinated iOS release' .github/ios-testflight-request.txt
-            build=9
+            grep -Fx '2.16.44 (10) — owner-authorized final UI acceptance iOS release' .github/ios-testflight-request.txt
+            build=10
           fi
           echo "WORKSET_IOS_BUILD_NUMBER=$build" >> "$GITHUB_ENV"
           echo "Candidate: $version ($build)"
@@ -90,7 +90,8 @@ jobs:
             ruby scripts/verify-testflight-availability.rb --previous-build 2.16.27 8
           fi
           if [ "$version" = "2.16.44" ]; then
-            ruby scripts/verify-testflight-availability.rb --candidate-free 2.16.44 9
+            ruby scripts/verify-testflight-availability.rb --previous-build 2.16.44 9
+            ruby scripts/verify-testflight-availability.rb --candidate-free 2.16.44 10
           fi
       - name: Select App Store compatible Xcode and verify iOS SDK
         run: |
@@ -301,7 +302,8 @@ jobs:
             ruby scripts/verify-testflight-availability.rb --previous-build 2.16.27 8
           fi
           if [ "$version" = "2.16.44" ]; then
-            ruby scripts/verify-testflight-availability.rb --candidate-free 2.16.44 9
+            ruby scripts/verify-testflight-availability.rb --previous-build 2.16.44 9
+            ruby scripts/verify-testflight-availability.rb --candidate-free 2.16.44 10
           fi
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           printf '%s' "$APPSTORE_API_PRIVATE_KEY" > "$HOME/.appstoreconnect/private_keys/AuthKey_${APPSTORE_API_KEY_ID}.p8"
