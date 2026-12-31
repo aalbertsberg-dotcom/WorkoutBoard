@@ -2081,9 +2081,9 @@ export function PlanPage({
         <summary>Schedule a program workout</summary>
         <form className="builder-card" onSubmit={submitScheduledProgram}>
           <p className="helper-text">Choose a specific program day and date. Tracking a program is still managed under Programs.</p>
-          <label>Program<select required value={scheduleKey} onChange={e=>{setScheduleKey(e.target.value);setScheduleWeek(1);setScheduleDay(0)}}><option value="">Choose a program</option>{schedulablePrograms.map(item=><option key={item.key} value={item.key}>{item.name}</option>)}</select></label>
-          {scheduleProgram&&<div className="builder-two"><label>Week<select value={scheduleWeek} onChange={e=>{setScheduleWeek(Number(e.target.value));setScheduleDay(0)}}>{Array.from({length:scheduleProgram.weeksCount},(_,i)=><option key={i+1} value={i+1}>Week {i+1}</option>)}</select></label><label>Workout day<select value={scheduleDay} onChange={e=>setScheduleDay(Number(e.target.value))}>{scheduleDays.map((day,i)=><option key={i} value={i}>{day.title}</option>)}</select></label></div>}
-          <label>Date<input type="date" required value={scheduleDate} onChange={e=>setScheduleDate(e.target.value)}/></label>
+          <label>Program<select aria-label="Program" required value={scheduleKey} onChange={e=>{setScheduleKey(e.target.value);setScheduleWeek(1);setScheduleDay(0)}}><option value="">Choose a program</option>{schedulablePrograms.map(item=><option key={item.key} value={item.key}>{item.name}</option>)}</select></label>
+          {scheduleProgram&&<div className="builder-two"><label>Week<select aria-label="Week" value={scheduleWeek} onChange={e=>{setScheduleWeek(Number(e.target.value));setScheduleDay(0)}}>{Array.from({length:scheduleProgram.weeksCount},(_,i)=><option key={i+1} value={i+1}>Week {i+1}</option>)}</select></label><label>Workout day<select aria-label="Workout day" value={scheduleDay} onChange={e=>setScheduleDay(Number(e.target.value))}>{scheduleDays.map((day,i)=><option key={i} value={i}>{day.title}</option>)}</select></label></div>}
+          <label>Date<input aria-label="Date" type="date" required value={scheduleDate} onChange={e=>setScheduleDate(e.target.value)}/></label>
           <button type="submit" className="primary-action" disabled={scheduleBusy||programRefreshing||!scheduleProgram||!scheduleDays[scheduleDay]||!scheduleDate}>{scheduleBusy?'Scheduling…':'Add to schedule'}</button>
           {(scheduleMessage||message)&&<p role="status">{scheduleMessage||message}</p>}
         </form>
