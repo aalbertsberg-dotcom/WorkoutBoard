@@ -247,7 +247,7 @@ export function DrawWhiteboard({session}) {
     rememberChange();setItems(v=>v.filter(item=>item.id!==selectedId));setSelectedId(null)
   }
   const clear=async()=>{
-    if(items.length&&await confirmWorkset('Clear this board?')){
+    if(items.length&&await confirmWorkset('Clear the drawing on this saved board? You can undo this before saving. The board itself will not be deleted.')){
       rememberChange();setItems([]);setSelectedId(null)
     }
   }
@@ -339,7 +339,7 @@ export function DrawWhiteboard({session}) {
     <div className="draw-board-manager">
       <select aria-label="Select board" value={boardId||''} onChange={e=>selectBoard(e.target.value)}><option value="">Unsaved board</option>{boards.map(b=><option value={b.id} key={b.id}>{b.title}</option>)}</select>
       <button type="button" onClick={newBoard}>+ Board</button>
-      <input aria-label="Board name" value={boardTitle} onChange={e=>{dirtyRef.current=true;setBoardTitle(e.target.value)}} placeholder="Board name"/><button type="button" onClick={deleteBoard} disabled={!loaded||saving} title={boardId?'Delete saved board':'Clear the unsaved Main Board'}>{boardId?'Delete':'Clear Main Board'}</button>
+      <input className={boardId?undefined:"unsaved-board-name"} aria-label="Board name" value={boardTitle} onChange={e=>{dirtyRef.current=true;setBoardTitle(e.target.value)}} placeholder="Board name"/>{boardId&&<button type="button" className="draw-delete-board" onClick={deleteBoard} disabled={!loaded||saving} title="Delete saved board">Delete board</button>}
     </div>
     <div className="draw-board-toolbar">
       <div className="draw-tools" role="group" aria-label="Drawing tools">
@@ -351,7 +351,7 @@ export function DrawWhiteboard({session}) {
       <label className="draw-width">Size<input type="range" min="2" max="14" value={width} onChange={e=>setWidth(Number(e.target.value))}/></label>
       <label className="draw-grid-toggle"><input type="checkbox" checked={grid} onChange={e=>{dirtyRef.current=true;setGrid(e.target.checked)}}/> Grid</label>
       </div>
-      <div className="draw-actions" role="group" aria-label="Board editing"><button type="button" onClick={undo} disabled={!undoHistory.length}>Undo</button><button type="button" onClick={redoOne} disabled={!redo.length}>Redo</button><button type="button" onClick={removeSelected} disabled={!selectedId}>Delete selected</button><button type="button" onClick={clear} disabled={!items.length}>Clear</button></div>
+      <div className="draw-actions" role="group" aria-label="Board editing"><button type="button" onClick={undo} disabled={!undoHistory.length}>Undo</button><button type="button" onClick={redoOne} disabled={!redo.length}>Redo</button><button type="button" onClick={removeSelected} disabled={!selectedId}>Delete selected</button><button type="button" onClick={boardId?clear:deleteBoard} disabled={!loaded||saving||Boolean(boardId&&!items.length)}>{boardId?'Clear drawing':'Clear Main Board'}</button></div>
     </div>
     <div className="draw-board-wrap">
       <div className="draw-board-zoom" aria-label="Whiteboard zoom controls">
