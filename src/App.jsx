@@ -1092,7 +1092,7 @@ function AuthScreen() {
     })
   }
   return <main className="auth-shell"><section className="auth-card">
-    <div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/><span>Work<b>set</b></span></div>
+    <div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/><span>Work<b>Set</b></span></div>
     {confirmationEmail?<section className="auth-confirmation" aria-labelledby="auth-confirmation-title">
       <span className="card-label">ONE LAST STEP</span>
       <h1 id="auth-confirmation-title">Check your email</h1>
@@ -1158,7 +1158,7 @@ function RecoveryScreen({onDone}) {
   return (
     <main className="auth-shell">
       <section className="auth-card">
-        <div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt="" /><span>Work<b>set</b></span></div>
+        <div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt="" /><span>Work<b>Set</b></span></div>
         <h1>Set new password</h1>
         <p className="auth-sub">Choose a new password for this account.</p>
         <form onSubmit={save}>
@@ -1252,7 +1252,7 @@ function StartupTodayShell({userId}){
   },[])
   return <>
     <main className="app startup-today-shell">
-      <header className="app-header compact-app-header header-today"><div><div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/><span>Work<b>set</b></span></div><h1>Today</h1></div><div className="ws-header-actions startup-header-placeholder" aria-hidden="true">{['◷','▦','♧','▤'].map((icon,i)=><span key={i}>{icon}</span>)}</div></header>
+      <header className="app-header compact-app-header header-today"><div><div className="brand-lockup"><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/><span>Work<b>Set</b></span></div><h1>Today</h1></div><div className="ws-header-actions startup-header-placeholder" aria-hidden="true">{['◷','▦','♧','▤'].map((icon,i)=><span key={i}>{icon}</span>)}</div></header>
       <nav className="primary-nav">{[['●','Today'],['⇄','Together'],['▦','Plan'],['□','Board'],['♙','Me']].map(([icon,label])=><button key={label} type="button" disabled className={label==='Today'?'active':''} aria-current={label==='Today'?'page':undefined}><b>{icon}</b><span>{label}</span></button>)}</nav>
       <section className="page-section tracked-today-state" aria-label="Saved Today preview" aria-busy="true">
         <section className="today-choice-screen">
@@ -1604,7 +1604,7 @@ function App() {
     // location. Only opening a detail screen adds a Back step.
     const state={...(window.history.state||{}),worksetApp:true,tab,progressSection:section,
       worksetDepth:transition.depth,
-      ...(tab!==activeTab?{meView:'home',meTrack:null,meParent:false,meFromProgress:false,meInbox:null,historyView:null,historyDetailParent:false}:{} )}
+      ...(tab!==activeTab?{meView:'home',meTrack:null,meParent:false,meSettingsParent:false,meUpdatesParent:false,meFromProgress:false,meInbox:null,historyView:null,historyDetailParent:false}:{} )}
     if(transition.action==='replace')window.history.replaceState(state,'',window.location.href)
     else window.history.pushState(state,'',window.location.href)
     setAppNavDepth(transition.depth)
@@ -4349,7 +4349,7 @@ function App() {
             }
   useTeamProgressPublisher({userId:session?.user?.id,ready:!dataLoading&&!isGuestAccount(session?.user),tracks:trackedProgramsInfo,planned:plannedToday})
   const meNavActive=['me','history','progress','admin'].includes(activeTab)||(activeTab==='nutrition'&&window.history.state?.nutritionFrom==='me')
-  if (authLoading) return <div className="loading-screen"><div role="status">Restoring your WorkSet session…</div>{authSlow&&<div><p>Session recovery is taking longer than expected. Your saved workouts are unchanged.</p><button type="button" className="secondary-action" onClick={()=>window.location.reload()}>Retry session recovery</button></div>}</div>
+  if (authLoading) return <div className="loading-screen ws-account-loading"><img src={import.meta.env.BASE_URL+'icon.svg'} alt="" width="64" height="64"/><div role="status">Restoring your WorkSet session…</div>{authSlow&&<div><p>Session recovery is taking longer than expected. Your saved workouts are unchanged.</p><button type="button" className="secondary-action" onClick={()=>window.location.reload()}>Retry session recovery</button></div>}</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
   if(rawSession&&accountAccess.route!=='active'&&!localOnly)return <AccountAccessScreen session={rawSession} access={accountAccess} onSignOut={async()=>{const {error}=await supabase.auth.signOut({scope:'local'});if(error)throw error;clearOfflineSession();setWorksetAccountOwner(null);setSession(null)}}/>
   if (!session) return <AuthScreen />
@@ -4361,7 +4361,7 @@ function App() {
       <main className={'app'+(activeTab==='together'?' app-together':'')} {...togetherSwipeHandlers}>
         <header className={'app-header compact-app-header'+(activeTab==='today'?' header-today':activeTab==='admin'?' header-admin':'')}>
           <div>
-            <button type="button" className="brand-lockup" aria-label="Workset home" onClick={openBrandHome}><img src={import.meta.env.BASE_URL+'icon.svg'} alt="" /><span>Work<b>set</b></span></button>
+            <button type="button" className="brand-lockup" aria-label="Workset home" onClick={openBrandHome}><img src={import.meta.env.BASE_URL+'icon.svg'} alt="" /><span>Work<b>Set</b></span></button>
             {activeTab!=='admin'&&<h1>{activeTab === 'today' ? 'Today' : activeTab === 'together' ? 'Together' : activeTab === 'program' ? 'Plan' : activeTab === 'whiteboard' ? 'Whiteboard' : activeTab === 'progress' ? 'Progress' : activeTab === 'history' ? 'History' : activeTab === 'nutrition' ? 'Nutrition' : activeTab === 'mobility' ? 'Warm-up & Cool-down' : 'Me'}</h1>}
             {appNavDepth>0&&!(activeTab==='today'&&completionSummary)&&activeTab!=='admin'&&activeTab!=='history'&&activeTab!=='me'&&activeTab!=='nutrition'&&activeTab!=='mobility'&&<button type="button" className="app-history-back workset-back-control" onClick={navigateBack}>← Back</button>}
           </div>

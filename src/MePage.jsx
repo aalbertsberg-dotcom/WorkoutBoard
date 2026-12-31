@@ -27,6 +27,29 @@ import WhatsNewPage from './WhatsNewPage.jsx'
 import {HelpTips} from './WelcomeTour.jsx'
 import {downloadDiagnostics} from './diagnostics.js'
 
+const SETTINGS_DESTINATIONS=[
+  {view:'settings-account',title:'Account & Security',description:'Profile, password, privacy and blocked users',icon:'account'},
+  {view:'settings-preferences',title:'Preferences',description:'Workouts, equipment, timers and shortcuts',icon:'preferences'},
+  {view:'settings-data',title:'Data & Sync',description:'Exports, backup, restore and sync recovery',icon:'data'},
+  {view:'settings-support',title:'App & Support',description:'Install, updates, help and feedback',icon:'support'},
+]
+const settingsDetail=view=>SETTINGS_DESTINATIONS.some(item=>item.view===view)
+const settingDestination=section=>({
+  'public-username':'settings-account',security:'settings-account','blocked-users':'settings-account',
+  shortcuts:'settings-preferences',preferences:'settings-preferences',
+  'app-data':'settings-data','app-install':'settings-support','app-updates':'settings-support',community:'settings-support',
+})[section]
+const storedMeView=state=>state?.meView==='settings'&&settingDestination(state.meTrack)?settingDestination(state.meTrack):state?.meView||'home'
+function SettingsGlyph({name}){
+ const paths={
+  account:<><path d="M12 3 4 6v5c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/></>,
+  preferences:<><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="currentColor"/><circle cx="16" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/></>,
+  data:<><ellipse cx="12" cy="5" rx="7" ry="3"/><path d="M5 5v7c0 2 3 3 7 3s7-1 7-3V5M5 12v6c0 2 3 3 7 3s7-1 7-3v-6"/></>,
+  support:<><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 17h4M10 6h4"/></>,
+ }
+ return <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
+}
+
 /** The Me landing page is navigation-first, with secondary tools closed by default.
  * Existing tools are mounted only when explicitly expanded. */
 export default function MePage({
@@ -45,7 +68,8 @@ export default function MePage({
 }){
   if(isGuestAccount(session?.user))displayName=guestDisplayLabel(session.user.id)
   const savedNav=()=>window.history.state?.tab==='me'?window.history.state:null
-  const [meView,setMeView]=useState(()=>savedNav()?.meView||'home')
+  const [meView,setMeView]=useState(()=>storedMeView(savedNav()))
+  const [settingsParent,setSettingsParent]=useState(()=>Boolean(savedNav()?.meSettingsParent))
   const handledHomeRequest=useRef(homeRequest)
   const savedInbox=()=>{const value=savedNav()?.meInbox;return value?.userId===session?.user?.id?value:null}
   const rememberInbox=(view,chatId=null)=>{
@@ -67,33 +91,45 @@ export default function MePage({
   const [trackRequest,setTrackRequest]=useState(()=>autoOpenSection||savedNav()?.meTrack?1:0)
   const openMeView=(view,{replace=false,track=null}={})=>{
     const state=savedNav()
+    const previous=state?storedMeView(state):meView
+    const nestedSettings=!replace&&previous==='settings'&&settingsDetail(view)
+    const nestedUpdates=!replace&&previous==='settings-support'&&view==='updates'
     if(state){
-      const previous=state.meView||'home'
-      if(previous==='updates'&&state.meUpdatesParent&&!replace&&(view==='settings'||view==='home')){
-        window.history.go(view==='home'&&state.meParent?-2:-1)
-        return
-      }
-      if(view==='home'&&previous!=='home'&&state.meParent&&!replace){
+      if(previous==='updates'&&state.meUpdatesParent&&!replace&&view==='settings-support'){
         window.history.back()
         return
       }
+      if(settingsDetail(previous)&&state.meSettingsParent&&!replace&&view==='settings'){
+        window.history.back()
+        return
+      }
+      if(view==='home'&&previous!=='home'&&state.meParent&&!replace){
+        const levels=1+(state.meSettingsParent?1:0)+(previous==='updates'&&state.meUpdatesParent?1:0)
+        window.history.go(-levels)
+        return
+      }
       if(view!==previous||track!==state.meTrack){
-        const nestedUpdates=!replace&&previous==='settings'&&view==='updates'
-        const push=!replace&&((previous==='home'&&view!=='home')||nestedUpdates)
-        const next={...state,meView:view,meTrack:track,meParent:(!nestedUpdates&&push)||(!replace&&state.meParent),meUpdatesParent:nestedUpdates,meFromProgress:!replace&&state.meFromProgress,
+        const push=!replace&&((previous==='home'&&view!=='home')||nestedSettings||nestedUpdates)
+        const parent=nestedSettings||(!replace&&Boolean(state.meSettingsParent)&&(settingsDetail(view)||view==='updates'))
+        const next={...state,meView:view,meTrack:track,
+          meParent:(previous==='home'&&push)||(!replace&&Boolean(state.meParent)&&view!=='home'),
+          meSettingsParent:parent,meUpdatesParent:nestedUpdates,meFromProgress:!replace&&state.meFromProgress,
           worksetDepth:Math.max(0,Number(state.worksetDepth)||0)+(push?1:0)}
         if(push)window.history.pushState(next,'',window.location.href)
         else window.history.replaceState(next,'',window.location.href)
       }
     }
+    setSettingsParent(nestedSettings||(!replace&&settingsParent&&(settingsDetail(view)||view==='updates')))
     setMeView(view)
-    if(!track)setTrackTarget(null)
+    setTrackTarget(track)
     window.scrollTo({top:0,behavior:'auto'})
   }
+  const backFromSettings=()=>openMeView(settingsParent?'settings':'home')
   useEffect(()=>{
     const restore=event=>{
       if(event.state?.tab!=='me')return
-      setMeView(event.state.meView||'home')
+      setMeView(storedMeView(event.state))
+      setSettingsParent(Boolean(event.state.meSettingsParent))
       setTrackTarget(event.state.meTrack||null)
       if(event.state.meTrack)setTrackRequest(n=>n+1)
       window.scrollTo({top:0,behavior:'auto'})
@@ -105,13 +141,15 @@ export default function MePage({
     const nativeBack=event=>{
       if(meView==='home')return
       event.preventDefault()
-      openMeView(meView==='updates'?'settings':'home')
+      if(meView==='updates')openMeView('settings-support')
+      else if(settingsDetail(meView))backFromSettings()
+      else openMeView('home')
     }
     window.addEventListener('workset-native-back',nativeBack)
     return()=>window.removeEventListener('workset-native-back',nativeBack)
-  },[meView])
+  },[meView,settingsParent])
   const jumpToTrack=section=>{
-    openMeView(['shortcuts','preferences','security','app-data','app-updates','community'].includes(section)?'settings':'training',{track:section})
+    openMeView(settingDestination(section)||'training',{track:section})
     setTrackTarget(section)
     setTrackRequest(request=>request+1)
     // MeSection aligns itself after opening, including deep-link requests.
@@ -192,7 +230,7 @@ export default function MePage({
       <button type="button" className="me-subpage-back workset-back-control" onClick={()=>openMeView('home')} aria-label="Back to Me">← Back</button>
       <h2>Help &amp; Tips</h2><p>Find your way around WorkSet.</p>
     </div>
-    <div className="me-help-actions" aria-label="Getting started actions"><button type="button" className="wide-button" onClick={()=>jumpToTrack('app-data')}>{isNativeAndroid()?'App installation & data':'Install WorkSet / home screen'} <span aria-hidden="true">›</span></button><button type="button" className="wide-button" onClick={shareInvite}>Share WorkSet</button>{inviteState&&<p role="status" className="me-inline-status">{inviteState}</p>}</div>
+    <div className="me-help-actions" aria-label="Getting started actions"><button type="button" className="wide-button" onClick={()=>jumpToTrack('app-install')}>{isNativeAndroid()?'App installation & updates':'Install WorkSet / home screen'} <span aria-hidden="true">›</span></button><button type="button" className="wide-button" onClick={shareInvite}>Share WorkSet</button>{inviteState&&<p role="status" className="me-inline-status">{inviteState}</p>}</div>
     <HelpTips onReplay={onReplayWelcomeTour}/>
     </>:meView==='inbox'?<>
     <div className="me-subpage-header">
@@ -338,16 +376,36 @@ export default function MePage({
     </div>
 
 
-    </>:meView==='updates'?<WhatsNewPage onBack={()=>openMeView('settings')}/>:<>
+    </>:meView==='updates'?<WhatsNewPage onBack={()=>openMeView('settings-support')}/>:<>
     <div className="me-subpage-header">
-      <button type="button" className="me-subpage-back workset-back-control" onClick={()=>openMeView('home')} aria-label="Back to Me">
-        ← Back
-      </button>
-      <h2>Settings &amp; Account</h2>
-      <p>Manage WorkSet preferences and your account</p>
+      <button type="button" className="me-subpage-back workset-back-control" onClick={()=>settingsDetail(meView)?backFromSettings():openMeView('home')} aria-label={settingsDetail(meView)&&settingsParent?'Back to Settings':'Back to Me'}>← Back</button>
+      <h2>{SETTINGS_DESTINATIONS.find(item=>item.view===meView)?.title||'Settings & Account'}</h2>
+      <p>{SETTINGS_DESTINATIONS.find(item=>item.view===meView)?.description||'Manage your preferences and account'}</p>
     </div>
     <div className="me-section-group">
-      <h3 className="me-section-group-label">Personal preferences</h3>
+      {meView==='settings'||!settingsDetail(meView)?<>
+        <nav className="me-settings-destinations" aria-label="Settings sections">
+          {SETTINGS_DESTINATIONS.map(item=><button key={item.view} type="button" className="me-settings-link" data-settings-destination={item.view} onClick={()=>openMeView(item.view)}>
+            <span className="me-section-icon"><SettingsGlyph name={item.icon}/></span>
+            <span className="me-section-label"><strong>{item.title}</strong><small>{item.description}</small></span>
+            <span className="me-section-chevron" aria-hidden="true">›</span>
+          </button>)}
+        </nav>
+      </>:meView==='settings-account'?<>
+        {!isGuestAccount(session.user)&&<MeDisplayNameEditor name={displayName} email={session.user.email} onSave={onSaveDisplayName}/>}
+      {!isGuestAccount(session.user)&&<MeSection id="public-username" title="Public username" description="Manage your exact friend lookup handle" icon="@" openOnRequest={trackTarget==='public-username'?trackRequest:0}><UsernameFriendPanel key={session.user.id} session={session} displayName={profile?.display_name} manageOnly/></MeSection>}
+      <MeSection id="security" title="Email, privacy & account deletion"
+        description="Email, password, privacy and account choices" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
+        {isGuestAccount(session.user)?<GuestEmailBanner key={session.user.id} session={session} appUrl={appUrl}/>:<AccountSecurityPanel session={session} appUrl={appUrl}/>}
+        <div className="me-inner-card"><h4>Privacy &amp; your data</h4><p>Review how WorkSet handles your information and your account choices.</p><PrivacyPolicyLink/>{!isGuestAccount(session.user)&&<CommunitySharingControl profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>}</div>
+        {!deletionPreviewEnabled&&!(guestDeletionPreview&&isGuestAccount(session.user))&&<div className="me-inner-card"><h4>Delete account</h4><p>Account deletion fulfillment is currently restricted to staging.</p></div>}
+        {session.user.is_anonymous!==true&&deletionPreviewEnabled&&(hostedDeletion?<AccountDeletionPanel key={session.user.id} request={accountAccess.request} onStatusChange={accountAccess.onStatusChange}/>:<AccountDeletionRequest key={session.user.id} userId={session.user.id}/>)}
+        {isGuestAccount(session.user)&&guestDeletionPreview&&<GuestDeletionPanel key={session.user.id} session={session}/>}
+        {session.user.is_anonymous===true&&hostedDeletion&&<GuestDeletionPanel key={session.user.id} session={session} hosted request={accountAccess.guestRequest} onStatusChange={accountAccess.onStatusChange}/>}
+        {isGuestAccount(session.user)&&deletionPreviewEnabled&&!hostedDeletion&&<p>Guest deletion requires staging verification; no automatic cleanup is enabled.</p>}
+      </MeSection>
+      {!isGuestAccount(session.user)&&<MeSection id="blocked-users" title="Blocked users" description="View and manage your blocked members" icon="⊘" openOnRequest={trackTarget==='blocked-users'?trackRequest:0}><BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/></MeSection>}
+      </>:meView==='settings-preferences'?<>
       <MeSection id="shortcuts" title="Quick shortcuts" description="Pin up to four actions to Me" icon="★" openOnRequest={trackTarget==='shortcuts'?trackRequest:0}>
         <div className="me-inner-card"><p>Choose up to four actions, or leave them empty. To replace a shortcut, uncheck one first. Saved privately on this device.</p>
           <small>{shortcuts.length} of 4 selected</small>
@@ -359,28 +417,8 @@ export default function MePage({
         description="Timers, sound, vibration and equipment" icon="⚙" openOnRequest={trackTarget==='preferences'?trackRequest:0}>
         <WorkoutSettingsPanel session={session}/>
       </MeSection>
-      <h3 className="me-section-group-label">Account &amp; data</h3>
-      {!isGuestAccount(session.user)&&<MeSection id="public-username" title="Public username" description="Manage your exact friend lookup handle" icon="@"><UsernameFriendPanel key={session.user.id} session={session} displayName={profile?.display_name} manageOnly/></MeSection>}
-      <MeSection id="security" title="Account & Security"
-        description="Email confirmation and password access" icon="♧" openOnRequest={trackTarget==='security'?trackRequest:0}>
-        {isGuestAccount(session.user)?<GuestEmailBanner key={session.user.id} session={session} appUrl={appUrl}/>:<AccountSecurityPanel session={session} appUrl={appUrl}/>}
-        <div className="me-inner-card"><h4>Privacy &amp; your data</h4><p>Review how WorkSet handles your information and your account choices.</p><PrivacyPolicyLink/>{!isGuestAccount(session.user)&&<CommunitySharingControl profile={profile} state={communitySharing} onChange={onCommunitySharingChange}/>}</div>
-        {!deletionPreviewEnabled&&!(guestDeletionPreview&&isGuestAccount(session.user))&&<div className="me-inner-card"><h4>Delete account</h4><p>Account deletion fulfillment is currently restricted to staging.</p></div>}
-        {session.user.is_anonymous!==true&&deletionPreviewEnabled&&(hostedDeletion?<AccountDeletionPanel key={session.user.id} request={accountAccess.request} onStatusChange={accountAccess.onStatusChange}/>:<AccountDeletionRequest key={session.user.id} userId={session.user.id}/>)}
-        {isGuestAccount(session.user)&&guestDeletionPreview&&<GuestDeletionPanel key={session.user.id} session={session}/>}
-        {session.user.is_anonymous===true&&hostedDeletion&&<GuestDeletionPanel key={session.user.id} session={session} hosted request={accountAccess.guestRequest} onStatusChange={accountAccess.onStatusChange}/>}
-        {isGuestAccount(session.user)&&deletionPreviewEnabled&&!hostedDeletion&&<p>Guest deletion requires staging verification; no automatic cleanup is enabled.</p>}
-      </MeSection>
-      {!isGuestAccount(session.user)&&<MeSection id="blocked-users" title="Blocked users" description="View and manage your blocked members" icon="⊘"><BlockedMembers key={'blocks:'+session.user.id} userId={session.user.id}/></MeSection>}
-      <MeSection id="app-data" title="App & Data"
-        description="Install, exports, backup and restore" icon="▣" openOnRequest={trackTarget==='app-data'?trackRequest:0}>
-        <div className="me-inner-card">
-          <div className="me-inner-heading"><span className="card-label">APP</span><h4>Install WorkSet</h4></div>
-          {isNativeAndroid()
-            ?<p>Installed Android app. Check for updates under App &amp; Support.</p>
-            :<><p>Add WorkSet to your home screen. Check for updates or refresh WorkSet under App &amp; Support.</p>
-                <InstallAppButton/></>}
-        </div>
+      </>:meView==='settings-data'?<>
+      <MeSection id="app-data" title="Training data & backup" description="Export, resolve conflicts, back up and restore" icon="▣" openOnRequest={trackTarget==='app-data'?trackRequest:0}>
         <div className="me-inner-card">
           <div className="me-inner-heading"><span className="card-label">EXPORT</span><h4>Training history CSV</h4></div>
           <p>Download your completed session history.</p>
@@ -389,7 +427,16 @@ export default function MePage({
         <WorkoutConflictRecovery key={'workout-recovery:'+session.user.id} userId={session.user.id} onResolved={onWorkoutConflictResolved}/>
         <BackupRestorePanel session={session}/>
       </MeSection>
-      <h3 className="me-section-group-label">App &amp; support</h3>
+      </>:meView==='settings-support'?<>
+      <MeSection id="app-install" title="Install WorkSet" description="Install on your device or home screen" icon="▣" openOnRequest={trackTarget==='app-install'?trackRequest:0}>
+        <div className="me-inner-card">
+          <div className="me-inner-heading"><span className="card-label">APP</span><h4>Install WorkSet</h4></div>
+          {isNativeAndroid()
+            ?<p>Installed Android app. Check for updates under App &amp; Support.</p>
+            :<><p>Add WorkSet to your home screen. Check for updates or refresh WorkSet under App &amp; Support.</p>
+                <InstallAppButton/></>}
+        </div>
+      </MeSection>
       <MeSection id="app-updates" title="App updates" description={'v'+__WORKSET_APP_VERSION__+' · Check updates'} icon="↻" openOnRequest={trackTarget==='app-updates'?trackRequest:0}>
         <AppUpdateControls onRefresh={onRefreshWorkset} refreshBlocked={refreshBlocked}/>
       </MeSection>
@@ -398,7 +445,7 @@ export default function MePage({
         <span className="me-section-label"><strong>What's New</strong><small>New features and improvements</small></span>
         <span className="me-section-chevron" aria-hidden="true">›</span>
       </button>
-      <MeSection id="community" title="Community & Support"
+      <MeSection id="community" title="Community & feedback"
         description="Invitations and feedback" icon="♧" openOnRequest={trackTarget==='community'?trackRequest:0}>
         <div className="me-inner-card">
           <div className="me-inner-heading"><span className="card-label">INVITE</span><h4>Invite someone</h4></div>
@@ -406,16 +453,15 @@ export default function MePage({
           <button type="button" className="wide-button invite-button" disabled={isGuestAccount(session.user)} onClick={shareInvite}>Share WorkSet</button>
           {inviteState&&<p role="status" className="me-inline-status">{inviteState}</p>}
         </div>
-        <div className="me-inner-card"><h4>Community safety</h4><p>Keep WorkSet respectful. Harassment, threats, hate, sexual exploitation, spam and sharing another person's private information without permission are not allowed.</p><p>Use Report on a message or community post to request review, or Block member to stop direct contact. Reports may lead to content removal or temporary posting restrictions. Manage blocked members under Settings &amp; Account.</p><p>For concerns, appeals or help with content that cannot be reported in the app, contact WorkSet support below.</p></div>
+        <div className="me-inner-card"><h4>Community safety</h4><p>Keep WorkSet respectful. Harassment, threats, hate, sexual exploitation, spam and sharing another person's private information without permission are not allowed.</p><p>Use Report on a message or community post to request review, or Block member to stop direct contact. Reports may lead to content removal or temporary posting restrictions. Manage blocked members under Settings &amp; Account → Account &amp; Security.</p><p>For concerns, appeals or help with content that cannot be reported in the app, contact WorkSet support below.</p></div>
         {!isGuestAccount(session.user)&&<PostingStatus key={'posting-status:'+session.user.id} userId={session.user.id}/>}
         {!isGuestAccount(session.user)&&<FeedbackPanel session={session} profile={profile}/>}
         <div className="me-inner-card"><h4>WorkSet support</h4><p>Get help with your account, workouts, syncing and app updates.</p><a href="https://aalbertsberg-dotcom.github.io/WorkoutBoard/support/" target="_blank" rel="noopener noreferrer">Open support website</a></div>
         <div className="me-inner-card"><h4>App diagnostics</h4><p>Export a small local report of app errors and version information. No messages, workouts, account identifiers or authentication data are included.</p><button type="button" className="wide-button" onClick={downloadDiagnostics}>Export diagnostics</button></div>
       </MeSection>
+      </>:null}
     </div>
-
-
-    <button type="button" className="signout-button me-signout" onClick={()=>{if(!isGuestAccount(session.user)||window.confirm('Your guest account cannot be recovered after signing out unless you verify your email. Sign out anyway?'))onSignOut()}}>Sign out</button>
+    {meView==='settings'&&<button type="button" className="signout-button me-signout" onClick={()=>{if(!isGuestAccount(session.user)||window.confirm('Your guest account cannot be recovered after signing out unless you verify your email. Sign out anyway?'))onSignOut()}}>Sign out</button>}
     </>}
   </section>
 }

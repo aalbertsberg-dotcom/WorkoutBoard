@@ -975,10 +975,10 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   font-weight:900;
 }
 
-.admin-entry { border-color:#7c3aed; }
+.admin-entry { border-color:#0f6cff; }
 .admin-button {
-  background:#4c1d95;
-  border-color:#7c3aed;
+  background:#15376c;
+  border-color:#0f6cff;
 }
 .admin-user-list { display:grid; gap:7px; }
 .admin-user-row {
@@ -1060,7 +1060,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 }
 .account-chip span { font-size:13px; }
 .account-chip b { color:#a7f3d0; font-size:8px; letter-spacing:.08em; }
-.account-chip.admin { border-color:#7c3aed; }
+.account-chip.admin { border-color:#0f6cff; }
 
 .primary-nav {
   position:sticky;
@@ -1235,9 +1235,9 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   padding:0 10px;
 }
 .admin-password-row button {
-  border:1px solid #7c3aed;
+  border:1px solid #0f6cff;
   border-radius:10px;
-  background:#4c1d95;
+  background:#15376c;
   color:#fff;
   font-weight:900;
 }
@@ -2084,7 +2084,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .exercise-name-line { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .group-badge { color:#bfdbfe; background:#1e3a5f; border-radius:999px; padding:3px 6px; font-size:9px; }
 .rest-chip { color:#94a3b8; font-size:9px; white-space:nowrap; }
-.sub-suggestion { color:#c4b5fd !important; }
+.sub-suggestion { color:#b9ddff !important; }
 
 .advanced-progress { display:grid; gap:10px; }
 .advanced-tabs { overflow-x:auto; }
@@ -2661,7 +2661,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .analytics-series-0 { color:#bef264; }
 .analytics-series-1 { color:#60a5fa; }
 .analytics-series-2 { color:#f59e0b; }
-.analytics-series-3 { color:#c084fc; }
+.analytics-series-3 { color:#62a8ff; }
 .analytics-chart-range {
   display:flex;
   justify-content:space-between;
@@ -5920,7 +5920,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   display:grid;
   gap:9px;
   padding:11px;
-  border:1px solid #51407a;
+  border:1px solid #365f94;
   border-radius:13px;
   background:#151126;
 }
@@ -5930,7 +5930,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   min-width:28px;
   height:28px;
   border-radius:999px;
-  background:#7c3aed;
+  background:#0f6cff;
   color:#fff;
   font-size:11px;
 }
@@ -5944,7 +5944,7 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
   align-items:center;
   gap:10px;
   padding:9px 10px;
-  border:1px solid #473a68;
+  border:1px solid #314966;
   border-radius:10px;
   background:#100d1b;
 }
@@ -10032,23 +10032,23 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .app .guest-email-banner .guest-email-form input {display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid #405572;border-radius:9px;background:#101c30;color:#f2f7ff;font-size:16px}
 .app .guest-email-banner .guest-email-form button {margin:0;width:100%;min-height:44px}
 
-/* Workouts have visible blue/rose families, rather than one flat slate surface.
+/* Workouts have visible blue/green-slate families, rather than one flat slate surface.
    The active green is reserved for current/resumable workouts and programs. */
 :root{
  --workset-workout-card:#263d58;
  --workset-program-card:#35415e;
- --workset-paused-card:#44364b;
+ --workset-paused-card:#314659;
  --workset-card-blue:linear-gradient(135deg,#2b4564,#25364e);
- --workset-card-rose:linear-gradient(135deg,#49384f,#382f43);
- --workset-card-indigo:linear-gradient(135deg,#3a4165,#30364f);
+ --workset-card-alt:linear-gradient(135deg,#2b4039,#22332f);
+ --workset-card-indigo:linear-gradient(135deg,#304968,#26364e);
 }
 .app .today-choice-grid>button:is(.today-choice-walk,.today-choice-bike,.today-choice-program-discovery){background:var(--workset-card-blue)}
-.app .today-choice-grid>button:is(.today-choice-free,.today-choice-run){background:var(--workset-card-rose)}
+.app .today-choice-grid>button:is(.today-choice-free,.today-choice-run){background:var(--workset-card-alt)}
 .app .today-choice-grid>button:is(.today-choice-mobility,.today-choice-conditioning){background:var(--workset-card-indigo)}
 .app .today-choice-grid>button.today-choice-nutrition{background:linear-gradient(135deg,#2e414f,#243440)}
 .app :is(.program-card:not(.selected),.archive-card:not(.tracked-program-card):not(.paused-program-card):not(.completed-program-card),.program-summary,.upcoming-workouts-card),
 .program-preview-modal .program-preview-card{background:var(--workset-card-indigo)}
-.app .archive-grid .archive-card:not(.tracked-program-card):not(.paused-program-card):not(.completed-program-card):nth-child(even){background:var(--workset-card-rose)}
+.app .archive-grid .archive-card:not(.tracked-program-card):not(.paused-program-card):not(.completed-program-card):nth-child(even){background:var(--workset-card-alt)}
 .app .archive-card.completed-program-card{background:var(--workset-completed-card)}
 .app .archive-card.paused-program-card{background:var(--workset-paused-card)}
 .app .flex-exercise:not(.current-exercise):not(.done):nth-child(even){background:var(--workset-card-indigo)}
@@ -10096,12 +10096,12 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 
 /* Batch C: consistent reading order and full-card state colors. */
 :root{
- --workset-card-blue:linear-gradient(135deg,#304e70,#283c57);
- --workset-card-rose:linear-gradient(135deg,#563d56,#403246);
- --workset-card-indigo:linear-gradient(135deg,#414b71,#343a58);
+ --workset-card-blue:linear-gradient(135deg,#25466e,#1b304c);
+ --workset-card-alt:linear-gradient(135deg,#2c423b,#233630);
+ --workset-card-indigo:linear-gradient(135deg,#355477,#293e58);
  --workset-active-card:linear-gradient(135deg,#395530,#293e27);
  --workset-completed-card:linear-gradient(135deg,#294b45,#233a38);
- --workset-paused-card:linear-gradient(135deg,#55425f,#3d324a);
+ --workset-paused-card:linear-gradient(135deg,#344d63,#263a50);
 }
 .app .batch-c-today-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .app .batch-c-today-grid>button{min-width:0;max-width:100%;box-sizing:border-box}
@@ -10126,13 +10126,13 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .app .today-completed-entry{background:var(--workset-completed-card);border-color:#527b72}
 .app .today-completed-entry:hover,.app .today-completed-entry:focus-visible{background:linear-gradient(135deg,#345a50,#29463f)}
 .app .archive-card.tracked-program-card{background:var(--workset-active-card);border-color:#75955b}
-.app .archive-card.paused-program-card{background:var(--workset-paused-card);border-color:#887098}
+.app .archive-card.paused-program-card{background:var(--workset-paused-card);border-color:#6689a8}
 .app .archive-card.completed-program-card{background:var(--workset-completed-card);border-color:#527b72}
 .app .tracked-week-preview-days button:not(.selected):not(.completed){background:var(--workset-card-blue)}
 .app .tracked-week-preview-days button.selected:not(.completed){background:var(--workset-active-card)}
 .app .tracked-week-preview-days button.completed{background:var(--workset-completed-card);border-color:#527b72}
 .app .flex-exercise:not(.current-exercise):not(.done){background:var(--workset-card-blue)}
-.app .flex-exercise:not(.current-exercise):not(.done):nth-child(even){background:var(--workset-card-rose)}
+.app .flex-exercise:not(.current-exercise):not(.done):nth-child(even){background:var(--workset-card-alt)}
 .app .flex-exercise.done{background:var(--workset-completed-card)}
 .app .flex-exercise.current-exercise:not(.done){background:var(--workset-active-card)}
 @media(max-width:360px){.app .batch-c-today-grid>button:not(.today-choice-program):not(.today-choice-resume):not(.today-choice-mobility):not(.today-choice-nutrition){grid-template-columns:24px minmax(0,1fr);column-gap:6px;padding:8px 6px}.app .batch-c-today-grid>button:not(.today-choice-program) .quick-start-icon{max-width:24px}.app .batch-c-today-grid>button strong{font-size:13px}}
@@ -10553,26 +10553,26 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .quick-sync-recovery .nutrition-review-alert{display:grid;gap:12px}
 .quick-sync-recovery button{min-height:44px}
 
-/* Keep the existing blue/purple palette on unfinished exercise cards.
+/* Keep the existing electric blue and lime-tinted palette on unfinished exercise cards.
    Focus brightens the same family; completion, set status and timers retain
    their existing semantics. Applies to ordinary and paired workout cards. */
 .app .flex-exercise.exercise-accent-a{
  --exercise-card-idle:var(--workset-card-blue);
- --exercise-card-active:linear-gradient(135deg,#41668f,#365271);
- --exercise-highlight:#a4c9f4;
- --exercise-border:#759bc7;
- --exercise-ink:#e2efff;
- --exercise-panel:#253b54;
- --exercise-set:#365677;
+ --exercise-card-active:linear-gradient(135deg,#326cac,#254e80);
+ --exercise-highlight:#9ed0ff;
+ --exercise-border:#6da6e8;
+ --exercise-ink:#f1f7ff;
+ --exercise-panel:#203f65;
+ --exercise-set:#3469a0;
 }
 .app .flex-exercise.exercise-accent-b{
- --exercise-card-idle:var(--workset-card-rose);
- --exercise-card-active:linear-gradient(135deg,#705170,#564361);
- --exercise-highlight:#d6b5ee;
- --exercise-border:#aa8ebf;
- --exercise-ink:#f3e6ff;
- --exercise-panel:#392d47;
- --exercise-set:#594467;
+ --exercise-card-idle:var(--workset-card-alt);
+ --exercise-card-active:linear-gradient(135deg,#496942,#354f37);
+ --exercise-highlight:#c6f47c;
+ --exercise-border:#91b967;
+ --exercise-ink:#f1fae6;
+ --exercise-panel:#2b452f;
+ --exercise-set:#486b3f;
 }
 /* Use the existing exerciseAccent class rather than DOM sibling parity. */
 .app .flex-exercise:is(.exercise-accent-a,.exercise-accent-b):not(.current-exercise):not(.done),
@@ -10653,3 +10653,28 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .smart-builder-overlay :is(.free-hub-header,.smart-builder-heading)>.workset-back-control{grid-column:1;grid-row:1}
 .smart-builder-overlay :is(.free-hub-header,.smart-builder-heading)>div{grid-column:2;grid-row:1;min-width:0}
 @media(max-width:340px){.app .me-subpage-header,.app .workset-history-head,.smart-builder-overlay .free-hub-header,.smart-builder-overlay .smart-builder-heading:has(.workset-back-control){grid-template-columns:minmax(0,1fr)}.app .workset-history-head>div,.smart-builder-overlay :is(.free-hub-header,.smart-builder-heading)>div{grid-column:1;grid-row:2}.app .me-subpage-header>h2{grid-row:2}}
+
+/* WorkSet: Electric blue identity, with the existing midnight and lime foundation.
+   Brand accents are decorative, not replacements for error/completed semantics. */
+:root{--workset-brand-navy:#0b1220;--workset-brand-lime:#a3ff12;--workset-brand-blue:#0f6cff;--workset-brand-blue-text:#9ed0ff;--workset-brand-white:#f8fafc}
+.brand-lockup span{font-weight:900;font-style:italic;letter-spacing:-.04em}
+.brand-lockup b{color:var(--workset-brand-lime)}
+.auth-shell{background:radial-gradient(ellipse at 50% 0,#142a49 0,var(--workset-brand-navy) 58%)}
+.auth-card{border-color:#2e4e78;box-shadow:0 16px 44px #030a1660}
+.auth-card .brand-lockup{gap:12px;margin-bottom:20px;min-height:62px}
+.auth-card .brand-lockup img{width:64px;height:64px;border-radius:14px}
+.auth-card .brand-lockup span{font-size:32px;line-height:1.1}
+.auth-card .auth-tabs button.active{background:#1c3c66;border-color:#5e9cfa;color:#f1f7ff}
+.auth-card input:focus-visible,.auth-card button:focus-visible{outline:2px solid var(--workset-brand-blue-text);outline-offset:2px}
+.auth-card .primary:not(:disabled){background:var(--workset-brand-lime);color:#0b1220}
+.ws-account-loading{flex-direction:column;gap:14px;text-align:center}
+.ws-account-loading img{width:72px;height:72px}
+.me-settings-destinations{display:grid;gap:8px;min-width:0}
+.me-page .me-settings-destinations>.me-settings-link{width:100%;min-width:0;box-sizing:border-box;display:grid;grid-template-columns:36px minmax(0,1fr) 18px;gap:12px;min-height:72px;padding:12px;text-align:left;align-items:center}
+.me-page .me-settings-destinations .me-section-icon{width:36px;height:36px;display:grid;place-items:center;background:#203b60;color:#9ed0ff;border-radius:10px}
+.me-page .me-settings-destinations .me-section-label{min-width:0;overflow-wrap:anywhere}
+.me-page .me-settings-destinations .me-section-chevron{font-size:22px;color:#9ed0ff}
+.me-page .me-settings-destinations>.me-settings-link:focus-visible{outline:2px solid var(--workset-brand-blue-text);outline-offset:2px}
+
+/* Short settings subpages retain the same opened-card alignment as the combined page. */
+.me-page[class*="me-view-settings-"] .me-section-group{padding-bottom:var(--me-open-scroll-reserve,0px)}

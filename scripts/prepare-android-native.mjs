@@ -79,6 +79,10 @@ fs.writeFileSync(xmlPath,'<?xml version="1.0" encoding="utf-8"?>\n'+
 // transparent padding to survive Samsung circular/squircle launcher masks.
 const iconSource=path.join(root,'public','icon.svg');
 if(!fs.existsSync(iconSource))throw Error('Missing the official WorkSet logo at public/icon.svg');
+const sourceSvg=fs.readFileSync(iconSource,'utf8');
+const roundedBg='<rect width="512" height="512" rx="112" fill="#0b1220"/>';
+if(!sourceSvg.includes(roundedBg))throw Error('Official launcher background changed');
+const foregroundSvg=sourceSvg.replace(roundedBg,'');
 const densities={mdpi:48,hdpi:72,xhdpi:96,xxhdpi:144,xxxhdpi:192};
 for(const [density,size] of Object.entries(densities)){
   const dir=path.join(android,'src','main','res','mipmap-'+density);
@@ -87,18 +91,17 @@ for(const [density,size] of Object.entries(densities)){
     await sharp(iconSource,{density:256}).resize(size,size).png()
       .toFile(path.join(dir,asset));
   }
-  const foregroundSize=Math.round(size*0.78);
-  const logo=await sharp(iconSource,{density:256}).resize(foregroundSize,foregroundSize).png().toBuffer();
-  await sharp({create:{width:size,height:size,channels:4,
-      background:{r:0,g:0,b:0,alpha:0}}})
-    .composite([{input:logo,gravity:'centre'}]).png()
-    .toFile(path.join(dir,'ic_launcher_foreground.png'));
+  // Keep the complete mark inside the Android adaptive launcher safe circle.
+  const foregroundSize=Math.round(size*0.82);
+  const mark=await sharp(Buffer.from(foregroundSvg),{density:256}).resize(foregroundSize,foregroundSize).png().toBuffer();
+  await sharp({create:{width:size,height:size,channels:4,background:{r:0,g:0,b:0,alpha:0}}})
+    .composite([{input:mark,gravity:'centre'}]).png().toFile(path.join(dir,'ic_launcher_foreground.png'));
 }
 const values=path.join(android,'src','main','res','values');
 fs.mkdirSync(values,{recursive:true});
 const brandColors=path.join(values,'workset_launcher_colors.xml');
 fs.writeFileSync(brandColors,'<?xml version="1.0" encoding="utf-8"?>\n'+
-  '<resources><color name="workset_launcher_background">#09101D</color></resources>\n');
+  '<resources><color name="workset_launcher_background">#0B1220</color></resources>\n');
 const anyDpi=path.join(android,'src','main','res','mipmap-anydpi-v26');
 fs.mkdirSync(anyDpi,{recursive:true});
 const adaptive='<?xml version="1.0" encoding="utf-8"?>\n'+

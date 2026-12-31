@@ -11,6 +11,14 @@ async function openSettings(page){
   await page.locator('.me-main-menu').getByRole('button',{name:/Settings & Account/}).click()
   await expect(page.locator('.me-view-settings')).toBeVisible()
 }
+async function openSettingGroup(page,group){
+  await page.locator('[data-settings-destination="settings-'+group+'"]').click()
+  await expect(page.locator('.me-view-settings-'+group)).toBeVisible()
+}
+async function backToSettings(page){
+  await page.getByRole('button',{name:'Back to Settings',exact:true}).click()
+  await expect(page.locator('.me-view-settings')).toBeVisible()
+}
 
 test('Me starts organized and collapsed, with profile and History/Progress shortcuts',async({page})=>{
   await openMe(page)
@@ -120,17 +128,23 @@ test('All collapsed navigation buttons are fully reachable on narrow and desktop
 
 
 test('Every training and settings disclosure refers to a hidden panel',async({page})=>{
-  await openMe(page)
-  for(const destination of ['training','settings']){
-    if(destination==='training')await openTraining(page)
-    else await openSettings(page)
-    const buttons=page.locator('.me-section-toggle')
-    for(let i=0;i<await buttons.count();i++){
-      const id=await buttons.nth(i).getAttribute('aria-controls')
-      await expect(page.locator('#'+id)).toHaveAttribute('hidden','')
-    }
-    await page.getByRole('button',{name:'Back to Me'}).click()
-  }
+ await openMe(page)
+ const check=async()=>{
+   const buttons=page.locator('.me-section-toggle')
+   expect(await buttons.count()).toBeGreaterThan(0)
+   for(let i=0;i<await buttons.count();i++){
+     const id=await buttons.nth(i).getAttribute('aria-controls')
+     await expect(page.locator('#'+id)).toHaveAttribute('hidden','')
+   }
+ }
+ await openTraining(page);await check()
+ await page.getByRole('button',{name:'Back to Me'}).click()
+ await openSettings(page)
+ await expect(page.getByRole('navigation',{name:'Settings sections'}).getByRole('button')).toHaveCount(4)
+ for(const group of ['account','preferences','data','support']){
+   await openSettingGroup(page,group);await check();await backToSettings(page)
+ }
+ await page.getByRole('button',{name:'Back to Me'}).click()
 })
 
 
@@ -149,7 +163,8 @@ test('Secondary tools stay collapsed inside their focused Me pages',async({page}
   await strength.click()
   await page.getByRole('button',{name:'Back to Me'}).click()
   await openSettings(page)
-  for(const id of ['preferences','security','app-data','community']){
+  for(const [group,id] of [['preferences','preferences'],['account','security'],['data','app-data'],['support','community']]){
+     await openSettingGroup(page,group)
     const toggle=page.locator('[data-me-section="'+id+'"] .me-section-toggle')
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-expanded','true')
@@ -157,6 +172,7 @@ test('Secondary tools stay collapsed inside their focused Me pages',async({page}
     if(id==='community')await expect(page.getByRole('button',{name:'Share WorkSet'})).toBeVisible()
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-expanded','false')
+    await backToSettings(page)
   }
   expect(errors).toEqual([])
   await page.reload()
@@ -170,6 +186,7 @@ test('Updates stay discoverable inside Settings & Account',async({page})=>{
   await openMe(page)
   await expect(page.getByRole('region',{name:'App updates'})).toHaveCount(0)
   await openSettings(page)
+  await openSettingGroup(page,'support')
   await page.locator('[data-me-section="app-updates"] > .me-section-title > .me-section-toggle').click()
   const card=page.getByRole('region',{name:'App updates'})
   await expect(card).toBeVisible()
@@ -185,6 +202,7 @@ test('A new release is detected without clearing browser caches',async({page})=>
   }))
   await openMe(page)
   await openSettings(page)
+  await openSettingGroup(page,'support')
   await page.locator('[data-me-section="app-updates"] > .me-section-title > .me-section-toggle').click()
   const card=page.getByRole('region',{name:'App updates'})
   await card.getByRole('button',{name:'Check for updates'}).click()
@@ -237,6 +255,7 @@ test('Account backup never reports success when a data table fails',async({page}
   })
   await openMe(page)
   await openSettings(page)
+  await openSettingGroup(page,'data')
   await page.locator('[data-me-section="app-data"] > .me-section-title > .me-section-toggle').click()
   await page.getByLabel('Backup password',{exact:true}).fill('A valid long unique backup password')
   await page.getByLabel('Confirm password (new backups only)').fill('A valid long unique backup password')
@@ -296,6 +315,7 @@ test('Me groups common tools and opens the calculator without opening saved maxe
  await expect(page.getByRole('spinbutton',{name:'Weight lifted'})).toBeVisible()
  await page.getByRole('button',{name:'Back to Me'}).click()
  await openSettings(page)
+  await openSettingGroup(page,'support')
  await expect(page.getByRole('region',{name:'App updates'})).toHaveCount(0)
  await expect(page.getByRole('button',{name:/What's New/})).toBeVisible()
  await page.locator('[data-me-section="app-updates"] > .me-section-title > .me-section-toggle').click()
@@ -310,7 +330,8 @@ test('iPhone regression: installation guide opens only on request and can be dis
  })
  await openMe(page)
  await openSettings(page)
- await page.locator('[data-me-section="app-data"] > .me-section-title > .me-section-toggle').click()
+ await openSettingGroup(page,'support')
+ await page.locator('[data-me-section="app-install"] > .me-section-title > .me-section-toggle').click()
  const install=page.getByRole('button',{name:'Install WorkSet',exact:true})
  const guide=page.getByRole('alertdialog',{name:'Install WorkSet on iPhone or iPad'})
  await expect(guide).toHaveCount(0)
@@ -341,7 +362,8 @@ test('iPhone regression: installed web app does not offer installation again',as
  })
  await openMe(page)
  await openSettings(page)
- await page.locator('[data-me-section="app-data"] > .me-section-title > .me-section-toggle').click()
+ await openSettingGroup(page,'support')
+ await page.locator('[data-me-section="app-install"] > .me-section-title > .me-section-toggle').click()
  await expect(page.getByText('WorkSet is installed on this device.')).toBeVisible()
  await expect(page.getByRole('button',{name:'Install WorkSet',exact:true})).toHaveCount(0)
  await expect(page.getByRole('alertdialog',{name:'Install WorkSet on iPhone or iPad'})).toHaveCount(0)
@@ -373,40 +395,47 @@ test('iPhone regression: Help links to installation and sharing without automati
  await page.getByRole('button',{name:'Share WorkSet',exact:true}).click()
  await expect(page.locator('#me-test-navigation')).toContainText('Invite opened')
  await page.getByRole('button',{name:/Install WorkSet \/ home screen/}).click()
- await expect(page.locator('.me-view-settings')).toBeVisible()
- await expect(page.locator('[data-me-section="app-data"] .me-section-toggle')).toHaveAttribute('aria-expanded','true')
+ await expect(page.locator('.me-view-settings-support')).toBeVisible()
+ await expect(page.locator('[data-me-section="app-install"] .me-section-toggle')).toHaveAttribute('aria-expanded','true')
  await expect(page.getByRole('alertdialog',{name:'Install WorkSet on iPhone or iPad'})).toHaveCount(0)
- await expect(page.getByRole('button',{name:'Download encrypted backup'})).toBeVisible()
+ await expect(page.getByRole('button',{name:'Download encrypted backup'})).toHaveCount(0)
  await page.getByRole('button',{name:'Back to Me'}).click()
  await expect(page.locator('.me-main-menu button')).toHaveCount(6)
 })
 
 
-test('iPhone regression: Settings menu cards share width, row height and label alignment',async({page})=>{
- await openMe(page)
- await openSettings(page)
- const rows=page.locator('.me-view-settings .me-section-group > .me-collapsible, .me-view-settings .me-section-group > .me-settings-link')
- await expect(rows).toHaveCount(9)
- await expect(rows.filter({hasText:'Public username'})).toHaveCount(1)
- await expect(rows.filter({hasText:'Blocked users'})).toHaveCount(1)
+test('iPhone regression: Settings menu has four aligned focused destinations with no duplicate tools',async({page})=>{
+ await openMe(page);await openSettings(page)
+ const rows=page.locator('.me-settings-destinations > .me-settings-link')
+ await expect(rows).toHaveCount(4)
+ expect(await rows.locator('.me-section-label strong').allTextContents()).toEqual(['Account & Security','Preferences','Data & Sync','App & Support'])
  const geometry=await rows.evaluateAll(items=>items.map(el=>{
-  const box=el.getBoundingClientRect()
-  const label=el.querySelector('.me-section-label').getBoundingClientRect()
-  return {title:el.querySelector('.me-section-label strong')?.textContent?.trim(),x:box.x,width:box.width,height:box.height,y:box.y,labelX:label.x,labelRight:label.right,right:box.right}
+   const box=el.getBoundingClientRect(),label=el.querySelector('.me-section-label').getBoundingClientRect()
+   return {x:box.x,width:box.width,height:box.height,labelX:label.x,labelRight:label.right,right:box.right}
  }))
  for(const row of geometry){
-  expect(Math.abs(row.x-geometry[0].x)).toBeLessThanOrEqual(1)
-  expect(Math.abs(row.width-geometry[0].width)).toBeLessThanOrEqual(1)
-  expect(Math.abs(row.labelX-geometry[0].labelX)).toBeLessThanOrEqual(1)
-  expect(row.labelRight).toBeLessThan(row.right)
-  expect(row.height).toBeGreaterThanOrEqual(65)
+   expect(Math.abs(row.x-geometry[0].x)).toBeLessThanOrEqual(1)
+   expect(Math.abs(row.width-geometry[0].width)).toBeLessThanOrEqual(1)
+   expect(Math.abs(row.labelX-geometry[0].labelX)).toBeLessThanOrEqual(1)
+   expect(row.labelRight).toBeLessThan(row.right)
+   expect(row.height).toBeGreaterThanOrEqual(65)
  }
- const update=geometry.find(row=>row.title==='App updates'),whatsNew=geometry.find(row=>row.title==="What's New")
- expect(update).toBeDefined()
- expect(whatsNew).toBeDefined()
- expect(Math.abs(update.height-whatsNew.height)).toBeLessThanOrEqual(2)
- expect(Math.abs(whatsNew.y-update.y-update.height-8)).toBeLessThanOrEqual(2)
+ await openSettingGroup(page,'account')
+ await expect(page.locator('[data-me-section="public-username"]')).toHaveCount(1)
+ await expect(page.locator('[data-me-section="blocked-users"]')).toHaveCount(1)
+ await expect(page.locator('[data-me-section="app-updates"]')).toHaveCount(0)
+ await backToSettings(page);await openSettingGroup(page,'data')
+ await expect(page.locator('[data-me-section="app-data"]')).toHaveCount(1)
+ await expect(page.locator('[data-me-section="app-install"]')).toHaveCount(0)
+ await backToSettings(page);await openSettingGroup(page,'support')
+ await expect(page.locator('[data-me-section="app-install"]')).toHaveCount(1)
+ await expect(page.locator('[data-me-section="app-updates"]')).toHaveCount(1)
+ await expect(page.locator('[data-me-section="app-data"]')).toHaveCount(0)
+ await expect(page.locator('[data-me-section="blocked-users"]')).toHaveCount(0)
+ await expect(page.getByRole('button',{name:/What's New/})).toBeVisible()
+ await backToSettings(page)
 })
+
 
 test('Four pinned shortcuts fit two rows, persist and never silently replace an existing selection',async({page})=>{
  await openMe(page)
