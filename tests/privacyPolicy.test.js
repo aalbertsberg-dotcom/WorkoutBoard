@@ -17,10 +17,15 @@ test('policy is available before authentication, in settings, recovery and publi
  assert.match(html,/a\.aalbertsberg@gmail\.com/)
 })
 
-test('P3.6 policy accurately states dormant deletion and moderation scope',()=>{
- assert.equal(policy.version,'1.1')
+test('Policy accurately describes available self-service deletion, recovery, retention and moderation scope',()=>{
+ assert.equal(policy.version,'1.2')
  const all=policy.sections.flatMap(s=>s.paragraphs).join(' ')
- assert.match(all,/In-app account deletion is not currently enabled/)
+ assert.match(all,/when account deletion is available/)
+ assert.match(all,/Guests can request permanent deletion without creating a registered account/)
+ assert.match(all,/your email is unconfirmed.*contact support/)
+ assert.match(all,/Guest permanent deletion has no recovery period/)
+ assert.match(all,/operator recovery backups are encrypted and retained for up to 30 days/)
+ assert.match(all,/device completion receipts are designed to expire after 90 days/)
  assert.match(all,/Individual FatSecret nutrition records.*originating device/)
  assert.match(all,/check posting status and appeal/)
  assert.match(all,/private workout is saved/)
