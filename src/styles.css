@@ -10675,3 +10675,6 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .me-page .me-settings-destinations .me-section-label{min-width:0;overflow-wrap:anywhere}
 .me-page .me-settings-destinations .me-section-chevron{font-size:22px;color:#9ed0ff}
 .me-page .me-settings-destinations>.me-settings-link:focus-visible{outline:2px solid var(--workset-brand-blue-text);outline-offset:2px}
+
+/* Short settings subpages retain the same opened-card alignment as the combined page. */
+.me-page[class*="me-view-settings-"] .me-section-group{padding-bottom:var(--me-open-scroll-reserve,0px)}

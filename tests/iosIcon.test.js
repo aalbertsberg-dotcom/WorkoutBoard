@@ -26,9 +26,16 @@ test('iOS icon replaces default assets with deterministic opaque official brandi
       if(b>230&&g>65&&g<160&&r<50)blue++
       if(r>235&&g>235&&b>235)white++
     }
-    assert.ok(lime>5000,'Retain lime progression bars')
-    assert.ok(blue>5000,'New electric blue progression bar must be visible')
+    assert.ok(lime>5000,'Owner-selected lime final W stroke must be visible')
+    assert.ok(blue>5000,'Owner-selected electric-blue accent must be visible')
     assert.ok(white>5000,'White custom W must be visible')
+    // Verify the selected mark, not just the palette: white left, blue inner
+    // accent, lime final rising stroke, and clean navy above the mark.
+    const pixel=(x,y)=>Array.from(data.subarray((y*1024+x)*3,(y*1024+x)*3+3))
+    assert.deepEqual(pixel(220,410),[248,250,252])
+    assert.deepEqual(pixel(635,410),[15,108,255])
+    assert.deepEqual(pixel(780,390),[163,255,18])
+    assert.deepEqual(pixel(512,180),[11,18,32])
     await prepareIosIcon('public/icon.svg',dir)
     assert.deepEqual(await readFile(join(dir,catalog.images[0].filename)),image)
   } finally {await rm(dir,{recursive:true,force:true})}

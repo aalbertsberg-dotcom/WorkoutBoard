@@ -9,15 +9,33 @@ export function MeSection({id,title,description,children,icon='◇',openOnReques
   // Never move the page on collapse, or while a user is typing inside a card.
   useEffect(()=>{
     if(!open)return
+    let group=null
     const frame=requestAnimationFrame(()=>{
       const card=cardRef.current
       if(!card?.isConnected)return
       const occupied=[...document.querySelectorAll('.app-header,.primary-nav')].filter(el=>el.getClientRects().length).reduce((bottom,el)=>Math.max(bottom,el.getBoundingClientRect().bottom),0)
-      const top=window.scrollY+card.getBoundingClientRect().top-Math.max(0,occupied)-10
+      const top=Math.max(0,window.scrollY+card.getBoundingClientRect().top-Math.max(0,occupied)-10)
+      // Focused settings pages are shorter than the old combined page.
+      // Provide only the extra scroll room necessary to align the opened card.
+      // Reserve belongs to this card, and disappears on collapse/navigation.
+      group=card.closest('.me-section-group')
+      if(group&&card.closest('[class*="me-view-settings-"]')){
+        group.style.removeProperty('--me-open-scroll-reserve')
+        group.dataset.scrollReserveOwner=id
+        const root=document.scrollingElement||document.documentElement
+        const missing=Math.max(0,Math.ceil(top+root.clientHeight-root.scrollHeight))
+        if(missing)group.style.setProperty('--me-open-scroll-reserve',String(missing+2)+'px')
+      }
       const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      window.scrollTo({top:Math.max(0,top),behavior:reduce?'auto':'smooth'})
+      window.scrollTo({top,behavior:reduce?'auto':'smooth'})
     })
-    return()=>cancelAnimationFrame(frame)
+    return()=>{
+      cancelAnimationFrame(frame)
+      if(group?.dataset.scrollReserveOwner===id){
+        group.style.removeProperty('--me-open-scroll-reserve')
+        delete group.dataset.scrollReserveOwner
+      }
+    }
   },[open,openOnRequest])
   const panelId='me-section-'+id
   return <section ref={cardRef} className={'me-collapsible'+(open?' is-open':'')} data-me-section={id}>

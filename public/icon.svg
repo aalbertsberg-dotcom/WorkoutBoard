@@ -1,11 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="WorkSet">
   <rect width="512" height="512" rx="112" fill="#0b1220"/>
-  <!-- Original vector artwork: rising progress bars above a custom W.
-       All essential geometry sits inside the adaptive-icon safe zone. -->
+  <!-- Owner-selected final W: faithful flat vector reconstruction of the
+       approved second concept, centered and inset for platform masks. -->
   <g>
-    <path fill="#a3ff12" d="M118 218 184 191 167 258 104 258Z"/>
-    <path fill="#a3ff12" d="M211 180 277 153 250 258 188 258Z"/>
-    <path fill="#0f6cff" d="M303 142 378 111 340 258 276 258Z"/>
-    <path fill="#f8fafc" d="M104 272H166L181 314 229 274 274 319 296 272H340L285 398 230 346 177 398Z"/>
+    <path fill="#f8fafc" d="M80 181H139.4L183 279L219 212H252.4L298.5 298.2L274.8 344.7L234.7 272.9L190.1 351.2H166Z"/>
+    <path fill="#0f6cff" d="M305.8 181.5H347L297 279L275 238.5Z"/>
+    <path fill="#a3ff12" d="M371.1 161H432L326.9 351.2H278.2L274.8 344.7Z"/>
   </g>
 </svg>
