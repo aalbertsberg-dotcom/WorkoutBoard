@@ -123,7 +123,7 @@
     },
     {
       "path": ".github/workflows/ios-testflight.yml",
-      "git_blob_sha": "96f8c78a347217c8fec88d6389906555ea0cc62a"
+      "git_blob_sha": "798d858bb35c2a51373669066ab7cca634463934"
     },
     {
       "path": "scripts/verify-testflight-availability.rb",
@@ -192,6 +192,41 @@
       {
         "path": ".github/workflows/dependency-security.yml",
         "git_blob_sha": "d75353b733f9f2e68ed7b971251446e1a0033c7b"
+      }
+    ]
+  },
+  "final_ui_ios_build_10_amendment": {
+    "parent_commit": "294f32fbc932b499480de1f3037849ef81ed0275",
+    "accepted_ui_pr": 204,
+    "marketing_version": "2.16.44",
+    "bundle_build": "10",
+    "supersedes_uploaded_build": "2.16.44 (9)",
+    "reason": "Owner approved one updated iOS candidate after final web UI acceptance. Keep existing previous-build readiness check, also require build 9 readiness, check candidate 10 availability before signing and immediately before upload, and trigger unchanged native/keystore/security validation on iOS release configuration changes. No app source, SQL, Edge, signing, privacy, reviewer or external group changes. Public App Store submission remains separate.",
+    "files": [
+      {
+        "path": ".github/workflows/ios-testflight.yml",
+        "previous_git_blob_sha": "96f8c78a347217c8fec88d6389906555ea0cc62a",
+        "git_blob_sha": "798d858bb35c2a51373669066ab7cca634463934"
+      },
+      {
+        "path": ".github/ios-testflight-request.txt",
+        "previous_git_blob_sha": "bd646271adca8b7fd49c28eeed856e580d78e89a",
+        "git_blob_sha": "825c45ca1b31aecafec23f92eb36d68243bd3544"
+      },
+      {
+        "path": ".github/workflows/native-compatibility.yml",
+        "previous_git_blob_sha": "084c94fe6803c6486499cecce67a6fe7412f849b",
+        "git_blob_sha": "0ecddd56800699dce58e507d21c478afda1429df"
+      },
+      {
+        "path": ".github/workflows/android-keystore-check.yml",
+        "previous_git_blob_sha": "8fe8d4d55bb243a5031009903cbeb45f1e741764",
+        "git_blob_sha": "d4e880011de6cab01c01db18e657c7488d445d02"
+      },
+      {
+        "path": ".github/workflows/dependency-security.yml",
+        "previous_git_blob_sha": "eb0aa422221f17230e6be7c963f4682a8f1753be",
+        "git_blob_sha": "8ab188d35f597914cd41f37afe883504a52df726"
       }
     ]
   }

@@ -12,6 +12,8 @@ on:
       - 'scripts/generate-brand-assets.mjs'
       - 'scripts/prepare-ios-icon.mjs'
       - 'scripts/verify-testflight-availability.rb'
+      - '.github/workflows/ios-testflight.yml'
+      - '.github/ios-testflight-request.txt'
       - 'src/AccountAccessScreen.jsx'
       - 'src/useAccountAccess.js'
       - 'src/accountAccessRules.js'
@@ -22,6 +24,8 @@ on:
     branches: [main]
     paths:
       - 'scripts/verify-testflight-availability.rb'
+      - '.github/workflows/ios-testflight.yml'
+      - '.github/ios-testflight-request.txt'
       - 'src/**'
       - 'package.json'
       - 'package-lock.json'
