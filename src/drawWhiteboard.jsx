@@ -321,12 +321,12 @@ export function DrawWhiteboard({session}) {
       <button onClick={newBoard}>+ Board</button><button type="button" onClick={deleteBoard} disabled={!loaded||saving} title={boardId?'Delete saved board':'Clear the unsaved Main Board'}>{boardId?'Delete':'Clear Main Board'}</button>
     </div>
     <div className="draw-board-toolbar">
-      <div className="draw-tools">{['select','pen','highlighter','eraser','line','arrow','rect','circle','text','sticky'].map(t=><button type="button" key={t} className={tool===t?'active':''} onClick={()=>{setTool(t);if(t!=='select')setSelectedId(null)}}>{t==='select'?'Move':t[0].toUpperCase()+t.slice(1)}</button>)}</div>
-      <div className="draw-colors">{palette.map(c=><button key={c} className={color===c?'active':''} style={{background:c}} onClick={()=>setColor(c)} aria-label={'Use '+c}/>)}</div>
+      <div className="draw-tools" role="group" aria-label="Drawing tools">{['select','pen','highlighter','eraser','line','arrow','rect','circle','text','sticky'].map(t=><button type="button" key={t} className={tool===t?'active':''} aria-pressed={tool===t} onClick={()=>{setTool(t);if(t!=='select')setSelectedId(null)}}>{t==='select'?'Move':t[0].toUpperCase()+t.slice(1)}</button>)}</div>
+      <div className="draw-tool-options" role="group" aria-label="Tool options"><div className="draw-colors">{palette.map(c=><button key={c} className={color===c?'active':''} style={{background:c}} onClick={()=>setColor(c)} aria-label={'Use '+c}/>)}</div>
       <label className="draw-width">Size<input type="range" min="2" max="14" value={width} onChange={e=>setWidth(Number(e.target.value))}/></label>
       <label className="draw-grid-toggle"><input type="checkbox" checked={grid} onChange={e=>{dirtyRef.current=true;setGrid(e.target.checked)}}/> Grid</label>
-      <button onClick={()=>imageInputRef.current?.click()}>Image</button><input ref={imageInputRef} type="file" accept="image/*" hidden onChange={addImage}/>
-      <div className="draw-actions"><button type="button" onClick={undo} disabled={!undoHistory.length}>Undo</button><button type="button" onClick={redoOne} disabled={!redo.length}>Redo</button><button type="button" onClick={removeSelected} disabled={!selectedId}>Delete selected</button><button type="button" onClick={clear} disabled={!items.length}>Clear</button></div>
+      <button type="button" onClick={()=>imageInputRef.current?.click()}>Image</button><input ref={imageInputRef} type="file" accept="image/*" hidden onChange={addImage}/></div>
+      <div className="draw-actions" role="group" aria-label="Board editing"><button type="button" onClick={undo} disabled={!undoHistory.length}>Undo</button><button type="button" onClick={redoOne} disabled={!redo.length}>Redo</button><button type="button" onClick={removeSelected} disabled={!selectedId}>Delete selected</button><button type="button" onClick={clear} disabled={!items.length}>Clear</button></div>
     </div>
     <div className="draw-board-wrap">
       <div className="draw-board-zoom" aria-label="Whiteboard zoom controls">

@@ -1249,8 +1249,8 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
     </section>}
 
     {missingOneRms.length>0&&onSaveOneRm&&<form className="simple-card workout-missing-one-rm" onSubmit={saveWorkoutOneRms}>
-      <div className="section-heading"><div><span className="card-label">WORKOUT WEIGHT TARGETS</span><h3>Enter your 1RMs to calculate weights</h3></div></div>
-      <p className="helper-text">Missing {missingOneRms.join(' and ')} 1RM{missingOneRms.length>1?'s':''}. Enter your one-rep maximum in pounds. WorkSet uses 85% as the training max, then applies this program's set percentages.</p>
+      <div className="section-heading"><div><h3>Set your 1RMs</h3><small>Calculate this workout’s weights</small></div></div>
+      <p className="helper-text">Enter your full 1RM in pounds for each missing lift. WorkSet applies this program’s training max and set percentages. You can still log weights manually.</p>
       <div className="builder-two">
         {missingOneRms.map(lift=><label className="conditioning-field" key={lift}><span>{lift} 1RM (lb)</span><input type="text" inputMode="decimal" autoComplete="off" placeholder="e.g. 200" value={oneRmDraft[lift]??''}
           onChange={event=>{const value=event.target.value;if(!validWeightDraft(value))return;setOneRmDraft(previous=>({...previous,[lift]:value}));setOneRmSaveMessage('')}}/></label>)}
