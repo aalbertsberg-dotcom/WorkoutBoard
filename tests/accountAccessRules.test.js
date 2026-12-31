@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {accountAccessRoute,accountGateEnabled,STAGING_URL} from '../src/accountAccessRules.js'
+import {accountAccessRoute,accountGateEnabled,accountLifecycleEnabled,PRODUCTION_URL,STAGING_URL} from '../src/accountAccessRules.js'
 const session={user:{id:'a'},access_token:'token-a'}
 const verified={userId:'a',token:'token-a',status:'active'}
 test('production and ordinary browser fixtures cannot enable staging gate',()=>{
@@ -27,4 +27,12 @@ test('a previous verified owner can use local-only mode without unlocking remote
  assert.equal(accountAccessRoute({enabled:true,session:{user:session.user,offline:true},verified:null,online:false,localVerified:true}),'local-only')
  assert.equal(accountAccessRoute({enabled:true,session,verified:null,online:true,localVerified:true}),'checking')
  for(const status of ['scheduled','purging','deleted'])assert.equal(accountAccessRoute({enabled:true,session,verified:{...verified,status},online:false,localVerified:true}),'recovery')
+})
+
+test('production lifecycle is separately gated and cannot unlock staging controls',()=>{
+ assert.equal(accountLifecycleEnabled('false','true',PRODUCTION_URL),true)
+ assert.equal(accountLifecycleEnabled('true','false',PRODUCTION_URL),false)
+ assert.equal(accountLifecycleEnabled('false','false',PRODUCTION_URL),false)
+ assert.equal(accountLifecycleEnabled('false','true',PRODUCTION_URL+'.evil.invalid'),false)
+ assert.equal(accountGateEnabled('true',PRODUCTION_URL),false)
 })

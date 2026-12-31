@@ -3,9 +3,12 @@ import {readStartupBatch,confirmedReadRows} from './startupDeadline.js'
 import {communityMemberLabel,communityMemberHandle,communityRelationshipActions,joinCommunityMembers,communityActionMessage} from './communityMembers.js'
 import {communityErrorDiagnostic,communityDiagnosticMessage} from './communityWorkoutShare.js'
 import {guestDisplayLabel,adminGuestRow,visibleAdminUsers,workoutCountLabel} from './guestOnboarding.js'
-import {deletionPreviewEnabled} from './useAccountAccess.js'
+import {accountGateEnabled} from './accountAccessRules.js'
+// Self-service production activation must never unlock the retired admin paths.
+const deletionPreviewEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_SUPABASE_URL)
 import {ContentReport,AdminContentReports} from './ContentReport.jsx'
 import {BlockMember} from './BlockMember.jsx'
+import DetachedRestrictionReview from './DetachedRestrictionReview.jsx'
 import CommunitySharingControl from './CommunitySharingControl.jsx'
 import {AdminDeletionRequests} from './AccountDeletionRequest.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -2381,6 +2384,7 @@ export function AdminPanel({ programs }) {
       <span className="card-label">COACH MODE</span><h2>{userLabel(selected)}</h2><p>{selected.email}</p>
       <div className="admin-meta"><span>{workoutCountLabel(selected.workout_count)}</span><span>{Number(selected.total_volume||0).toLocaleString()} lb tracked volume</span><span>Last: {fmtDate(selected.last_workout)}</span></div>
       <section className="simple-card" aria-label="Read-only block status"><h3>Block status</h3>{blockStatus?.unavailable?<p>Block status unavailable.</p>:blockStatus?<p>Blocked users: {blockStatus.outgoing} · Blocked by: {blockStatus.incoming}</p>:<p>Loading block status…</p>}<small>Read-only; members manage their own blocks.</small></section>
+      <DetachedRestrictionReview key={selected.user_id} userId={selected.user_id}/>
     </section>
 
     <section className="simple-card">

@@ -1,0 +1,167 @@
+{
+  "schema": 2,
+  "pr": 197,
+  "source_commit": "25bc3f5abf962b5b12cedce3731a96c5db2cdbac",
+  "production": {
+    "version": "2.16.43",
+    "build": "7749de70",
+    "deletion_rpc_count": 18,
+    "deletion_rpc_enabled": 0,
+    "deletion_fingerprint": "8208eedaaf4eb5402cc2ef1c5c4e4720",
+    "held_testflight": "2.16.27 (8)",
+    "fk_fingerprint": "e728bad2dc1b50e696a57c451d06b9fd",
+    "rls_fingerprint": "95609e3e5cd629c9b70be40dd40ab8c1",
+    "trigger_fingerprint": "8c9ea588828c03d124fc8d20ac94d160"
+  },
+  "proposed_ios": {
+    "marketing_version": "2.16.44",
+    "bundle_build": "9",
+    "status": "Manual Apple upload history checked; 2.16.44 (9) not listed and held 2.16.27 (8) visible. Recheck before approved signing/upload; no reservation; package.json remains 2.16.43."
+  },
+  "activation_authorized": false,
+  "upload_authorized": false,
+  "edge_deployments": [
+    {
+      "slug": "account-deletion",
+      "entrypoint": "supabase/functions/account-deletion/index.ts",
+      "verify_jwt": true
+    },
+    {
+      "slug": "workset-deletion-worker",
+      "entrypoint": "supabase/functions/workset-deletion-worker/index.ts",
+      "verify_jwt": true
+    }
+  ],
+  "files": [
+    {
+      "path": "docs/release-review/guest-deletion-request-candidate.sql",
+      "git_blob_sha": "f0ae415369b73c25121bd2dc70c9cb95b43a6926"
+    },
+    {
+      "path": "docs/release-review/erasure-reference-verification-candidate.sql",
+      "git_blob_sha": "3edf8d8f5d0bebbfdc1090546b1e604ab182fb9d"
+    },
+    {
+      "path": "docs/release-review/erasure-worker-dispatch-candidate.sql",
+      "git_blob_sha": "5b9f43102e979b6744a8344d79001cccf3d2dfc0"
+    },
+    {
+      "path": "docs/release-review/deletion-request-notice-boundary-candidate.sql",
+      "git_blob_sha": "ec258dc23fcf38e65979594b0a5c2fdc60336d42"
+    },
+    {
+      "path": "docs/release-review/device-receipt-access-candidate.sql",
+      "git_blob_sha": "d05de0d72cae1612857983706c80a9b9b65415b1"
+    },
+    {
+      "path": "docs/release-review/detached-restriction-review-candidate.sql",
+      "git_blob_sha": "c70cfe830df6aa32345615eea9ca0be4421f2663"
+    },
+    {
+      "path": "docs/release-review/detached-restriction-review-preflight.sql",
+      "git_blob_sha": "6e5ae8b2d8b1d0a4da3333114c0a3ee7023c9917"
+    },
+    {
+      "path": "docs/release-review/historical-backup-retirement-candidate.sql",
+      "git_blob_sha": "be11bf2f9d9139197ed48e555f8e25789609f2c5"
+    },
+    {
+      "path": "docs/release-review/historical-backup-retirement-preflight.sql",
+      "git_blob_sha": "fe98f3858629b6c131be5aae777356075bcba6be"
+    },
+    {
+      "path": "docs/release-review/production-deletion-runtime-candidate.sql",
+      "git_blob_sha": "5ecf7518632ea203c5687db3692949772c7d8f1e"
+    },
+    {
+      "path": "docs/release-review/production-deletion-grants-candidate.sql",
+      "git_blob_sha": "df30c531419af6a3b95b0820eef0561d46f9e97c"
+    },
+    {
+      "path": "supabase/functions/account-deletion/index.ts",
+      "git_blob_sha": "d5ec46024344035fa674ab596b25fd60bed6f790"
+    },
+    {
+      "path": "supabase/functions/workset-deletion-worker/index.ts",
+      "git_blob_sha": "35d026ae1ca76e4205654b76cd2bf94dc0b724e5"
+    },
+    {
+      "path": "supabase/functions/workset-deletion-worker/worker-oidc.mjs",
+      "git_blob_sha": "4630feb2bff4acac30354fe519a223462a6766ad"
+    },
+    {
+      "path": "supabase/functions/_shared/deletionRuntime.mjs",
+      "git_blob_sha": "30d1ae69d6726f8c27128b18a434776f513e10fe"
+    },
+    {
+      "path": "supabase/functions/_shared/hostedDeletionRequest.mjs",
+      "git_blob_sha": "6e29c8b668566041ea65b9ab304ef5de93a34380"
+    },
+    {
+      "path": "supabase/staging/functions/account-deletion/accountDeletionRequest.mjs",
+      "git_blob_sha": "f872cc16586847dad4d716fb66deff834303f22e"
+    },
+    {
+      "path": "supabase/staging/functions/account-deletion/guestDeletionRequest.mjs",
+      "git_blob_sha": "c3af6550fd41a40d06e95eff9572f3b7b78247d4"
+    },
+    {
+      "path": "supabase/functions/_shared/accountErasureWorker.mjs",
+      "git_blob_sha": "70ea0347b5540c755c480e02eba437067fe46362"
+    },
+    {
+      "path": "supabase/functions/_shared/restrictedErasureAdapter.mjs",
+      "git_blob_sha": "dd599c6b4d7c6979ec9d4edc78b18b8425ec85ce"
+    },
+    {
+      "path": "supabase/functions/_shared/accountDeletionNotice.mjs",
+      "git_blob_sha": "207550b188226b6d271069b5baf72f016ca3c740"
+    },
+    {
+      "path": ".github/workflows/deletion-fulfillment.yml",
+      "git_blob_sha": "e6212c3678e662452a529333928c9ae8e755c3d3"
+    },
+    {
+      "path": ".github/workflows/ios-testflight.yml",
+      "git_blob_sha": "96f8c78a347217c8fec88d6389906555ea0cc62a"
+    },
+    {
+      "path": "scripts/verify-testflight-availability.rb",
+      "git_blob_sha": "5d32422bd4fc896e4fd0bf8d0998f2fdad1c61c0"
+    },
+    {
+      "path": "docs/release-review/production-deletion-initial-preflight.sql",
+      "git_blob_sha": "d0efd020fbab125eb526389faf4d576c39a2c31c"
+    }
+  ],
+  "required_before_approval": [
+    "Fresh encrypted DB and Storage snapshot and isolated database restore evidenced; complete restored ACL/application and historical unique-record/legal-hold disposition before retirement.",
+    "Exact final CI and hosted disabled-state/permission/worker proof; check non-confirmed registered account support/verification path.",
+    "Controlled deletion-completion mailbox delivery (no actual production deletion).",
+    "Owner-approved replacement real whiteboard fixtures and physical acceptance; original filename no longer required; no claim from emulator alone.",
+    "Manual App Store Connect upload history checked; repeat exact availability and held-build check before signing/upload."
+  ],
+  "release_gate_adjustment": {
+    "parent_commit": "e6660a07cbdda17046db45f470f0013209ad5cf0",
+    "reason": "Owner-authorized Intel fallback; signed distribution held until production client and worker flags are true; exact hosted disabled-state probe.",
+    "prior_signed_workflow_git_blob_sha": "c7e918f631348eed186d9aa442901802662168da",
+    "files": [
+      {
+        "path": ".github/workflows/native-compatibility.yml",
+        "git_blob_sha": "c1b69829f49cf79be9ef38a1b13bd5f2bb54601f"
+      },
+      {
+        "path": ".github/workflows/ios-testflight.yml",
+        "git_blob_sha": "96f8c78a347217c8fec88d6389906555ea0cc62a"
+      },
+      {
+        "path": ".github/workflows/android-release.yml",
+        "git_blob_sha": "d8b3f12d82e24b26f5de44a09e8854da3f4eccc1"
+      },
+      {
+        "path": ".github/workflows/hosted-deletion-disabled-probe.yml",
+        "git_blob_sha": "b46f1fe5e8a6a73b712574197141cb28e198e509"
+      }
+    ]
+  }
+}

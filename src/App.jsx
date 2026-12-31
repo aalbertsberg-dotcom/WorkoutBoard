@@ -4351,7 +4351,7 @@ function App() {
   const meNavActive=['me','history','progress','admin'].includes(activeTab)||(activeTab==='nutrition'&&window.history.state?.nutritionFrom==='me')
   if (authLoading) return <div className="loading-screen"><div role="status">Restoring your WorkSet session…</div>{authSlow&&<div><p>Session recovery is taking longer than expected. Your saved workouts are unchanged.</p><button type="button" className="secondary-action" onClick={()=>window.location.reload()}>Retry session recovery</button></div>}</div>
   if (passwordRecovery) return <RecoveryScreen onDone={() => setPasswordRecovery(false)} />
-  if(rawSession&&accountAccess.route!=='active'&&!localOnly)return <AccountAccessScreen access={accountAccess} onSignOut={async()=>{const {error}=await supabase.auth.signOut({scope:'local'});if(error)throw error;clearOfflineSession();setWorksetAccountOwner(null);setSession(null)}}/>
+  if(rawSession&&accountAccess.route!=='active'&&!localOnly)return <AccountAccessScreen session={rawSession} access={accountAccess} onSignOut={async()=>{const {error}=await supabase.auth.signOut({scope:'local'});if(error)throw error;clearOfflineSession();setWorksetAccountOwner(null);setSession(null)}}/>
   if (!session) return <AuthScreen />
   if(startupError&&dataLoading)return <main className="workset-crash-screen" role="alert"><h1>WorkSet couldn’t open your workouts</h1><p>{startupError}</p><button type="button" onClick={()=>{setStartupError('');setStartupRetry(v=>v+1)}}>Try again</button><small>Your saved workouts have not been deleted.</small></main>
   if(dataLoading)return <StartupTodayShell key={session.user.id+':'+startupRetry} userId={session.user.id}/>

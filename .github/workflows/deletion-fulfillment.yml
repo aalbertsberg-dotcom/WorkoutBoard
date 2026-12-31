@@ -1,0 +1,40 @@
+name: Account deletion fulfillment (held)
+on:
+  schedule:
+    - cron: '12,27,42,57 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  fulfill:
+    if: github.repository == 'aalbertsberg-dotcom/WorkoutBoard' && github.ref == 'refs/heads/main' && vars.WORKSET_DELETION_WORKER_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: workset-account-deletion-fulfillment
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+    env:
+      # Public gateway anon JWT only, not a service-role credential.
+      WORKSET_GATEWAY_ANON_JWT: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxwbHlidXpsZ293eGVzemt2dHFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzOTgyMzcsImV4cCI6MjEwODk3NDIzN30.MMKog8jLm3POE3MkWDOA3dFBsvfwnOKWMDDcbMpUeXE'
+    steps:
+      - name: Fulfill one authorized request and one notice
+        run: |
+          node --input-type=module <<'NODE'
+          const endpoint='https://lplybuzlgowxeszkvtqe.supabase.co/functions/v1/workset-deletion-worker'
+          const requestUrl=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL)
+          if(requestUrl.protocol!=='https:')throw Error('OIDC endpoint must use HTTPS')
+          requestUrl.searchParams.set('audience',endpoint)
+          const identity=await fetch(requestUrl,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},redirect:'error',signal:AbortSignal.timeout(10000)})
+          if(!identity.ok)throw Error('OIDC request failed')
+          const token=(await identity.json()).value
+          if(typeof token!=='string'||!token)throw Error('No identity token')
+          console.log('::add-mask::'+token)
+          const anon=process.env.WORKSET_GATEWAY_ANON_JWT
+          const res=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+anon,apikey:anon,'x-workset-github-oidc':token,'Content-Type':'application/json'},body:'{}',redirect:'error',signal:AbortSignal.timeout(180000)})
+          if(!res.ok)throw Error('Deletion worker unavailable: HTTP '+res.status)
+          const value=await res.json()
+          if(!['idle','completed','retry'].includes(value.erasure)||!['idle','sent','retry','undelivered'].includes(value.notice))throw Error('Unrecognized worker response')
+          console.log('Erasure: '+value.erasure+'; notice: '+value.notice)
+          if(value.erasure==='retry'||['retry','undelivered'].includes(value.notice))process.exitCode=1
+          NODE

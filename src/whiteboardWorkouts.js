@@ -1,3 +1,4 @@
+import {erasedOnDevice} from './deviceErasure.js'
 // Reusable prescriptions, not athlete-specific results. Original board references
 // are retained; substitutions are WorkSet suggestions, not source transcriptions.
 const board=(id,title,type,minutes,difficulty,mode,equipment,steps,alternatives,format,source,date,extra={})=>({
@@ -51,7 +52,7 @@ export function filterWorkouts(rows,{query='',type='',equipment='',duration='',d
   (!difficulty||w.difficulty===difficulty)&&(!mode||w.mode===mode));
 }
 export function randomWorkoutState(storage,userId,now=new Date()){
- if(!userId||!storage)throw Error('Random workout history is unavailable.');
+ if(!userId||!storage||erasedOnDevice(userId,storage))throw Error('Random workout history is unavailable.');
  const key='workset:random-wod:'+userId,day=utcDay(now);
  const parsed=JSON.parse(storage.getItem(key)||'null');
  const ids=parsed?.day===day&&Array.isArray(parsed.ids)?[...new Set(parsed.ids.filter(id=>typeof id==='string'))]:[];

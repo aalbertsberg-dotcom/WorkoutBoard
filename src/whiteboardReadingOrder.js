@@ -52,7 +52,7 @@ export function isFragmentedBoardRead(candidate){
  const fragments=lines.filter(line=>!/[0-9]/.test(line)&&!/[A-Za-z]{3,}/.test(line)).length
  return fragments/lines.length>=.65
 }
-export function isUnreliableBoardRead(candidate){return confidence(candidate?.confidence)<45||isFragmentedBoardRead(candidate)}
+export function isUnreliableBoardRead(candidate){return candidate?.requiresReview===true||confidence(candidate?.confidence)<45||isFragmentedBoardRead(candidate)}
 export function chooseBoardRead(first,second){
  if(!second||!count(second.text))return {selected:first,alternate:null}
  if(!count(first?.text))return {selected:second,alternate:null}
@@ -73,4 +73,22 @@ const comparableText=candidate=>clean(candidate?.text).replace(/\s+/g,' ')
 export function needsBoardLineRead(selected,first,second,{enhanced=false}={}){
  if(!selected||!comparableText(selected)||selected.confidence<80||isFragmentedBoardRead(selected))return true
  return Boolean(enhanced&&second&&comparableText(first)!==comparableText(second))
+}
+
+
+// A preprocessing alternative must earn its selection. Do not select a
+// longer, noisier reading just because it contains more characters.
+export function choosePreparedBoardRead(current,candidate){
+ if(!count(candidate?.text))return current
+ if(!count(current?.text))return candidate
+ const ratio=count(candidate.text)/count(current.text)
+ const fewerFragments=isFragmentedBoardRead(current)&&!isFragmentedBoardRead(candidate)
+ return ratio>=.75&&ratio<=1.35&&(candidate.confidence>=current.confidence+5||fewerFragments&&candidate.confidence>=current.confidence-3)?candidate:current
+}
+const numbers=value=>(clean(value?.text).match(/\d+/g)||[]).join('|')
+// Independent passes can disagree even when their aggregate confidence is high.
+// Flag this for explicit comparison; never vote digits into the transcription.
+export function needsExplicitBoardReview(selected,reads){
+ if(confidence(selected?.confidence)<60||isFragmentedBoardRead(selected))return true
+ return reads.some(other=>other&&other!==selected&&count(other.text)>=count(selected.text)*.75&&other.confidence>=45&&numbers(other)!==numbers(selected))
 }

@@ -15,12 +15,15 @@ export function markErasedOnDevice(id,local=storage()){
  local.setItem(erasedPrefix+id,'confirmed')
  if(!erasedOnDevice(id,local))throw Error('Device cleanup marker unavailable')
 }
-const exact=['workset:device-nutrition:v1:','workset-current-workout-v1:','workset-cancelled-workouts-v1:','workset-cancel-barrier-v1:','workset:me-shortcuts:','workset:welcome-tour:v1:','workset:message-drafts:','workset:nutrition:meal:']
-const scoped=[['workset-offline-state-v1:',':'],['workset-local-draft-v2:',':'],['workset:completed-edit:',':'],['wb-draft-','-']]
+const exact=['workset:device-nutrition:v1:','workset-current-workout-v1:','workset-cancelled-workouts-v1:','workset-cancel-barrier-v1:','workset:me-shortcuts:','workset:welcome-tour:v1:','workset:message-drafts:','workset:nutrition:meal:','workset:random-wod:','workset:guidance:v1:','workset:workout-feelings:v1:','workset:exercise-help:v1:','workset:exercise-help-welcome-cue:v1:','workset-board-current:']
+const scoped=[['workset-offline-state-v1:',':'],['workset-local-draft-v2:',':'],['workset:completed-edit:',':'],['wb-draft-','-'],['wb-workout-focus:',':'],['workset-board-draft-v1:',':']]
+export function isOwnerScopedStorageKey(k,id){
+ return validErasureOwner(id)&&typeof k==='string'&&(exact.some(prefix=>k===prefix+id)||scoped.some(([prefix,separator])=>k.startsWith(prefix+id+separator)))
+}
 const keys=s=>Array.from({length:s.length},(_,i)=>s.key(i)).filter(Boolean)
 export function purgeKnownOwnerStorage(id,{local=storage(),session=globalThis.sessionStorage}={}){
  if(!validErasureOwner(id)||!erasedOnDevice(id,local))throw Error('Verified deletion required')
- const owned=k=>exact.some(prefix=>k===prefix+id)||scoped.some(([prefix,separator])=>k.startsWith(prefix+id+separator))
+ const owned=k=>isOwnerScopedStorageKey(k,id)
  let removed=0
  for(const s of [local,session]){
   if(!s)continue

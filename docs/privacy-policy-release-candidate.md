@@ -1,6 +1,6 @@
 # WorkSet Privacy Policy
 
-Version 1.1 · December 29, 2026
+Version 1.2 · December 30, 2026
 
 WorkSet is a fitness and nutrition tracking service. This policy explains how WorkSet handles your information and the choices available to you. Contact a.aalbertsberg@gmail.com for privacy questions, requests or complaints.
 
@@ -24,7 +24,7 @@ WorkSet checks user-generated shared text for prohibited content. The checks are
 
 Supabase provides authentication, database, private media storage and server functions. USDA FoodData Central and FatSecret provide food lookup; the search text, barcode or food identifier necessary for the lookup is sent through WorkSet's server functions. Camera barcode scanning processes camera frames on the device; the detected barcode may be sent for lookup. WorkSet does not upload camera footage for barcode lookup.
 
-Pwned Passwords receives only a short prefix of a password hash for supported compromised-password checks, not the password or full hash. OpenStreetMap supplies map tiles; map requests may reveal the viewed area and IP address to the tile service. Resend delivers configured transactional invitations and generic administrator moderation alerts. Moderation alerts do not contain reported content or member details. Account deletion confirmation emails are part of the planned deletion flow and are not active while that flow is disabled. GitHub Pages hosts the website and release information. Apple and Google may process information through their operating systems and distribution services under their own policies. Service providers receive information necessary to perform the relevant service.
+Pwned Passwords receives only a short prefix of a password hash for supported compromised-password checks, not the password or full hash. OpenStreetMap supplies map tiles; map requests may reveal the viewed area and IP address to the tile service. Resend delivers configured transactional invitations and generic administrator moderation alerts. Moderation alerts do not contain reported content or member details. When account deletion is enabled, Resend delivers transactional completion notices to confirmed account email addresses. Guest accounts do not require an email address to request permanent deletion. GitHub Pages hosts the website and release information. Apple and Google may process information through their operating systems and distribution services under their own policies. Service providers receive information necessary to perform the relevant service.
 
 ## Device-only information and backups
 
@@ -34,13 +34,13 @@ Local storage also contains workout drafts, preferences, cached records and pend
 
 ## Account deletion, recovery and retention
 
-In-app account deletion is not currently enabled in WorkSet. Contact support to request deletion or other privacy assistance. A future release is intended to offer a 30-day recovery period or a request for permanent deletion in Me → Settings & Account → Account & Security. Those options require separate activation and verification; they are not available merely because this policy describes them.
+In supported versions of WorkSet, when account deletion is available, verified members can choose a 30-day recovery period or request permanent deletion in Me → Settings & Account → Account & Security. Guests can request permanent deletion without creating a registered account. If the controls are unavailable, your email is unconfirmed, or you cannot verify ownership, contact support for help confirming ownership and requesting deletion. WorkSet may pause new requests when necessary to protect account data.
 
-When the planned deletion flow is enabled, a recoverable request will suspend account access and require explicit identity-confirmed restoration before its displayed deadline; signing in alone will not restore it. Permanent deletion will begin after the recovery deadline or an immediate request. Export anything you wish to retain before requesting deletion. Processing may take additional time to reconcile shared records or resolve technical failures.
+A recoverable member request suspends account access and requires explicit identity-confirmed restoration before its displayed deadline; signing in alone does not restore it. Permanent deletion begins after the recovery deadline or an immediate request. Guest permanent deletion has no recovery period. Export anything you wish to retain before requesting deletion. Processing may take additional time to reconcile shared records or resolve technical failures.
 
-The intended permanent-deletion process removes account access, account-owned records and private media, subject to applicable legal obligations. Independently owned records of other participants may remain. Offline devices and copies you export may retain local information; clear local app data when appropriate and protect downloaded copies. The planned completion proof and email notification features require separate activation and testing before availability can be promised.
+The permanent-deletion process is designed to remove account access, account-owned records and private media, subject to applicable legal obligations. Independently owned records of other participants may remain. Offline devices and copies you export may retain local information; clear local app data when appropriate and protect downloaded copies. WorkSet provides device completion proof and sends completion notifications to confirmed account email addresses when available. Contact support if completion cannot be confirmed.
 
-Active account data is retained to operate the service. Report evidence, moderation decisions, posting restriction records and support or appeal communications are retained as necessary to handle safety concerns, review decisions, and meet applicable obligations. Operational backups, provider logs and legally required records may remain for their applicable retention periods. We do not promise a fixed universal purge deadline; contact support for information about an individual request.
+Active account data is retained to operate the service. Report evidence, moderation decisions, posting restriction records and support or appeal communications are retained as necessary to handle safety concerns, review decisions, and meet applicable obligations. WorkSet operator recovery backups are encrypted and retained for up to 30 days unless a legal hold requires longer retention. Minimal deletion records are retained to prevent restoration of deleted accounts while recoverable backups remain; device completion receipts are designed to expire after 90 days. Provider backups, logs and legally required records may remain for their applicable retention periods. We do not promise a fixed universal purge deadline; contact support for information about an individual request.
 
 ## Your privacy choices and security
 

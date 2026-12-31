@@ -2,11 +2,12 @@ import {createClient} from '@supabase/supabase-js'
 import {checkDeviceReceipt,registerDeviceReceipt,receiptOwners,erasedPrefix,erasedOnDevice,validErasureOwner,erasedOwners} from './deviceErasure.js'
 import {cleanupVerifiedDeviceOwner} from './deviceErasureCleanup.js'
 import {useCallback,useEffect,useRef,useState} from 'react'
-import {accountAccessRoute,accountGateEnabled} from './accountAccessRules.js'
+import {accountAccessRoute,accountLifecycleEnabled} from './accountAccessRules.js'
 import {hasLocalAccess,rememberLocalAccess,clearLocalAccess,grantRemoteAccess,revokeRemoteAccess,localAccessKey} from './localAccountAccess.js'
 import {createAccountDeletionClient} from './accountDeletionClient.js'
+import {createGuestDeletionClient} from './guestDeletionClient.js'
 import {supabase,cleanupVerifiedErasedAuth} from './supabase'
-export const deletionPreviewEnabled=accountGateEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_SUPABASE_URL)
+export const deletionPreviewEnabled=accountLifecycleEnabled(import.meta.env.VITE_WORKSET_DELETION_STAGING,import.meta.env.VITE_WORKSET_DELETION_PRODUCTION,import.meta.env.VITE_SUPABASE_URL)
 // A separate anonymous client can check a receipt after its Auth token is revoked.
 const receiptClient=deletionPreviewEnabled?createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'workset-erasure-proof-anonymous'}}):null
 const requestForToken=(token)=>createAccountDeletionClient({invoke:(name,options)=>supabase.functions.invoke(name,{...options,headers:{Authorization:'Bearer '+token}})})
@@ -17,6 +18,7 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
  const generation=useRef(0),identity=useRef({userId,token})
  identity.current={userId,token}
  const request=useCallback((...args)=>makeRequest(token)(...args),[token,makeRequest])
+ const guestRequest=useCallback((...args)=>createGuestDeletionClient({token,enabled,invoke:(...params)=>supabase.functions.invoke(...params)})(...args),[token,enabled])
  const stillCurrent=()=>identity.current.userId===userId&&identity.current.token===token
  const refresh=useCallback(async()=>{
   if(!enabled||!userId||!token)return
@@ -107,5 +109,5 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
   })()
   return()=>{live=false}
  },[enabled,route,erasureRevision])
- return {route,request,refresh,onStatusChange}
+ return {route,request,guestRequest,refresh,onStatusChange}
 }

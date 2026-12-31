@@ -1,14 +1,14 @@
 import {Capacitor} from '@capacitor/core'
-import {boardScanDimensions,boardCropRect,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows,boardLineRasterDimensions} from './whiteboardImagePreparation.js'
+import {boardScanDimensions,boardCropRect,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows,boardLineRasterDimensions,binarizeBoardAlternative,estimateBoardSkew,compactBoardRows} from './whiteboardImagePreparation.js'
 import {openBoardWorker} from './whiteboardWorker.js'
-import {boardReadCandidate,chooseBoardRead,needsBoardLineRead,isFragmentedBoardRead} from './whiteboardReadingOrder.js'
+import {boardReadCandidate,chooseBoardRead,needsBoardLineRead,isFragmentedBoardRead,choosePreparedBoardRead,needsExplicitBoardReview} from './whiteboardReadingOrder.js'
 
 // Pinned OCR engine and model ship with WorkSet. No photo is sent to a server.
 export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,onProgress=()=>{},onPhase=()=>{},native=Capacitor.isNativePlatform()&&Capacitor.getPlatform()==='android'}={}){
  if(!file||!/^image\/(?:jpeg|png|webp)$/i.test(file.type)||file.size>12*1024*1024)throw Error('Choose a JPG, PNG or WebP photo up to 12 MB.')
  if(signal?.aborted)throw Error('Scan cancelled.')
  const controller=new AbortController()
- let worker,objectUrl,canvas,lineCanvas,phase='Opening photo',timedOut=false
+ let worker,objectUrl,canvas,lineCanvas,preparedCanvas,phase='Opening photo',timedOut=false
  let progressFloor=0,progressSpan=50,reported=0
  const started=Date.now()
  const progress=value=>{if(controller.signal.aborted)return;reported=Math.max(reported,Math.min(100,Math.round(progressFloor+progressSpan*value/100)));onProgress(reported)}
@@ -53,7 +53,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
    const first=boardReadCandidate(await worker.recognize(bytes,{sparse:enhanced,rotate:enhanced}),enhanced?'contrast-sparse':'normal-block')
    bytes=null
    check()
-   let second=null,lineRead=null,normalized=null
+   let second=null,lineRead=null,normalized=null,preprocessedRead=null,preparedLines=null,preparationAngle=0
    // Enhanced compares a second full read; normal retries when the first
    // read is weak or empty. Avoid starting a second pass near the deadline.
    if((enhanced||first.confidence<70||isFragmentedBoardRead(first)||!first.text.trim())&&Date.now()-started<40000){
@@ -112,8 +112,75 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
      }
     }catch(error){check();if(!selected.text.trim())throw error}
    }
+   // New independent alternative: normalized, bounded binary raster with a
+   // small projection-based deskew. Keep the previous complete reads; never
+   // crop out content or combine guessed words/repetitions between passes.
+   if(normalized&&(enhanced||selected.confidence<70||isFragmentedBoardRead(selected))&&Date.now()-started<43000){
+    try{
+     status('Preparing handwriting alternative')
+     const pixels=new ImageData(new Uint8ClampedArray(normalized.data),width,height)
+     if(binarizeBoardAlternative(pixels.data,width,height)){
+      preparationAngle=estimateBoardSkew(pixels.data,width,height)
+      ctx.putImageData(pixels,0,0)
+      preparedCanvas=document.createElement('canvas');preparedCanvas.width=width;preparedCanvas.height=height
+      const prepared=preparedCanvas.getContext('2d')
+      if(!prepared)throw Error('Image processing is unavailable.')
+      prepared.fillStyle='#fff';prepared.fillRect(0,0,width,height)
+      const angle=preparationAngle*Math.PI/180
+      const rotatedWidth=Math.abs(width*Math.cos(angle))+Math.abs(height*Math.sin(angle))
+      const rotatedHeight=Math.abs(width*Math.sin(angle))+Math.abs(height*Math.cos(angle))
+      const scale=Math.min(1,width/rotatedWidth,height/rotatedHeight)
+      prepared.translate(width/2,height/2);prepared.rotate(-angle);prepared.scale(scale,scale)
+      prepared.drawImage(canvas,-width/2,-height/2)
+      prepared.setTransform(1,0,0,1,0,0)
+      check()
+      progressFloor=85;progressSpan=10
+      preprocessedRead=boardReadCandidate(await worker.recognize(await encode(preparedCanvas),{sparse:false,rotate:false}),'binary-deskew-block')
+      check()
+      let preferred=choosePreparedBoardRead(selected,preprocessedRead)
+      if(preferred!==selected){alternate=selected;selected=preferred}
+      else if(!alternate&&preprocessedRead.text.trim()&&preprocessedRead.text.trim()!==selected.text.trim())alternate=preprocessedRead
+      // The former line segmentation rejected closely spaced handwriting
+      // when fixed padding touched. A second tight layout is bounded and
+      // complete, with PSM 7 and raw-line PSM 13 competing on each line.
+      if((selected.confidence<75||needsBoardLineRead(selected,first,preprocessedRead,{enhanced}))&&Date.now()-started<52000){
+       const boxes=compactBoardRows(prepared.getImageData(0,0,width,height).data,width,height)
+       const rows=[]
+       if(boxes.length){
+        lineCanvas=lineCanvas||document.createElement('canvas')
+        for(const box of boxes){
+         if(Date.now()-started>69000)break
+         check()
+         const raster=boardLineRasterDimensions(box.width,box.height)
+         lineCanvas.width=raster.width;lineCanvas.height=raster.height
+         const lineCtx=lineCanvas.getContext('2d')
+         if(!lineCtx)break
+         lineCtx.fillStyle='#fff';lineCtx.fillRect(0,0,raster.width,raster.height)
+         lineCtx.drawImage(preparedCanvas,box.x,box.y,box.width,box.height,raster.padding,raster.padding,raster.contentWidth,raster.contentHeight)
+         const input=await encode(lineCanvas)
+         let result=boardReadCandidate(await worker.recognize(input,{singleLine:true}),'binary-line')
+         check()
+         if((result.confidence<78||!result.text.trim())&&Date.now()-started<69000){
+          const raw=boardReadCandidate(await worker.recognize(input,{rawLine:true}),'binary-raw-line')
+          result=choosePreparedBoardRead(result,raw)
+         }
+         if(!result.text.trim())break
+         rows.push(result)
+        }
+        if(rows.length===boxes.length){
+         preparedLines=boardReadCandidate({text:rows.map(r=>r.text.trim()).join('\n'),confidence:rows.reduce((a,r)=>a+r.confidence,0)/rows.length},'binary-deskew-lines')
+         preferred=choosePreparedBoardRead(selected,preparedLines)
+         if(preferred!==selected){alternate=selected;selected=preferred}
+         else if(!alternate&&preparedLines.text.trim()!==selected.text.trim())alternate=preparedLines
+        }
+       }
+      }
+     }
+    }catch(error){check();if(!selected.text.trim())throw error}
+   }
+   const requiresReview=needsExplicitBoardReview(selected,[first,second,lineRead,preprocessedRead,preparedLines])
    progressFloor=100;progressSpan=0;progress(100)
-   return {text:selected.text,confidence:selected.confidence,rawText:selected.rawText,method:selected.method,alternate:alternate?{text:alternate.text,confidence:alternate.confidence,method:alternate.method}:null,passes:second?2:1,lineRead:Boolean(lineRead)}
+   return {text:selected.text,confidence:selected.confidence,rawText:selected.rawText,method:selected.method,alternate:alternate?{text:alternate.text,confidence:alternate.confidence,method:alternate.method}:null,passes:second?2:1,lineRead:Boolean(lineRead||preparedLines),preprocessedRead:Boolean(preprocessedRead),preparationAngle,requiresReview}
 
   })()])
  }catch(error){
@@ -125,5 +192,6 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
   controller.abort();worker?.close();if(objectUrl)URL.revokeObjectURL(objectUrl)
   if(canvas){canvas.width=0;canvas.height=0}
   if(lineCanvas){lineCanvas.width=0;lineCanvas.height=0}
+  if(preparedCanvas){preparedCanvas.width=0;preparedCanvas.height=0}
  }
 }

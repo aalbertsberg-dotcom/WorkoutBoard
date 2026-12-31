@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {persistWorkoutDraft,recoverWorkoutDraft,purgeDeletedAccountDurableDrafts} from '../src/durableStore.js'
+import {persistWorkoutDraft,recoverWorkoutDraft,purgeDeletedAccountDurableDrafts,durableRead,durableWrite} from '../src/durableStore.js'
 const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000000002'
 const disk=new Map(),local=new Map()
 let failCursor=false
@@ -61,4 +61,16 @@ test('database errors are reported as incomplete, not as successful deletion',as
  assert.deepEqual(await purgeDeletedAccountDurableDrafts({userId:a,confirmedDeletedUserId:a}),{removed:0,complete:false})
  failCursor=false
  assert.equal((await purgeDeletedAccountDurableDrafts({userId:a,confirmedDeletedUserId:a})).complete,true)
+})
+
+test('confirmed cleanup removes exact IndexedDB workout ratings and rejects subsequent writes',async()=>{
+ const owner='00000000-0000-4000-8000-000000000003'
+ const key='workset:workout-feelings:v1:'+owner,peer='workset:workout-feelings:v1:'+b
+ assert.equal(await durableWrite(key,{synthetic:'Hard'}),true)
+ assert.equal(await durableWrite(peer,{synthetic:'Easy'}),true)
+ assert.deepEqual(await purgeDeletedAccountDurableDrafts({userId:owner,confirmedDeletedUserId:owner}),{removed:1,complete:true})
+ assert.equal(disk.has(key),false)
+ assert.equal(await durableRead(key),null)
+ assert.equal(await durableWrite(key,{synthetic:'About right'}),false)
+ assert.deepEqual(await durableRead(peer),{synthetic:'Easy'})
 })

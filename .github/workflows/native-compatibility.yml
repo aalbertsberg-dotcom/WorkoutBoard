@@ -49,8 +49,9 @@ jobs:
           - platform: android
             os: ubuntu-24.04
           - platform: ios
-            # Intel runner successfully produced the signed 2.16.1 TestFlight build;
-            # ARM64 allocation previously failed before starting any steps.
+            # Owner-approved temporary Intel allocation fallback after #619
+            # cancelled before setup. Retain every compile/privacy check.
+            # Revisit the standard ARM runner once allocation is reliable.
             os: macos-15-intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
