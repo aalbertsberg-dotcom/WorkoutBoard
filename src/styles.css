@@ -10707,3 +10707,58 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .draw-board-toolbar .draw-actions{display:grid;width:100%;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
 .draw-board-toolbar .draw-actions button{min-width:0;min-height:44px;white-space:normal}
 @media(max-width:420px){.draw-board-toolbar .draw-tools{grid-template-columns:repeat(5,minmax(0,1fr))}.draw-board-toolbar .draw-actions button{font-size:11px;padding:4px}.draw-board-toolbar .draw-tool-options{gap:6px}}
+
+/* Final UI acceptance: compact, reachable program and board controls. */
+.program-open-card{cursor:pointer}
+.program-open-card .program-title-heading{margin:0;min-width:0}
+.program-open-card .program-title-trigger{display:block;width:100%;min-width:0;min-height:44px;padding:4px 0;border:0;background:transparent;color:inherit;font:inherit;font-weight:800;line-height:1.25;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+.program-open-card .program-title-trigger:hover{color:#d7eaff}
+.program-open-card .program-title-trigger:focus-visible{outline:2px solid #9ed0ff;outline-offset:2px;border-radius:4px}
+.archive-grid .program-open-card{gap:6px;padding:12px}
+.archive-grid .program-open-card .wide-button{min-height:44px}
+.program-preview-modal .program-preview-card{gap:10px}
+.program-preview-modal .program-preview-toolbar{display:grid;grid-template-columns:auto minmax(0,1fr) 44px;align-items:center;gap:8px;padding:6px 0;background:var(--workset-card-indigo,#101c30)}
+.program-preview-modal .program-preview-toolbar #program-preview-title{margin:0;min-width:0;font-size:clamp(16px,3.9vw,22px);line-height:1.25;overflow-wrap:anywhere}
+.program-preview-modal .program-preview-toolbar .program-preview-return{width:auto;min-width:64px;max-width:none;min-height:44px;padding:6px 9px;text-align:center;white-space:nowrap;font-size:13px}
+.program-preview-modal .program-preview-toolbar .favorite-button{width:44px;min-width:44px;height:44px;min-height:44px;padding:0;margin:0;display:grid;place-items:center}
+.program-preview-modal .preview-head p{font-size:13px;line-height:1.4}
+.program-preview-modal .preview-facts{gap:6px}
+.program-preview-modal .preview-facts>div{padding:8px 10px}
+.program-preview-modal .preview-workout-options.compact-weekdays{grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:5px}
+.program-preview-modal .preview-workout-options.compact-weekdays button{padding:5px 2px;min-height:44px;font-size:12px}
+.program-preview-modal .preview-workout-options button[aria-pressed=true]{background:#326cac;border-color:#9ed0ff;color:#f1f7ff}
+.whiteboard-page .whiteboard-view-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;max-width:none;gap:4px;box-sizing:border-box}
+.whiteboard-page .whiteboard-view-tabs button{min-width:0;width:100%;min-height:44px;white-space:nowrap;padding:6px 4px;font-size:13px}
+.whiteboard-page .draw-board-manager{grid-template-columns:minmax(0,1fr) minmax(84px,auto);gap:6px}
+.whiteboard-page .draw-board-manager>*{min-width:0;min-height:44px}
+.whiteboard-page .draw-board-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;padding:7px}
+.whiteboard-page .draw-board-toolbar .draw-tools{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;width:100%;overflow:visible;padding:0;min-width:0}
+.whiteboard-page .draw-board-toolbar .draw-tools button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;min-height:44px;padding:4px 1px;font-size:10px;line-height:1.1;white-space:nowrap}
+.whiteboard-page .draw-board-toolbar .draw-tools button.active{background:#263b14;border-color:#a3ff12;color:#d9f99d}
+.whiteboard-page .draw-board-toolbar .draw-tool-options{display:flex;flex-wrap:wrap;align-items:center;gap:8px;grid-column:1/-1}
+.whiteboard-page .draw-board-toolbar .draw-colors{overflow:visible;flex-wrap:wrap;gap:5px}
+.whiteboard-page .draw-board-toolbar .draw-width input{width:66px}
+.whiteboard-page .draw-board-toolbar .draw-actions{grid-column:1/-1;grid-template-columns:repeat(4,minmax(0,1fr))}
+.whiteboard-page .draw-board-toolbar button:focus-visible,.whiteboard-page .whiteboard-view-tabs button:focus-visible{outline:2px solid #9ed0ff;outline-offset:-2px}
+.workout-missing-one-rm{padding:10px 12px;gap:7px}
+.workout-missing-one-rm .helper-text{margin:0;font-size:12px;line-height:1.35}
+.workout-missing-one-rm .missing-rm-fields{display:grid;gap:7px;min-width:0}
+.workout-missing-one-rm .single-rm{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);align-items:end}
+.workout-missing-one-rm .single-rm .builder-two{grid-template-columns:minmax(0,1fr)}
+.workout-missing-one-rm .missing-rm-fields>button{min-height:44px;white-space:normal;line-height:1.2;font-size:12px;padding:7px}
+.me-page .me-identity-card{padding:10px 12px;gap:6px}
+.me-page .me-identity-text{gap:2px}
+.me-page .me-identity-text .card-label{font-size:10px}
+.me-page .me-identity-text h2{font-size:18px}
+.me-page .me-identity-avatar{width:34px;height:34px}
+.me-page .me-identity-actions{gap:5px}
+.me-page .me-identity-actions .me-edit-name{padding:5px 8px;min-height:44px}
+@media(min-width:360px) and (max-width:600px){
+ .me-page .me-identity-main{grid-template-columns:34px minmax(0,1fr) auto;gap:7px}
+ .me-page .me-identity-actions{grid-column:auto;display:grid;gap:2px}
+ .me-page .me-identity-actions .me-edit-name{font-size:11px;padding:4px 6px}
+}
+@media(max-width:350px){
+ .whiteboard-page .draw-board-toolbar .draw-tools{grid-template-columns:repeat(5,minmax(0,1fr))}
+ .workout-missing-one-rm .single-rm{grid-template-columns:minmax(0,1fr)}
+}

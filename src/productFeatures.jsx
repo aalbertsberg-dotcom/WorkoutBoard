@@ -1249,13 +1249,15 @@ export function PlannedWorkoutRunner({planned,onFinished,onCancelled,sharedSessi
     </section>}
 
     {missingOneRms.length>0&&onSaveOneRm&&<form className="simple-card workout-missing-one-rm" onSubmit={saveWorkoutOneRms}>
-      <div className="section-heading"><div><h3>Set your 1RMs</h3><small>Calculate this workout’s weights</small></div></div>
-      <p className="helper-text">Enter your full 1RM in pounds for each missing lift. WorkSet applies this program’s training max and set percentages. You can still log weights manually.</p>
-      <div className="builder-two">
+      <div className="section-heading"><div><h3>Set your 1RMs</h3><small>Optional · calculate workout weights</small></div></div>
+      <p className="helper-text">Enter full 1RMs in pounds to calculate targets. You can also log weights manually.</p>
+      <div className={"missing-rm-fields"+(missingOneRms.length===1?" single-rm":"")}>
+        <div className="builder-two">
         {missingOneRms.map(lift=><label className="conditioning-field" key={lift}><span>{lift} 1RM (lb)</span><input type="text" inputMode="decimal" autoComplete="off" placeholder="e.g. 200" value={oneRmDraft[lift]??''}
           onChange={event=>{const value=event.target.value;if(!validWeightDraft(value))return;setOneRmDraft(previous=>({...previous,[lift]:value}));setOneRmSaveMessage('')}}/></label>)}
       </div>
       <button className="primary-action" type="submit" disabled={oneRmSaving||readyOneRmDrafts.length===0}>{oneRmSaving?'Saving 1RMs…':'Save 1RM & calculate weights'}</button>
+      </div>
       {oneRmSaveMessage&&<p className="helper-text" role="status">{oneRmSaveMessage}</p>}
     </form>}
 
