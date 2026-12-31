@@ -127,7 +127,7 @@
     },
     {
       "path": "scripts/verify-testflight-availability.rb",
-      "git_blob_sha": "5d32422bd4fc896e4fd0bf8d0998f2fdad1c61c0"
+      "git_blob_sha": "4fc9090b8ebc5b8f931b132789192bb7c473ad60"
     },
     {
       "path": "docs/release-review/production-deletion-initial-preflight.sql",
@@ -161,6 +161,37 @@
       {
         "path": ".github/workflows/hosted-deletion-disabled-probe.yml",
         "git_blob_sha": "b46f1fe5e8a6a73b712574197141cb28e198e509"
+      }
+    ]
+  },
+  "testflight_previous_state_correction": {
+    "parent_commit": "27ec0cb23563d62abe007dc682f504cd55abd062",
+    "previous_git_blob_sha": "5d32422bd4fc896e4fd0bf8d0998f2fdad1c61c0",
+    "reason": "Owner-authorized read-only previous-build preflight correction; accept Apple READY_FOR_BETA_TESTING only alongside existing valid processing/external state gates; preserve strict new-build confirmation.",
+    "files": [
+      {
+        "path": "scripts/verify-testflight-availability.rb",
+        "git_blob_sha": "4fc9090b8ebc5b8f931b132789192bb7c473ad60"
+      },
+      {
+        "path": "tests/testflight-preflight.test.rb",
+        "git_blob_sha": "b11994fb8fb4acf12b52f5e5c2bcbe822e91cb5b"
+      },
+      {
+        "path": ".github/workflows/build-check.yml",
+        "git_blob_sha": "59d0a5b24136a1d879d9930f7cb24f72006ee3c8"
+      },
+      {
+        "path": ".github/workflows/native-compatibility.yml",
+        "git_blob_sha": "0ad1f08bce5b4301dd531f9b9c664ab7042b68aa"
+      },
+      {
+        "path": ".github/workflows/android-keystore-check.yml",
+        "git_blob_sha": "ce10e10725ce583bd0ddbaa3d04c13f7b55dd1de"
+      },
+      {
+        "path": ".github/workflows/dependency-security.yml",
+        "git_blob_sha": "d75353b733f9f2e68ed7b971251446e1a0033c7b"
       }
     ]
   }

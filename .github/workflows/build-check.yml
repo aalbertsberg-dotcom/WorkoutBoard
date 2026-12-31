@@ -28,6 +28,9 @@ jobs:
       - name: Run regression tests
         run: npm test
 
+      - name: Verify TestFlight preflight with synthetic Apple states
+        run: ruby tests/testflight-preflight.test.rb
+
       - name: Build
         env:
           VITE_SUPABASE_URL: https://lplybuzlgowxeszkvtqe.supabase.co

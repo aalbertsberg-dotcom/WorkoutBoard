@@ -7,6 +7,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'scripts/verify-testflight-availability.rb'
       - 'src/AccountAccessScreen.jsx'
       - 'src/useAccountAccess.js'
       - 'src/accountAccessRules.js'
@@ -15,6 +16,7 @@ on:
       - .github/workflows/dependency-security.yml
   pull_request:
     paths:
+      - 'scripts/verify-testflight-availability.rb'
       - 'src/AccountAccessScreen.jsx'
       - 'src/useAccountAccess.js'
       - 'src/accountAccessRules.js'

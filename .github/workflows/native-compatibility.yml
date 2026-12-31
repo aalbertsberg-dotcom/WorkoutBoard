@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'scripts/verify-testflight-availability.rb'
       - 'src/AccountAccessScreen.jsx'
       - 'src/useAccountAccess.js'
       - 'src/accountAccessRules.js'
@@ -15,6 +16,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'scripts/verify-testflight-availability.rb'
       - 'src/**'
       - 'package.json'
       - 'package-lock.json'
