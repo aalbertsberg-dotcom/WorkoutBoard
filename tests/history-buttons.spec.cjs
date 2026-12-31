@@ -130,3 +130,20 @@ test('Every visible History control has a reachable center and a usable tap area
     expect(hit.hit).toBe(true)
   }
 })
+
+test('Tapping a calendar date scrolls to its workouts without changing the calendar layout',async({page})=>{
+  await page.setViewportSize({width:390,height:600})
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await openHistory(page)
+  await page.getByRole('button',{name:'← Back',exact:true}).click()
+  const calendar=page.locator('.history-calendar-grid')
+  await expect(calendar).toBeVisible()
+  const day=calendar.getByRole('button',{name:/^\d{4}-\d{2}-\d{2} 1 workouts$/})
+  await expect(day).toHaveCount(1)
+  await day.click()
+  await expect(day).toHaveAttribute('aria-pressed','true')
+  await expect(page.locator('.history-day-title')).toBeInViewport()
+  await expect(page.getByRole('button',{name:/Walk.*View details/s})).toBeInViewport()
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(0)
+  await expect(calendar).toHaveCount(1)
+})
