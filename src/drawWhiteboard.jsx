@@ -75,7 +75,9 @@ export function DrawWhiteboard({session}) {
   },[session?.user?.id])
 
   const rememberChange=()=>{
-    setUndoHistory(history=>[...history.slice(-49),boardStateRef.current.items])
+    // Capture before React queues the update; the live ref can change in a later render.
+    const snapshot=boardStateRef.current.items
+    setUndoHistory(history=>[...history.slice(-49),snapshot])
     setRedo([])
     dirtyRef.current=true
   }

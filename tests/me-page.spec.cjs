@@ -309,7 +309,11 @@ test('Exercise names can be managed later from Me without opening a workout',asy
 test('Me groups common tools and opens the calculator without opening saved maxes',async({page})=>{
  await openMe(page)
  await expect(page.getByRole('group',{name:'Your training'}).getByRole('button')).toHaveCount(4)
- await expect(page.getByRole('group',{name:'Account and help'}).getByRole('button')).toHaveCount(2)
+ const accountMenu=page.getByRole('group',{name:'Account and help'})
+ await expect(accountMenu.getByRole('button')).toHaveCount(3)
+ await expect(accountMenu.getByRole('button',{name:/Help & Tips/})).toBeVisible()
+ await expect(accountMenu.getByRole('button',{name:/Settings & Account/})).toBeVisible()
+ await expect(accountMenu.getByRole('button',{name:/Version & updates/})).toBeVisible()
  await openTraining(page)
  const strength=page.locator('[data-me-section="strength"] > .me-section-title > .me-section-toggle')
  await page.locator('[data-me-section="strength-calculator"] > .me-section-title > .me-section-toggle').click()

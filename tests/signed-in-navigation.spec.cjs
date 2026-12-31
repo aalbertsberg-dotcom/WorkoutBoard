@@ -4445,26 +4445,32 @@ test('Reporting and blocking a member: Blocked users has its own auto-loaded Set
 
 test('Username retry is reserved for a real load failure and succeeds on retry',async({page})=>{
  await signedIn(page)
- let release,attempt=0
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ await page.locator('[data-settings-destination="settings-account"]').click()
+ let release,phase='initial',initialRequests=0,retryRequests=0
  const firstResponse=new Promise(resolve=>{release=resolve})
  await page.route(/\/rest\/v1\/rpc\/workset_username_friend(?:\?|$)/,async route=>{
   if(route.request().method()==='OPTIONS')return route.fallback()
-  attempt++
-  if(attempt===1)await firstResponse
-  const body=attempt===1?{status:'unavailable'}:{status:'ok',username:'test-athlete'}
+  // More than one ensure can be issued during mount. Every request in
+  // the initial phase must wait and fail, not just the first request.
+  const initial=phase==='initial'
+  if(initial){initialRequests++;await firstResponse}
+  else retryRequests++
+  const body=initial?{status:'unavailable'}:{status:'ok',username:'test-athlete'}
   await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(body)})
  })
  try{
-  await page.getByRole('button',{name:'Me',exact:true}).click()
-  await page.getByRole('button',{name:/Settings & Account/}).click()
-  await page.locator('[data-settings-destination="settings-account"]').click()
   await page.locator('[data-me-section="public-username"] .me-section-toggle').click()
   const panel=page.getByRole('region',{name:'Manage public username'})
+  await expect.poll(()=>initialRequests).toBeGreaterThan(0)
   await expect(panel.getByRole('status')).toHaveText('Loading your username…')
   await expect(panel.getByRole('button',{name:'Retry username'})).toHaveCount(0)
   release()
   await expect(panel.getByRole('status')).toContainText('not available yet')
+  phase='retry'
   await panel.getByRole('button',{name:'Retry username'}).click()
+  await expect.poll(()=>retryRequests).toBeGreaterThan(0)
   await expect(panel.getByText('@test-athlete',{exact:true})).toBeVisible()
   await expect(panel.getByRole('button',{name:'Retry username'})).toHaveCount(0)
  }finally{release()}
