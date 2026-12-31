@@ -36,3 +36,13 @@ test('production lifecycle is separately gated and cannot unlock staging control
  assert.equal(accountLifecycleEnabled('false','true',PRODUCTION_URL+'.evil.invalid'),false)
  assert.equal(accountGateEnabled('true',PRODUCTION_URL),false)
 })
+
+
+test('tokenless online recovery waits without access, then exposes retry on timeout',()=>{
+ const tokenless={user:session.user,offline:true}
+ assert.equal(accountAccessRoute({enabled:true,session:tokenless,verified:null}),'checking')
+ assert.equal(accountAccessRoute({enabled:true,session:tokenless,verified:{userId:'a',token:null,status:'unavailable'}}),'unavailable')
+ assert.equal(accountAccessRoute({enabled:true,session:tokenless,verified:{userId:'b',token:null,status:'unavailable'}}),'checking')
+ assert.equal(accountAccessRoute({enabled:true,session:tokenless,verified:{userId:'a',token:null,status:'scheduled'}}),'recovery')
+ assert.equal(accountAccessRoute({enabled:true,session:tokenless,verified:null,online:false,localVerified:true}),'local-only')
+})

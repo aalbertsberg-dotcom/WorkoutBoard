@@ -7,3 +7,6 @@
 .ws-deletion-confirm input[type=password]{width:100%;min-height:44px;box-sizing:border-box}
 .ws-deletion-confirm .ws-deletion-check{display:flex;align-items:flex-start;gap:8px}
 .ws-deletion-check input{flex:none;width:20px;height:20px}
+
+.ws-account-loading{flex-direction:column;gap:14px;text-align:center}
+.ws-account-loading img{display:block;width:64px;height:64px}

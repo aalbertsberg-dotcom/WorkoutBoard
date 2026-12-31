@@ -7,11 +7,17 @@ on:
   push:
     branches: [main]
     paths:
+      - 'src/AccountAccessScreen.jsx'
+      - 'src/useAccountAccess.js'
+      - 'src/accountAccessRules.js'
       - package.json
       - package-lock.json
       - .github/workflows/dependency-security.yml
   pull_request:
     paths:
+      - 'src/AccountAccessScreen.jsx'
+      - 'src/useAccountAccess.js'
+      - 'src/accountAccessRules.js'
       - package.json
       - package-lock.json
 

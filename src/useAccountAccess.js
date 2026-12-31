@@ -3,6 +3,7 @@ import {checkDeviceReceipt,registerDeviceReceipt,receiptOwners,erasedPrefix,eras
 import {cleanupVerifiedDeviceOwner} from './deviceErasureCleanup.js'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {accountAccessRoute,accountLifecycleEnabled} from './accountAccessRules.js'
+import {readStartupBatch} from './startupDeadline.js'
 import {hasLocalAccess,rememberLocalAccess,clearLocalAccess,grantRemoteAccess,revokeRemoteAccess,localAccessKey} from './localAccountAccess.js'
 import {createAccountDeletionClient} from './accountDeletionClient.js'
 import {createGuestDeletionClient} from './guestDeletionClient.js'
@@ -11,7 +12,7 @@ export const deletionPreviewEnabled=accountLifecycleEnabled(import.meta.env.VITE
 // A separate anonymous client can check a receipt after its Auth token is revoked.
 const receiptClient=deletionPreviewEnabled?createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'workset-erasure-proof-anonymous'}}):null
 const requestForToken=(token)=>createAccountDeletionClient({invoke:(name,options)=>supabase.functions.invoke(name,{...options,headers:{Authorization:'Bearer '+token}})})
-export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeRequest=requestForToken}={}){
+export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeRequest=requestForToken,statusTimeoutMs=8000}={}){
  const userId=session?.user?.id||null,token=session?.access_token||null
  const [verified,setVerified]=useState(null),[online,setOnline]=useState(()=>navigator.onLine!==false)
  const [,setLocalRevision]=useState(0)
@@ -26,7 +27,9 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
   if(navigator.onLine===false){revokeRemoteAccess();setOnline(false);return}
   setOnline(true)
   try{
-   const result=await request('status')
+   // Bound verification; the existing identity/generation checks still
+   // reject stale results, and a timed-out request cannot grant access later.
+   const result=await readStartupBatch(()=>request('status'),{timeoutMs:statusTimeoutMs})
    if(revision===generation.current&&identity.current.userId===userId&&identity.current.token===token){
     if(result.status==='active'&&navigator.onLine!==false){rememberLocalAccess(session);grantRemoteAccess(session)}
     else {revokeRemoteAccess();clearLocalAccess()}
@@ -35,7 +38,7 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
   }catch{
    if(revision===generation.current&&identity.current.userId===userId&&identity.current.token===token){revokeRemoteAccess();setVerified({userId,token,status:'unavailable'})}
   }
- },[enabled,userId,token,request])
+ },[enabled,userId,token,request,statusTimeoutMs])
  const onStatusChange=useCallback(result=>{
   if(!enabled||!userId||!token||identity.current.userId!==userId||identity.current.token!==token)return
   ++generation.current
@@ -58,6 +61,17 @@ export function useAccountAccess(session,{enabled=deletionPreviewEnabled,makeReq
   const timer=setInterval(visible,30000)
   return()=>{++generation.current;clearInterval(timer);window.removeEventListener('offline',lost);window.removeEventListener('online',reconnect);window.removeEventListener('focus',visible);window.removeEventListener('storage',localChanged);document.removeEventListener('visibilitychange',visible)}
  },[enabled,userId,token,refresh])
+ // A recovered tokenless session may briefly wait for Auth on reconnect.
+ // If no real token arrives, offer recovery rather than an endless splash.
+ useEffect(()=>{
+  if(!enabled||!userId||token||!online)return
+  const timer=setTimeout(()=>{
+   if(identity.current.userId!==userId||identity.current.token!==null)return
+   revokeRemoteAccess()
+   setVerified(previous=>previous?.userId===userId&&['scheduled','purging','deleted'].includes(previous.status)?previous:{userId,token:null,status:'unavailable'})
+  },statusTimeoutMs)
+  return()=>clearTimeout(timer)
+ },[enabled,userId,token,online,statusTimeoutMs])
  const route=accountAccessRoute({enabled,session,verified,online,localVerified:hasLocalAccess(session)})
  const [erasureRevision,setErasureRevision]=useState(0)
  const registered=useRef(null)

@@ -6,6 +6,9 @@ on:
   push:
     branches: [main]
     paths:
+      - 'src/AccountAccessScreen.jsx'
+      - 'src/useAccountAccess.js'
+      - 'src/accountAccessRules.js'
       - 'package.json'
       - 'package-lock.json'
       - '.github/android-release-request.txt'
