@@ -175,7 +175,7 @@
       },
       {
         "path": "tests/testflight-preflight.test.rb",
-        "git_blob_sha": "b11994fb8fb4acf12b52f5e5c2bcbe822e91cb5b"
+        "git_blob_sha": "3d99962b28d4ef1f80e1fe96b30a933152b13cf1"
       },
       {
         "path": ".github/workflows/build-check.yml",

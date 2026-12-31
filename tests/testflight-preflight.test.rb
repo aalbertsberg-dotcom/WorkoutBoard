@@ -29,8 +29,10 @@ mock=<<~'RUBY'
       response
     end
   end
-  def Net::HTTP.start(*args,**kwargs)
-    yield FakeApple.new
+  class << Net::HTTP
+    def start(*args,**kwargs)
+      yield FakeApple.new
+    end
   end
   load ARGV.shift
 RUBY
