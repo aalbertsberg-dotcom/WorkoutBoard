@@ -1830,7 +1830,7 @@ export function PlanPage({
     event.currentTarget.querySelector('.program-title-trigger')?.focus({preventScroll:true})
     openPreview(key)
   }
-  const programTitle=p=><h3 className="program-title-heading"><button type="button" className="program-title-trigger" onClick={()=>openPreview(p.key)}>{p.name}</button></h3>
+  const programTitle=p=><h3 className="program-title-heading"><button type="button" className="program-title-trigger" onClick={event=>{event.currentTarget.focus({preventScroll:true});openPreview(p.key)}}>{p.name}</button></h3>
   const renderProgramCard=p=>{
     const length=p.durationLabel || (p.weeksCount?(`${p.weeksCount} weeks`):'Program')
     const frequency=p.frequencyLabel||(p.daysPerWeek?(`${p.daysPerWeek} day${p.daysPerWeek===1?'':'s'}/wk`):'')
