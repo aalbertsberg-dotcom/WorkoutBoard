@@ -10762,3 +10762,20 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
  .whiteboard-page .draw-board-toolbar .draw-tools{grid-template-columns:repeat(5,minmax(0,1fr))}
  .workout-missing-one-rm .single-rm{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Direct version access and stable mobile account/preview navigation. */
+.me-view-home .me-menu-group>.me-version-shortcut{min-height:48px;background:#132338}
+.me-view-home .me-version-shortcut .me-version-label{color:#9ed0ff!important;font-size:13px}
+.me-view-home .me-version-shortcut .me-shortcut-icon{color:#9ed0ff}
+.app .me-view-settings-account .me-account-header{position:sticky;top:var(--me-account-sticky-top,0px);z-index:3;background:#101b2d;padding:6px 0 8px;box-shadow:0 5px 10px #0b122040}
+.me-view-settings-account .me-section-title{scroll-margin-top:12px}
+.program-preview-modal{scroll-padding-top:calc(var(--preview-toolbar-height,52px) + 8px);scroll-padding-bottom:16px}
+@media(max-width:700px){
+ .program-preview-backdrop{top:var(--preview-visible-top,0px);bottom:auto;height:var(--preview-visible-height,100dvh)}
+ .program-preview-modal{height:100%;max-height:100%}
+ .program-preview-modal .program-preview-card{padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
+}
+.whiteboard-page .draw-board-manager .unsaved-board-name{grid-column:1/-1}
+.whiteboard-page .draw-board-manager .draw-delete-board{color:#ffc2c2;border-color:#925864}
+.whiteboard-page .draw-actions button:last-child{white-space:normal}
+.username-friend-panel [role="status"]{overflow-wrap:anywhere}

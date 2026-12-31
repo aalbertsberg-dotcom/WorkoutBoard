@@ -125,6 +125,26 @@ export default function MePage({
     window.scrollTo({top:0,behavior:'auto'})
   }
   const backFromSettings=()=>openMeView(settingsParent?'settings':'home')
+  // Keep account navigation accessible while the long security panel scrolls.
+  // Measure actual sticky chrome rather than assuming one fixed mobile height.
+  useEffect(()=>{
+    if(meView!=='settings-account')return
+    const header=document.querySelector('.me-account-header')
+    const chrome=[...document.querySelectorAll('.app-header,.primary-nav')].filter(el=>el.getClientRects().length)
+    if(!header)return
+    const update=()=>{
+      const bottom=Math.max(0,...chrome.map(el=>{
+        const r=el.getBoundingClientRect(),s=getComputedStyle(el),t=parseFloat(s.top)
+        return s.position==='sticky'&&Number.isFinite(t)?t+r.height:r.bottom
+      }))
+      header.style.setProperty('--me-account-sticky-top',Math.ceil(bottom)+'px')
+    }
+    update()
+    const observer=typeof ResizeObserver==='function'?new ResizeObserver(update):null
+    chrome.forEach(el=>observer?.observe(el))
+    window.addEventListener('resize',update)
+    return()=>{observer?.disconnect();window.removeEventListener('resize',update)}
+  },[meView])
   useEffect(()=>{
     const restore=event=>{
       if(event.state?.tab!=='me')return
@@ -213,8 +233,11 @@ export default function MePage({
       </button>
       <button type="button" onClick={()=>openMeView('settings')}>
         <span className="me-shortcut-icon" aria-hidden="true">⚙</span>
-        <span><strong>Settings &amp; Account</strong><small>Preferences, security and support</small><small className="me-version-label">WorkSet v{__WORKSET_APP_VERSION__} · Version &amp; updates</small></span>
+        <span><strong>Settings &amp; Account</strong><small>Preferences, security and support</small></span>
         <b aria-hidden="true">›</b>
+      </button>
+      <button type="button" className="me-version-shortcut" onClick={()=>jumpToTrack('app-updates')}>
+        <span className="me-shortcut-icon" aria-hidden="true">↻</span><span><strong className="me-version-label">WorkSet v{__WORKSET_APP_VERSION__}</strong><small>Version &amp; updates</small></span><b aria-hidden="true">›</b>
       </button>
       </div>
     </nav>
@@ -377,7 +400,7 @@ export default function MePage({
 
 
     </>:meView==='updates'?<WhatsNewPage onBack={()=>openMeView('settings-support')}/>:<>
-    <div className="me-subpage-header">
+    <div className={"me-subpage-header"+(meView==='settings-account'?' me-account-header':'')}>
       <button type="button" className="me-subpage-back workset-back-control" onClick={()=>settingsDetail(meView)?backFromSettings():openMeView('home')} aria-label={settingsDetail(meView)&&settingsParent?'Back to Settings':'Back to Me'}>← Back</button>
       <h2>{SETTINGS_DESTINATIONS.find(item=>item.view===meView)?.title||'Settings & Account'}</h2>
       <p>{SETTINGS_DESTINATIONS.find(item=>item.view===meView)?.description||'Manage your preferences and account'}</p>

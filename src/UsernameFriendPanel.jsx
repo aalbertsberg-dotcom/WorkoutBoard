@@ -9,26 +9,38 @@ import {normalizeFriendUsername,validFriendUsername,friendUsernameValidation,use
 export default function UsernameFriendPanel({session,onChanged,displayName,manageOnly=false}){
  const user=session?.user,owner=user?.id
  const verified=isVerifiedEmail(user)&&!session?.offline&&Boolean(session?.access_token)
- const [mine,setMine]=useState(null),[loaded,setLoaded]=useState(false),[editing,setEditing]=useState(false)
+ const [mine,setMine]=useState(null),[loaded,setLoaded]=useState(false),[editing,setEditing]=useState(false),[loadState,setLoadState]=useState('loading')
  const [name,setName]=useState(''),[search,setSearch]=useState(''),[result,setResult]=useState(null)
  const [message,setMessage]=useState(''),[ownMessage,setOwnMessage]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0)
  const generation=useRef(0),lock=useRef(false)
  const activeOwner=useRef(owner);activeOwner.current=owner
  useEffect(()=>{
   const revision=++generation.current
-  lock.current=false;setMine(null);setLoaded(false);setEditing(false);setName('');setSearch('');setResult(null);setMessage('');setOwnMessage('');setBusy(false)
+  lock.current=false;setMine(null);setLoaded(false);setEditing(false);setName('');setSearch('');setResult(null);setMessage('');setOwnMessage('');setBusy(false);setLoadState('loading')
   if(!verified)return
-  if(navigator.onLine===false){setOwnMessage('Reconnect to manage usernames.');return}
+  if(navigator.onLine===false){setOwnMessage('Reconnect to manage usernames.');setLoadState('error');return}
+  const controller=new AbortController()
+  let settled=false
+  const current=()=>revision===generation.current&&activeOwner.current===owner
+  const fail=message=>{
+   if(!current()||settled)return
+   settled=true;setOwnMessage(message);setLoadState('error')
+  }
+  const timeout=setTimeout(()=>{
+   fail('The username check timed out. Retry when connected.')
+   controller.abort()
+  },12000)
   const load=async()=>{
    try{
-    const {data,error}=await supabase.rpc('workset_username_friend',{p_action:'ensure',p_username:null})
-    if(revision!==generation.current||activeOwner.current!==owner)return
-    if(error||data?.status!=='ok'||!validFriendUsername(data.username)){setOwnMessage('Your username is not available yet. Retry when connected.');return}
-    setMine(data.username);setLoaded(true)
-   }catch{if(revision===generation.current&&activeOwner.current===owner)setOwnMessage('Your username is unavailable. Reconnect and retry.')}
+    const {data,error}=await supabase.rpc('workset_username_friend',{p_action:'ensure',p_username:null}).abortSignal(controller.signal)
+    if(!current()||settled)return
+    if(error||data?.status!=='ok'||!validFriendUsername(data.username)){fail('Your username is not available yet. Retry when connected.');return}
+    settled=true;setMine(data.username);setLoaded(true);setLoadState('ready')
+   }catch{fail('Your username is unavailable. Reconnect and retry.')}
+   finally{clearTimeout(timeout)}
   }
   void load()
-  return()=>{generation.current++}
+  return()=>{generation.current++;clearTimeout(timeout);controller.abort()}
  },[owner,verified,retry])
  const change=async()=>{
   if(!verified||!loaded||!mine||lock.current)return
@@ -77,7 +89,7 @@ export default function UsernameFriendPanel({session,onChanged,displayName,manag
  return <section className="username-friend-panel" aria-label={manageOnly?"Manage public username":"Find friends by username"}>
   <section aria-label="Your username">
    <h4>Your username</h4>
-   {!loaded?<><p className="helper-text">{ownMessage||'Setting up your username…'}</p><button type="button" className="secondary-action" onClick={()=>setRetry(v=>v+1)}>Retry username</button></>:<>
+   {!loaded?<><p className="helper-text" role="status">{loadState==='loading'?'Loading your username…':ownMessage}</p>{loadState==='error'&&<button type="button" className="secondary-action" onClick={()=>{setLoadState('loading');setRetry(v=>v+1)}}>Retry username</button>}</>:<>
     {publicDisplayName(displayName)&&<p className="helper-text">Display name: <strong>{publicDisplayName(displayName)}</strong></p>}
     {isGeneratedHandle(mine)?<><p className="helper-text">A temporary-looking username was assigned automatically. Choose a memorable username for friends to find you.</p><details className="username-generated-details"><summary>Current assigned username</summary><p className="helper-text"><strong>@{mine}</strong></p></details></>:<p className="helper-text"><strong>@{mine}</strong></p>}
     <p className="helper-text">Your display name is separate from your unique public username. Share the exact username, not your sign-in email. Changing it keeps your friends and workout history.</p>

@@ -13,7 +13,7 @@ export function MeSection({id,title,description,children,icon='◇',openOnReques
     const frame=requestAnimationFrame(()=>{
       const card=cardRef.current
       if(!card?.isConnected)return
-      const headers=[...document.querySelectorAll('.app-header,.primary-nav')].filter(el=>el.getClientRects().length)
+      const headers=[...document.querySelectorAll('.app-header,.primary-nav,.me-account-header')].filter(el=>el.getClientRects().length)
       // Calculate the final sticky offset, not the initial document offset.
       const stickyBottom=el=>{
         const rect=el.getBoundingClientRect(),style=getComputedStyle(el)
