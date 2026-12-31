@@ -64,9 +64,10 @@ end
     if preflight
       # Fail closed if the prior build still needs review/compliance or the status is unknown.
       # No mutation of existing review, compliance answers, groups or testers.
+      allowed_internal=%w[READY_FOR_BETA_TESTING IN_BETA_TESTING]
       allowed_external=%w[READY_FOR_BETA_SUBMISSION READY_FOR_BETA_TESTING IN_BETA_TESTING]
-      abort 'Previous TestFlight build requires attention; new upload held.' unless processing=='VALID'&&internal=='IN_BETA_TESTING'&&allowed_external.include?(external)
-      puts 'Previous TestFlight build is available internally and not awaiting beta review.'
+      abort 'Previous TestFlight build requires attention; new upload held.' unless processing=='VALID'&&allowed_internal.include?(internal)&&allowed_external.include?(external)
+      puts 'Previous TestFlight build is ready for or in internal beta testing and not awaiting beta review.'
       exit 0
     end
     if processing=='VALID'&&internal=='IN_BETA_TESTING'
