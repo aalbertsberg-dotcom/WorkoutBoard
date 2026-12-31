@@ -423,6 +423,8 @@ test('iPhone regression: Settings menu has four aligned focused destinations wit
    expect(row.height).toBeGreaterThanOrEqual(65)
  }
  await openSettingGroup(page,'account')
+ await expect(page.getByRole('region',{name:'Your profile'})).toBeVisible()
+ await expect(page.getByRole('region',{name:'Your profile'}).getByRole('button',{name:'Edit name'})).toBeVisible()
  await expect(page.locator('[data-me-section="public-username"]')).toHaveCount(1)
  await expect(page.locator('[data-me-section="blocked-users"]')).toHaveCount(1)
  await expect(page.locator('[data-me-section="app-updates"]')).toHaveCount(0)

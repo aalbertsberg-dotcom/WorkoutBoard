@@ -129,10 +129,10 @@ export function WhiteboardPage({session,isAdmin=false,onStartWorkout,startError=
 
   // A cards refresh must not unmount the workout editor or reset typed text.
   return <section className="page-section whiteboard-page">
-    <div className="segmented whiteboard-view-tabs">
-      <button className={view==='draw'?'active':''} onClick={()=>setView('draw')}>Draw</button>
-      <button className={view==='cards'?'active':''} onClick={()=>setView('cards')}>Cards</button>
-      <button className={view==='workouts'?'active':''} onClick={()=>setView('workouts')}>Workouts</button>
+    <div className="segmented whiteboard-view-tabs" role="group" aria-label="Whiteboard views">
+      <button type="button" className={view==='draw'?'active':''} aria-pressed={view==='draw'} onClick={()=>setView('draw')}>Draw</button>
+      <button type="button" className={view==='cards'?'active':''} aria-pressed={view==='cards'} onClick={()=>setView('cards')}>Cards</button>
+      <button type="button" className={view==='workouts'?'active':''} aria-pressed={view==='workouts'} onClick={()=>setView('workouts')}>Workouts</button>
     </div>
 
     {view==='workouts'?<WhiteboardWorkoutStudio key={session.user.id+':'+workoutRevision} session={session} isAdmin={isAdmin} onStart={onStartWorkout} startError={startError} initialDraft={workoutDraft} initialSection={initialWorkoutSection||'create'}/>:view==='draw' ? <>

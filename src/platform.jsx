@@ -1822,15 +1822,24 @@ export function PlanPage({
     await load()
   }
 
+  // The title is a real keyboard-operable button. Non-interactive card
+  // space opens the same preview; independent favorite/tracking actions
+  // must never accidentally open it.
+  const openProgramFromCard=(event,key)=>{
+    if(event.target.closest('button,a,input,select,textarea,label,summary,[role="button"]'))return
+    event.currentTarget.querySelector('.program-title-trigger')?.focus({preventScroll:true})
+    openPreview(key)
+  }
+  const programTitle=p=><h3 className="program-title-heading"><button type="button" className="program-title-trigger" onClick={event=>{event.currentTarget.focus({preventScroll:true});openPreview(p.key)}}>{p.name}</button></h3>
   const renderProgramCard=p=>{
     const length=p.durationLabel || (p.weeksCount?(`${p.weeksCount} weeks`):'Program')
     const frequency=p.frequencyLabel||(p.daysPerWeek?(`${p.daysPerWeek} day${p.daysPerWeek===1?'':'s'}/wk`):'')
-    return <article key={p.key} data-program-preview-key={p.key} className={'archive-card simplified-program-card '+(previewKey===p.key?'selected':'')}>
+    return <article key={p.key} data-program-preview-key={p.key} className={'archive-card simplified-program-card program-open-card '+(previewKey===p.key?'selected':'')} onClick={event=>openProgramFromCard(event,p.key)}>
       <div className="archive-card-head">
         <span className="program-length">{length}{frequency?' · '+frequency:''}</span>
         <button className={'favorite-button '+(favorites.includes(p.key)?'active':'')} onClick={()=>toggleFavorite(p.key)} title="Favorite">{favorites.includes(p.key)?'★':'☆'}</button>
       </div>
-      <h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}
+      {programTitle(p)}{p.author&&<small className="program-author">By {p.author}</small>}
             <small className="program-calculation-basis">Weight basis: {calculationByKey[p.key]?.label||"Not confirmed"}</small>
       <div className="program-meta"><span>{p.category}</span></div>
       <button type="button" data-preview-trigger="true" className="wide-button" onClick={()=>openPreview(p.key)}>Preview</button>
@@ -1877,9 +1886,9 @@ export function PlanPage({
           if(!p)return null
           const done=matchingSessions(track).length
           const expected=expectedSessions(track)
-          return <article className="archive-card tracked-program-card" key={track.id}>
+          return <article className="archive-card tracked-program-card program-open-card" key={track.id} onClick={event=>openProgramFromCard(event,p.key)}>
             <div className="archive-card-head"><span className="program-length">Run {track.run_number}</span><span className="tracking-badge">CURRENT</span></div>
-            <h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}
+            {programTitle(p)}{p.author&&<small className="program-author">By {p.author}</small>}
             <small className="program-calculation-basis">Weight basis: {calculationByKey[p.key]?.label||"Not confirmed"}</small>
             <div className="program-progress-track"><div style={{width:(expected ? Math.min(100,done/expected*100) : 0)+'%'}} /></div>
             <small>{done} of {expected||'—'} workouts</small>
@@ -1895,9 +1904,9 @@ export function PlanPage({
           if(!p)return null
           const done=matchingSessions(track).length
           const expected=expectedSessions(track)
-          return <article className="archive-card paused-program-card" key={track.id}>
+          return <article className="archive-card paused-program-card program-open-card" key={track.id} onClick={event=>openProgramFromCard(event,p.key)}>
             <div className="archive-card-head"><span className="program-length">Run {track.run_number}</span><span className="paused-badge">PAUSED</span></div>
-            <h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}
+            {programTitle(p)}{p.author&&<small className="program-author">By {p.author}</small>}
             <small className="program-calculation-basis">Weight basis: {calculationByKey[p.key]?.label||"Not confirmed"}</small>
             <div className="program-progress-track"><div style={{width:(expected ? Math.min(100,done/expected*100) : 0)+'%'}} /></div>
             <small>{done} of {expected||'—'} workouts · progress saved</small>
@@ -1961,11 +1970,12 @@ export function PlanPage({
 
       {previewOpen&&preview&&<ProgramPreviewDialog opener={previewOpener.current} onDismiss={returnToProgramList}>
       <section className="program-preview-card" id="program-preview" aria-labelledby="program-preview-title">
-        <div className="program-preview-toolbar"><button type="button" className="program-preview-return workset-back-control" aria-label="Back to program list" onClick={returnToProgramList}>← Back</button><span>Program preview</span></div>
-        <div className="preview-head">
-          <div><h2 id="program-preview-title" tabIndex={-1}>{preview.name}</h2>{preview.author&&<small className="program-author">By {preview.author}</small>}<p>{preview.description}</p></div>
+        <div className="program-preview-toolbar">
+          <button type="button" className="program-preview-return workset-back-control" aria-label="Back to program list" onClick={returnToProgramList}>← Back</button>
+          <h2 id="program-preview-title" tabIndex={-1}>{preview.name}</h2>
           <button type="button" aria-label={favorites.includes(preview.key)?'Remove program from favorites':'Add program to favorites'} aria-pressed={favorites.includes(preview.key)} className={'favorite-button large '+(favorites.includes(preview.key)?'active':'')} onClick={()=>toggleFavorite(preview.key)}>{favorites.includes(preview.key)?'★':'☆'}</button>
         </div>
+        <div className="preview-head"><div>{preview.author&&<small className="program-author">By {preview.author}</small>}{preview.description&&<p>{preview.description}</p>}</div></div>
         <div className="preview-facts">
           <div><span>Category</span><strong>{preview.category}</strong></div>
           <div><span>Difficulty</span><strong>{preview.difficulty}</strong></div>
@@ -1981,7 +1991,7 @@ export function PlanPage({
         </section>
         <div className="builder-two preview-controls">
           <label>Week<select value={previewWeek} onChange={e=>{setPreviewWeek(Number(e.target.value));setPreviewDay(0)}}>{Array.from({length:preview.weeksCount},(_,i)=>i+1).map(n=><option key={n} value={n}>Week {n}</option>)}</select></label>
-          <div className="preview-workout-picker" role="group" aria-label="Choose workout day"><strong>Choose workout day</strong><div className="preview-workout-options">{previewDays.map((d,i)=><button type="button" key={i} aria-pressed={previewDay===i} onClick={()=>{setPreviewDay(i);setExpandedPreviewDay(i)}}>{d.title}</button>)}</div></div>
+          <div className="preview-workout-picker" role="group" aria-label="Choose workout day"><strong>Choose workout day</strong><div className={"preview-workout-options"+(previewDays.length>0&&previewDays.every(d=>/^(Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun)$/i.test(String(d.title).trim()))?" compact-weekdays":"")}>{previewDays.map((d,i)=><button type="button" key={i} aria-pressed={previewDay===i} onClick={()=>{setPreviewDay(i);setExpandedPreviewDay(i)}}>{d.title}</button>)}</div></div>
         </div>
         {previewDays[previewDay]&&<section className="sample-workout preview-day-disclosure">
           <button type="button" className="preview-day-toggle" aria-expanded={expandedPreviewDay===previewDay}
@@ -2044,13 +2054,13 @@ export function PlanPage({
 
       {cancelled.length>0&&<details className="completed-programs stopped-programs">
         <summary><span><b>Stopped programs</b><small>{cancelled.length} previous run{cancelled.length===1?'':'s'}</small></span></summary>
-        <div className="archive-grid">{cancelled.map(track=>{const p=programByKey[track.program_key];if(!p)return null;return <article className="archive-card completed-program-card" key={track.id}><h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}
+        <div className="archive-grid">{cancelled.map(track=>{const p=programByKey[track.program_key];if(!p)return null;return <article className="archive-card completed-program-card program-open-card" key={track.id} onClick={event=>openProgramFromCard(event,p.key)}>{programTitle(p)}{p.author&&<small className="program-author">By {p.author}</small>}
             <small className="program-calculation-basis">Weight basis: {calculationByKey[p.key]?.label||"Not confirmed"}</small><p>Stopped · completed workouts remain in history</p><button className="wide-button" onClick={()=>startTracking(p)}>{tracked.length>=activeProgramLimit?'3 active · choose one to pause':'Track again from beginning'}</button></article>})}</div>
       </details>}
 
       {completed.length>0&&<details className="completed-programs">
         <summary><span><b>Completed programs</b><small>{completed.length} run{completed.length===1?'':'s'}</small></span></summary>
-        <div className="archive-grid">{completed.map(track=>{const p=programByKey[track.program_key];if(!p)return null;return <article className="archive-card completed-program-card" key={track.id}><h3>{p.name}</h3>{p.author&&<small className="program-author">By {p.author}</small>}
+        <div className="archive-grid">{completed.map(track=>{const p=programByKey[track.program_key];if(!p)return null;return <article className="archive-card completed-program-card program-open-card" key={track.id} onClick={event=>openProgramFromCard(event,p.key)}>{programTitle(p)}{p.author&&<small className="program-author">By {p.author}</small>}
             <small className="program-calculation-basis">Weight basis: {calculationByKey[p.key]?.label||"Not confirmed"}</small><p>{track.completed_at?'Completed '+new Date(track.completed_at).toLocaleDateString():'Completed'}</p><button className="wide-button" onClick={()=>startTracking(p)}>{tracked.length>=activeProgramLimit?'3 active · choose one to pause':'Track again'}</button></article>})}</div>
       </details>}
     </>:<>

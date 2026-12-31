@@ -3,6 +3,27 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import {hitTestBoardItem,moveBoardItem,boardItemBounds,readBoardDraft,saveBoardDraft,clearBoardDraft,preferredBoardContent} from './whiteboardModel'
 
+const boardTools=[
+ ['select','Move','Move'],['pen','Pen','Pen'],['highlighter','Highlighter','Highlight'],
+ ['eraser','Eraser','Erase'],['line','Line','Line'],['arrow','Arrow','Arrow'],
+ ['rect','Rect','Rect'],['circle','Circle','Circle'],['text','Text','Text'],['sticky','Sticky','Note'],
+]
+function BoardToolGlyph({tool}){
+ const paths={
+  select:'M4 3l15 9-7 2-3 7z',
+  pen:'M4 20l4-1L20 7l-4-4L4 15zM13 6l4 4',
+  highlighter:'M5 15l10-10 5 5-10 10H5zM5 21h12',
+  eraser:'M4 14l9-9 7 7-9 9H7zM10 9l7 7',
+  line:'M4 20L20 4',
+  arrow:'M4 20L20 4M11 4h9v9',
+  rect:'M4 5h16v14H4z',
+  circle:'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18',
+  text:'M4 5h16M12 5v15M8 20h8',
+  sticky:'M4 4h16v11l-5 5H4zM15 20v-5h5',
+  image:'M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M16 8h.01',
+ }
+ return <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[tool]}/></svg>
+}
 const palette=['#111827','#dc2626','#2563eb','#16a34a','#9333ea','#ea580c']
 const clamp=v=>Math.max(0,Math.min(1,v))
 const uid=()=>crypto.randomUUID?.()||String(Date.now()+Math.random())
@@ -316,16 +337,20 @@ export function DrawWhiteboard({session}) {
 
   return <section className="draw-board-section">
     <div className="draw-board-manager">
-      <select value={boardId||''} onChange={e=>selectBoard(e.target.value)}><option value="">Unsaved board</option>{boards.map(b=><option value={b.id} key={b.id}>{b.title}</option>)}</select>
-      <input value={boardTitle} onChange={e=>{dirtyRef.current=true;setBoardTitle(e.target.value)}} placeholder="Board name"/>
-      <button onClick={newBoard}>+ Board</button><button type="button" onClick={deleteBoard} disabled={!loaded||saving} title={boardId?'Delete saved board':'Clear the unsaved Main Board'}>{boardId?'Delete':'Clear Main Board'}</button>
+      <select aria-label="Select board" value={boardId||''} onChange={e=>selectBoard(e.target.value)}><option value="">Unsaved board</option>{boards.map(b=><option value={b.id} key={b.id}>{b.title}</option>)}</select>
+      <button type="button" onClick={newBoard}>+ Board</button>
+      <input aria-label="Board name" value={boardTitle} onChange={e=>{dirtyRef.current=true;setBoardTitle(e.target.value)}} placeholder="Board name"/><button type="button" onClick={deleteBoard} disabled={!loaded||saving} title={boardId?'Delete saved board':'Clear the unsaved Main Board'}>{boardId?'Delete':'Clear Main Board'}</button>
     </div>
     <div className="draw-board-toolbar">
-      <div className="draw-tools" role="group" aria-label="Drawing tools">{['select','pen','highlighter','eraser','line','arrow','rect','circle','text','sticky'].map(t=><button type="button" key={t} className={tool===t?'active':''} aria-pressed={tool===t} onClick={()=>{setTool(t);if(t!=='select')setSelectedId(null)}}>{t==='select'?'Move':t[0].toUpperCase()+t.slice(1)}</button>)}</div>
-      <div className="draw-tool-options" role="group" aria-label="Tool options"><div className="draw-colors">{palette.map(c=><button key={c} className={color===c?'active':''} style={{background:c}} onClick={()=>setColor(c)} aria-label={'Use '+c}/>)}</div>
+      <div className="draw-tools" role="group" aria-label="Drawing tools">
+        {boardTools.map(([t,label,short])=><button type="button" key={t} className={tool===t?'active':''} aria-label={label} title={label} aria-pressed={tool===t} onClick={()=>{setTool(t);if(t!=='select')setSelectedId(null)}}><BoardToolGlyph tool={t}/><span>{short}</span></button>)}
+        <button type="button" aria-label="Image" title="Add image" onClick={()=>imageInputRef.current?.click()}><BoardToolGlyph tool="image"/><span>Image</span></button>
+        <input ref={imageInputRef} type="file" accept="image/*" hidden onChange={addImage}/>
+      </div>
+      <div className="draw-tool-options" role="group" aria-label="Tool options"><div className="draw-colors">{palette.map(c=><button key={c} className={color===c?'active':''} style={{background:c}} onClick={()=>setColor(c)} aria-pressed={color===c} aria-label={'Use '+c}/>)}</div>
       <label className="draw-width">Size<input type="range" min="2" max="14" value={width} onChange={e=>setWidth(Number(e.target.value))}/></label>
       <label className="draw-grid-toggle"><input type="checkbox" checked={grid} onChange={e=>{dirtyRef.current=true;setGrid(e.target.checked)}}/> Grid</label>
-      <button type="button" onClick={()=>imageInputRef.current?.click()}>Image</button><input ref={imageInputRef} type="file" accept="image/*" hidden onChange={addImage}/></div>
+      </div>
       <div className="draw-actions" role="group" aria-label="Board editing"><button type="button" onClick={undo} disabled={!undoHistory.length}>Undo</button><button type="button" onClick={redoOne} disabled={!redo.length}>Redo</button><button type="button" onClick={removeSelected} disabled={!selectedId}>Delete selected</button><button type="button" onClick={clear} disabled={!items.length}>Clear</button></div>
     </div>
     <div className="draw-board-wrap">
