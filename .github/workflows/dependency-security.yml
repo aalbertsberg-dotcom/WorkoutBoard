@@ -7,6 +7,11 @@ on:
   push:
     branches: [main]
     paths:
+      - 'src/MePage.jsx'
+      - 'src/styles.css'
+      - 'public/icon.svg'
+      - 'scripts/generate-brand-assets.mjs'
+      - 'scripts/prepare-ios-icon.mjs'
       - 'scripts/verify-testflight-availability.rb'
       - 'src/AccountAccessScreen.jsx'
       - 'src/useAccountAccess.js'
@@ -16,6 +21,8 @@ on:
       - .github/workflows/dependency-security.yml
   pull_request:
     paths:
+      - 'src/MePage.jsx'
+      - 'public/icon.svg'
       - 'scripts/verify-testflight-availability.rb'
       - 'src/AccountAccessScreen.jsx'
       - 'src/useAccountAccess.js'

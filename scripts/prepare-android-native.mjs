@@ -91,9 +91,11 @@ for(const [density,size] of Object.entries(densities)){
     await sharp(iconSource,{density:256}).resize(size,size).png()
       .toFile(path.join(dir,asset));
   }
-  // The vector already includes mask-safe spacing; retain transparent padding.
-  await sharp(Buffer.from(foregroundSvg),{density:256}).resize(size,size).png()
-    .toFile(path.join(dir,'ic_launcher_foreground.png'));
+  // Keep the complete mark inside the Android adaptive launcher safe circle.
+  const foregroundSize=Math.round(size*0.82);
+  const mark=await sharp(Buffer.from(foregroundSvg),{density:256}).resize(foregroundSize,foregroundSize).png().toBuffer();
+  await sharp({create:{width:size,height:size,channels:4,background:{r:0,g:0,b:0,alpha:0}}})
+    .composite([{input:mark,gravity:'centre'}]).png().toFile(path.join(dir,'ic_launcher_foreground.png'));
 }
 const values=path.join(android,'src','main','res','values');
 fs.mkdirSync(values,{recursive:true});

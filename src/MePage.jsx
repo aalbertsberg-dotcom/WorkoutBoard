@@ -91,9 +91,9 @@ export default function MePage({
   const [trackRequest,setTrackRequest]=useState(()=>autoOpenSection||savedNav()?.meTrack?1:0)
   const openMeView=(view,{replace=false,track=null}={})=>{
     const state=savedNav()
-    const previous=storedMeView(state)||meView
-    const nestedSettings=!replace&&(state?previous:meView)==='settings'&&settingsDetail(view)
-    const nestedUpdates=!replace&&(state?previous:meView)==='settings-support'&&view==='updates'
+    const previous=state?storedMeView(state):meView
+    const nestedSettings=!replace&&previous==='settings'&&settingsDetail(view)
+    const nestedUpdates=!replace&&previous==='settings-support'&&view==='updates'
     if(state){
       if(previous==='updates'&&state.meUpdatesParent&&!replace&&view==='settings-support'){
         window.history.back()
