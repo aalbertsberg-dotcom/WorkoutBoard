@@ -428,17 +428,9 @@ export default function MePage({
         <BackupRestorePanel session={session}/>
       </MeSection>
       </>:meView==='settings-support'?<>
-      <MeSection id="app-install" title="Install WorkSet" description="Install on your device or home screen" icon="▣" openOnRequest={trackTarget==='app-install'?trackRequest:0}>
-        <div className="me-inner-card">
-          <div className="me-inner-heading"><span className="card-label">APP</span><h4>Install WorkSet</h4></div>
-          {isNativeAndroid()
-            ?<p>Installed Android app. Check for updates under App &amp; Support.</p>
-            :<><p>Add WorkSet to your home screen. Check for updates or refresh WorkSet under App &amp; Support.</p>
-                <InstallAppButton/></>}
-        </div>
-      </MeSection>
-      <MeSection id="app-updates" title="App updates" description={'v'+__WORKSET_APP_VERSION__+' · Check updates'} icon="↻" openOnRequest={trackTarget==='app-updates'?trackRequest:0}>
+      <MeSection id="app-updates" title="Installation & updates" description={'v'+__WORKSET_APP_VERSION__+' · Manage WorkSet on this device'} icon="↻" openOnRequest={['app-install','app-updates'].includes(trackTarget)?trackRequest:0}>
         <AppUpdateControls onRefresh={onRefreshWorkset} refreshBlocked={refreshBlocked}/>
+        {!isNativeAndroid()&&<InstallAppButton/>}
       </MeSection>
       <button type="button" className="whats-new-link me-settings-link" onClick={()=>openMeView('updates')}>
         <span className="me-section-icon" aria-hidden="true">✦</span>
@@ -461,7 +453,6 @@ export default function MePage({
       </MeSection>
       </>:null}
     </div>
-    {meView==='settings'&&<button type="button" className="signout-button me-signout" onClick={()=>{if(!isGuestAccount(session.user)||window.confirm('Your guest account cannot be recovered after signing out unless you verify your email. Sign out anyway?'))onSignOut()}}>Sign out</button>}
     </>}
   </section>
 }

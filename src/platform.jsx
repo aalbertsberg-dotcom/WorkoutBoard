@@ -1107,6 +1107,12 @@ export function PlanPage({
   const [expandedPreviewDay,setExpandedPreviewDay]=useState(0)
   useEffect(()=>setExpandedPreviewDay(previewDay),[previewKey,previewWeek,previewDay])
   const [scheduleDate,setScheduleDate] = useState(localDateKey())
+  const [scheduleKey,setScheduleKey]=useState('')
+  const [scheduleWeek,setScheduleWeek]=useState(1)
+  const [scheduleDay,setScheduleDay]=useState(0)
+  const [scheduleBusy,setScheduleBusy]=useState(false)
+  const [scheduleMessage,setScheduleMessage]=useState('')
+  const scheduleBusyRef=useRef(false)
   const [favorites,setFavorites] = useState(() => {
     const fromProfile=profile?.favorite_programs
     if (Array.isArray(fromProfile)) return fromProfile
@@ -1178,6 +1184,9 @@ export function PlanPage({
   const previewCalculation=sharedPreview?programCalculationBasis(sharedPreview):calculationByKey[preview?.key]||programCalculationBasis(preview,makePlannedFromArchive)
   const previewRunnable = Boolean(preview?.getWeek)
   const previewDays = previewRunnable ? preview.getWeek(previewWeek) : []
+  const schedulablePrograms=allPrograms.filter(item=>typeof item.getWeek==='function'&&item.weeksCount>0)
+  const scheduleProgram=schedulablePrograms.find(item=>item.key===scheduleKey)
+  const scheduleDays=scheduleProgram?.getWeek(scheduleWeek)||[]
 
   const [weekOffset,setWeekOffset]=useState(0)
   const days=useMemo(()=>{const d=new Date();d.setDate(d.getDate()+weekOffset*7);const start=startOfWeek(d);return Array.from({length:7},(_,i)=>{const day=new Date(start);day.setDate(day.getDate()+i);return day})},[weekOffset])
@@ -1701,13 +1710,14 @@ export function PlanPage({
     await onProgramCompleted?.(track)
   }
 
-  const scheduleProgramWorkout = async () => {
+  const scheduleProgramWorkout = async (preview,previewWeek,previewDay,scheduleDate) => {
     if(!session?.user || !preview)return
-    if(!previewRunnable){
+    if(typeof preview.getWeek!=='function'){
       setMessage(preview.name+' is source-backed only right now. I will not create a fake workout from an untranscribed file.')
       return
     }
-    const chosen=previewDays[Math.max(0,Math.min(previewDays.length-1,previewDay))]
+    const chosen=preview.getWeek(previewWeek)[previewDay]
+    if(!chosen||!/^\d{4}-\d{2}-\d{2}$/.test(scheduleDate)){setMessage('Choose a valid workout and date.');return}
 
     if(preview.kind==='classic'&&onScheduleClassicWorkout){
       const targetLift=chosen?.lift||String(chosen?.title||'Squat').replace(/\s+Day$/i,'')
@@ -1786,6 +1796,15 @@ export function PlanPage({
     await onScheduleChanged?.()
   }
 
+  const submitScheduledProgram=async event=>{
+    event.preventDefault()
+    if(scheduleBusyRef.current||!scheduleProgram||!scheduleDays[scheduleDay]||!scheduleDate)return
+    scheduleBusyRef.current=true;setScheduleBusy(true);setMessage('');setScheduleMessage('')
+    try{await scheduleProgramWorkout(scheduleProgram,scheduleWeek,scheduleDay,scheduleDate)}
+    catch{setScheduleMessage('Could not schedule this workout. Check your connection and try again.')}
+    finally{scheduleBusyRef.current=false;setScheduleBusy(false)}
+  }
+
   const submitPlan = async e => {
     e.preventDefault()
     const sourceUrl=submitMode==='link'?submission.source_url.trim():null
@@ -1836,7 +1855,7 @@ export function PlanPage({
 
     <div className="segmented plan-mode-tabs">
       <button className={planMode==='programs'?'active':''} onClick={()=>setPlanMode('programs')}>Programs</button>
-      <button className={planMode==='tools'?'active':''} onClick={()=>setPlanMode('tools')}>Schedule & tools</button>
+      <button className={planMode==='tools'?'active':''} onClick={()=>{setPlanMode('tools');setMessage('')}}>Schedule & tools</button>
     </div>
 
     {!trackingReady&&<div className="setup-needed">
@@ -1942,9 +1961,9 @@ export function PlanPage({
 
       {previewOpen&&preview&&<ProgramPreviewDialog opener={previewOpener.current} onDismiss={returnToProgramList}>
       <section className="program-preview-card" id="program-preview" aria-labelledby="program-preview-title">
-        <div className="program-preview-toolbar"><button type="button" className="program-preview-return" onClick={returnToProgramList}>← Back to program list</button></div>
+        <div className="program-preview-toolbar"><button type="button" className="program-preview-return workset-back-control" aria-label="Back to program list" onClick={returnToProgramList}>← Back</button><span>Program preview</span></div>
         <div className="preview-head">
-          <div><span className="card-label">PROGRAM PREVIEW</span><h2 id="program-preview-title" tabIndex={-1}>{preview.name}</h2>{preview.author&&<small className="program-author">By {preview.author}</small>}<p>{preview.description}</p></div>
+          <div><h2 id="program-preview-title" tabIndex={-1}>{preview.name}</h2>{preview.author&&<small className="program-author">By {preview.author}</small>}<p>{preview.description}</p></div>
           <button type="button" aria-label={favorites.includes(preview.key)?'Remove program from favorites':'Add program to favorites'} aria-pressed={favorites.includes(preview.key)} className={'favorite-button large '+(favorites.includes(preview.key)?'active':'')} onClick={()=>toggleFavorite(preview.key)}>{favorites.includes(preview.key)?'★':'☆'}</button>
         </div>
         <div className="preview-facts">
@@ -1955,11 +1974,10 @@ export function PlanPage({
         </div>
         <div className="source-pill">Source: {preview.source}</div>
         <section className="program-weight-preview-note" aria-label="Weight calculation basis">
-          <span className="card-label">WEIGHT CALCULATION</span>
-          <strong>{previewCalculation.label}</strong>
-          <p>{previewCalculation.description}</p>
-          {programWeightNotes(preview)&&<details><summary>Program-specific calculation details</summary><p>{programWeightNotes(preview).detail}</p></details>}
-          <small>Enter your actual or estimated full 1RM in Me. Do not reduce it to a training max yourself. Manual/accessory sets may use other targets.</small>
+          <div className="preview-weight-summary"><span className="card-label">WEIGHT BASIS</span><strong>{previewCalculation.label}</strong></div>
+          <details><summary>How weights are calculated</summary><p>{previewCalculation.description}</p>
+          {programWeightNotes(preview)&&<p>{programWeightNotes(preview).detail}</p>}
+          <small>Enter your actual or estimated full 1RM in Me. Do not reduce it to a training max yourself. Manual/accessory sets may use other targets.</small></details>
         </section>
         <div className="builder-two preview-controls">
           <label>Week<select value={previewWeek} onChange={e=>{setPreviewWeek(Number(e.target.value));setPreviewDay(0)}}>{Array.from({length:preview.weeksCount},(_,i)=>i+1).map(n=><option key={n} value={n}>Week {n}</option>)}</select></label>
@@ -1976,7 +1994,6 @@ export function PlanPage({
           </div>
         </section>}
         <div className="program-preview-actions">
-          <div className="schedule-row"><input type="date" value={scheduleDate} onChange={e=>setScheduleDate(e.target.value)}/><button className="primary-action" onClick={scheduleProgramWorkout}>Add workout</button></div>
           {sharedPreview?.reviewed&&<button type="button" className="primary-action" onClick={saveSharedImportedProgram}>Save shared copy to My Programs</button>}
           <button className="wide-button" onClick={()=>shareProgram(preview)}>Share program</button>
           {shareLink&&<div className="share-link-inline">
@@ -2060,6 +2077,17 @@ export function PlanPage({
         <button className="primary-action">Add to calendar</button>
       </form>}
 
+      <details className="simple-card schedule-program-tools">
+        <summary>Schedule a program workout</summary>
+        <form className="builder-card" onSubmit={submitScheduledProgram}>
+          <p className="helper-text">Choose a specific program day and date. Tracking a program is still managed under Programs.</p>
+          <label>Program<select aria-label="Program" required value={scheduleKey} onChange={e=>{setScheduleKey(e.target.value);setScheduleWeek(1);setScheduleDay(0)}}><option value="">Choose a program</option>{schedulablePrograms.map(item=><option key={item.key} value={item.key}>{item.name}</option>)}</select></label>
+          {scheduleProgram&&<div className="builder-two"><label>Week<select aria-label="Week" value={scheduleWeek} onChange={e=>{setScheduleWeek(Number(e.target.value));setScheduleDay(0)}}>{Array.from({length:scheduleProgram.weeksCount},(_,i)=><option key={i+1} value={i+1}>Week {i+1}</option>)}</select></label><label>Workout day<select aria-label="Workout day" value={scheduleDay} onChange={e=>setScheduleDay(Number(e.target.value))}>{scheduleDays.map((day,i)=><option key={i} value={i}>{day.title}</option>)}</select></label></div>}
+          <label>Date<input aria-label="Date" type="date" required value={scheduleDate} onChange={e=>setScheduleDate(e.target.value)}/></label>
+          <button type="submit" className="primary-action" disabled={scheduleBusy||programRefreshing||!scheduleProgram||!scheduleDays[scheduleDay]||!scheduleDate}>{scheduleBusy?'Scheduling…':'Add to schedule'}</button>
+          {(scheduleMessage||message)&&<p role="status">{scheduleMessage||message}</p>}
+        </form>
+      </details>
       <PlannedWorkoutTools session={session} onChanged={async()=>{await load();await onScheduleChanged?.()}} />
       <ShareImportPanel session={session} />
       <WorkoutTemplates session={session} />

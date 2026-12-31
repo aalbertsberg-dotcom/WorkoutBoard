@@ -1,4 +1,4 @@
-import { useEffect,useMemo,useState } from 'react'
+import { useEffect,useMemo,useRef,useState } from 'react'
 import { supabase } from './supabase'
 import { RouteMap,outdoorMetrics,formatPace,formatOutdoorDuration,outdoorActivityKind } from './outdoorTracking'
 import { workoutDistancePresentation,hasReliableOutdoorRoute,hasVerifiedOutdoorRoute,effectiveCardioDurationSeconds } from './trackingRules'
@@ -49,6 +49,22 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
   const [mode,setMode]=useState(()=>stored()?.mode||'calendar')
   const [month,setMonth]=useState(()=>stored()?.month?new Date(stored().month+'T12:00:00'):new Date())
   const [day,setDay]=useState(()=>stored()?.day||localDay())
+  const dayResultsRef=useRef(null)
+  const [dayScrollRequest,setDayScrollRequest]=useState(0)
+  // Only explicit date selection scrolls; initial load, refresh and Back
+  // retain the existing calendar/scroll position.
+  useEffect(()=>{
+    if(!dayScrollRequest||mode!=='calendar'||selectedId)return
+    const frame=requestAnimationFrame(()=>{
+      const target=dayResultsRef.current
+      if(!target)return
+      const sticky=[...document.querySelectorAll('.app-header,.primary-nav')].filter(el=>el.getClientRects().length)
+      const top=Math.max(0,...sticky.map(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el),t=parseFloat(s.top);return s.position==='sticky'&&Number.isFinite(t)?t+r.height:r.bottom}))
+      const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      window.scrollTo({top:Math.max(0,window.scrollY+target.getBoundingClientRect().top-top-10),behavior:reduce?'instant':'smooth'})
+    })
+    return()=>cancelAnimationFrame(frame)
+  },[dayScrollRequest])
   const monthRows=useMemo(()=>{const grid=monthGrid(month);return mergePendingHistory(serverMonthRows,pendingRows.filter(row=>dateKey(row)>=grid[0].key&&dateKey(row)<=grid.at(-1).key))},[serverMonthRows,pendingRows,month])
   const [query,setQuery]=useState(()=>stored()?.query||'')
   const [categoryFilter,setCategoryFilter]=useState(()=>stored()?.categoryFilter||'All')
@@ -339,12 +355,12 @@ export default function WorkoutHistory({session,initialWorkoutId=null,onBack,onC
             aria-label={d.key+' '+(dates[d.key]||0)+' workouts'}
             className={(d.inMonth?'':'outside ')+(dates[d.key]?'trained ':'')+(day===d.key?'selected ':'')+(d.key===localDay()?'today':'')}
             aria-pressed={day===d.key}
-            onClick={()=>{setDay(d.key);if(!d.inMonth)setMonth(new Date(d.key+'T12:00:00'))}}>
+            onClick={()=>{setDay(d.key);if(!d.inMonth)setMonth(new Date(d.key+'T12:00:00'));setDayScrollRequest(n=>n+1)}}>
             <span>{d.date}</span>{dates[d.key]>0&&<small>{dates[d.key]}</small>}
           </button>)}
         </div>
         <div className="history-calendar-legend"><span><b>Green</b> · workout days</span><span>Number · completed workouts</span></div>
-        <h3 className="history-day-title">{prettyDate(day)}</h3>
+        <h3 className="history-day-title" ref={dayResultsRef}>{prettyDate(day)}</h3>
         <div className="history-entries">{dayRows.map(itemButton)}</div>
         {loadingMonth&&<p className="history-note" role="status">Loading this month's workouts…</p>}
         {!loadingMonth&&!dayRows.length&&<p className="history-empty">No {categoryFilter==='All'?'':categoryFilter.toLowerCase()+' '}workouts recorded on this date.</p>}
