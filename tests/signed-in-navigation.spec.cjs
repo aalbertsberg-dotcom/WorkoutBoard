@@ -2072,8 +2072,8 @@ test('iPhone regression: opened settings card aligns below header and update con
   const r=document.querySelector('[data-me-section="app-updates"]').getBoundingClientRect()
   const h=document.querySelector('.app-header').getBoundingClientRect()
   const nav=document.querySelector('.app-level-mobile-nav').getBoundingClientRect()
-  return r.top>=h.bottom-1&&r.top<=h.bottom+22&&r.bottom<=nav.top+1
- })).toBe(true)
+  return {aligned:r.top>=h.bottom-1&&r.top<=h.bottom+22,fits:r.bottom<=nav.top+1,cardTop:r.top,cardBottom:r.bottom,headerBottom:h.bottom,navTop:nav.top,scrollY:window.scrollY}
+ })).toMatchObject({aligned:true,fits:true})
  const buttons=await card.locator('.me-update-actions button').evaluateAll(nodes=>nodes.map(el=>({w:el.getBoundingClientRect().width,h:el.getBoundingClientRect().height,overflow:el.scrollWidth-el.clientWidth})))
  expect(buttons).toHaveLength(2)
  expect(Math.abs(buttons[0].w-buttons[1].w)).toBeLessThanOrEqual(1)

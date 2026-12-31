@@ -9,28 +9,48 @@ export function MeSection({id,title,description,children,icon='◇',openOnReques
   // Never move the page on collapse, or while a user is typing inside a card.
   useEffect(()=>{
     if(!open)return
-    let group=null
+    let group=null,correction=0
     const frame=requestAnimationFrame(()=>{
       const card=cardRef.current
       if(!card?.isConnected)return
-      const occupied=[...document.querySelectorAll('.app-header,.primary-nav')].filter(el=>el.getClientRects().length).reduce((bottom,el)=>Math.max(bottom,el.getBoundingClientRect().bottom),0)
-      const top=Math.max(0,window.scrollY+card.getBoundingClientRect().top-Math.max(0,occupied)-10)
-      // Focused settings pages are shorter than the old combined page.
-      // Provide only the extra scroll room necessary to align the opened card.
-      // Reserve belongs to this card, and disappears on collapse/navigation.
+      const headers=[...document.querySelectorAll('.app-header,.primary-nav')].filter(el=>el.getClientRects().length)
+      // Calculate the final sticky offset, not the initial document offset.
+      const stickyBottom=el=>{
+        const rect=el.getBoundingClientRect(),style=getComputedStyle(el)
+        const top=parseFloat(style.top)
+        return style.position==='sticky'&&Number.isFinite(top)?top+rect.height:rect.bottom
+      }
+      const occupied=Math.max(0,...headers.map(stickyBottom))
       group=card.closest('.me-section-group')
-      if(group&&card.closest('[class*="me-view-settings-"]')){
+      const focused=group&&card.closest('[class*="me-view-settings-"]')
+      if(focused){
         group.style.removeProperty('--me-open-scroll-reserve')
         group.dataset.scrollReserveOwner=id
-        const root=document.scrollingElement||document.documentElement
-        const missing=Math.max(0,Math.ceil(top+root.clientHeight-root.scrollHeight))
-        if(missing)group.style.setProperty('--me-open-scroll-reserve',String(missing+2)+'px')
+      }
+      const scrollToCard=(bottom,behavior)=>{
+        const top=Math.max(0,window.scrollY+card.getBoundingClientRect().top-bottom-8)
+        if(focused){
+          const root=document.scrollingElement||document.documentElement
+          const missing=Math.max(0,Math.ceil(top+root.clientHeight-root.scrollHeight))
+          if(missing){
+            const prior=parseFloat(group.style.getPropertyValue('--me-open-scroll-reserve'))||0
+            group.style.setProperty('--me-open-scroll-reserve',String(prior+missing+4)+'px')
+          }
+        }
+        window.scrollTo({top,behavior})
       }
       const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      window.scrollTo({top,behavior:reduce?'auto':'smooth'})
+      scrollToCard(occupied,reduce?'instant':'smooth')
+      if(reduce)correction=requestAnimationFrame(()=>{
+        if(!card.isConnected)return
+        const bottom=Math.max(0,...headers.map(el=>el.getBoundingClientRect().bottom))
+        const offset=card.getBoundingClientRect().top-bottom
+        if(offset<0||offset>20)scrollToCard(bottom,'instant')
+      })
     })
     return()=>{
       cancelAnimationFrame(frame)
+      cancelAnimationFrame(correction)
       if(group?.dataset.scrollReserveOwner===id){
         group.style.removeProperty('--me-open-scroll-reserve')
         delete group.dataset.scrollReserveOwner
