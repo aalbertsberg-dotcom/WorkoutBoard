@@ -7,11 +7,11 @@ import sharp from 'sharp'
 // its own corner mask. The App Store icon must be opaque, RGB and 1024 square.
 export async function prepareIosIcon(source='public/icon.svg', target='ios/App/App/Assets.xcassets/AppIcon.appiconset'){
   const original=await readFile(source,'utf8')
-  const rounded='<rect width="512" height="512" rx="112" fill="url(#bg)"/>'
+  const rounded='<rect width="512" height="512" rx="112" fill="#0b1220"/>'
   if(!original.includes(rounded))throw Error('Official WorkSet icon background changed; review the iOS adaptation.')
-  const svg=original.replace(rounded,'<rect width="512" height="512" fill="url(#bg)"/>')
+  const svg=original.replace(rounded,'<rect width="512" height="512" fill="#0b1220"/>')
   const png=await sharp(Buffer.from(svg),{density:288}).resize(1024,1024)
-    .flatten({background:'#07101f'}).removeAlpha().toColourspace('srgb')
+    .flatten({background:'#0b1220'}).removeAlpha().toColourspace('srgb')
     .png({compressionLevel:9}).toBuffer()
   const meta=await sharp(png).metadata()
   if(meta.width!==1024||meta.height!==1024||meta.hasAlpha||meta.channels!==3)

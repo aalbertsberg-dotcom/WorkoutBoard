@@ -5,11 +5,11 @@ await mkdir('public', { recursive:true })
 
 const source='public/icon.svg'
 const outputs=[
-  [32,'public/workset-icon-v1-32.png'],
-  [180,'public/workset-icon-v1-180.png'],
-  [192,'public/workset-icon-v1-192.png'],
-  [512,'public/workset-icon-v1-512.png'],
-  [512,'public/workset-icon-v1-maskable-512.png'],
+  [32,'public/workset-icon-v2-32.png'],
+  [180,'public/workset-icon-v2-180.png'],
+  [192,'public/workset-icon-v2-192.png'],
+  [512,'public/workset-icon-v2-512.png'],
+  [512,'public/workset-icon-v2-maskable-512.png'],
 ]
 
 await Promise.all(outputs.map(([size,path])=>
@@ -19,4 +19,4 @@ await Promise.all(outputs.map(([size,path])=>
     .toFile(path)
 ))
 
-console.log('Generated Workset brand icons.')
+console.log('Generated WorkSet electric-blue brand icons.')
