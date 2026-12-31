@@ -723,6 +723,9 @@ test('Main Board can be cleared after confirmation without deleting a saved boar
   const board=page.locator('.draw-board-section')
   await expect(board).toBeVisible({timeout:15000})
   const clearButton=board.getByRole('button',{name:'Clear Main Board'})
+  await expect(clearButton).toHaveCount(1)
+  await expect(board.getByRole('button',{name:'Clear drawing',exact:true})).toHaveCount(0)
+  await expect(board.getByRole('button',{name:'Delete board',exact:true})).toHaveCount(0)
   const canvas=board.locator('canvas')
   await expect(canvas).toHaveAttribute('data-loaded','true',{timeout:15000})
   await expect(clearButton).toBeEnabled()
@@ -931,7 +934,7 @@ test('Header messages icon opens a full Me inbox page; Me navigation returns hom
   await expect(page.locator('.me-main-menu')).toHaveCount(0)
   await page.getByRole('button',{name:'Me',exact:true}).click()
   await expect(page.locator('.me-view-home')).toBeVisible()
-  await expect(page.locator('.me-main-menu button')).toHaveCount(6)
+  await expect(page.locator('.me-main-menu button')).toHaveCount(7)
   await expect(page.locator('.me-main-menu').getByRole('button',{name:/Help & Tips/})).toBeVisible()
   expect(errors).toEqual([])
 })
@@ -1353,7 +1356,7 @@ test('Optional quick actions persist on this device without changing the six Me 
   const pinned=page.locator('.me-personal-shortcuts')
   await expect(pinned.getByRole('button')).toHaveCount(4)
   for(const name of ['Log bodyweight','Update 1RMs','Log food & water','View progress'])await expect(pinned.getByRole('button',{name:new RegExp(name.replace('&','&'))})).toBeVisible()
-  await expect(page.locator('.me-main-menu button')).toHaveCount(6)
+  await expect(page.locator('.me-main-menu button')).toHaveCount(7)
   await expect(page.locator('.me-main-menu').getByRole('button',{name:/Help & Tips/})).toBeVisible()
   await page.reload()
   await expect(pinned.getByRole('button')).toHaveCount(4)
@@ -4437,4 +4440,95 @@ test('Reporting and blocking a member: Blocked users has its own auto-loaded Set
  const list=page.getByRole('region',{name:'Blocked users'})
  await expect(list.getByText('Synthetic blocked member')).toBeVisible()
  await expect(list.getByRole('button',{name:'Unblock',exact:true})).toBeVisible()
+})
+
+
+test('Username retry is reserved for a real load failure and succeeds on retry',async({page})=>{
+ await signedIn(page)
+ let release,attempt=0
+ const firstResponse=new Promise(resolve=>{release=resolve})
+ await page.route(/\/rest\/v1\/rpc\/workset_username_friend(?:\?|$)/,async route=>{
+  if(route.request().method()==='OPTIONS')return route.fallback()
+  attempt++
+  if(attempt===1)await firstResponse
+  const body=attempt===1?{status:'unavailable'}:{status:'ok',username:'test-athlete'}
+  await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(body)})
+ })
+ try{
+  await page.getByRole('button',{name:'Me',exact:true}).click()
+  await page.getByRole('button',{name:/Settings & Account/}).click()
+  await page.locator('[data-settings-destination="settings-account"]').click()
+  await page.locator('[data-me-section="public-username"] .me-section-toggle').click()
+  const panel=page.getByRole('region',{name:'Manage public username'})
+  await expect(panel.getByRole('status')).toHaveText('Loading your username…')
+  await expect(panel.getByRole('button',{name:'Retry username'})).toHaveCount(0)
+  release()
+  await expect(panel.getByRole('status')).toContainText('not available yet')
+  await panel.getByRole('button',{name:'Retry username'}).click()
+  await expect(panel.getByText('@test-athlete',{exact:true})).toBeVisible()
+  await expect(panel.getByRole('button',{name:'Retry username'})).toHaveCount(0)
+ }finally{release()}
+})
+
+test('Account & Security keeps Back and the opened section heading accessible',async({page})=>{
+ await page.setViewportSize({width:390,height:740})
+ await page.emulateMedia({reducedMotion:'reduce'})
+ await signedIn(page)
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ await page.locator('[data-settings-destination="settings-account"]').click()
+ const security=page.locator('[data-me-section="security"] .me-section-toggle')
+ await security.click()
+ await expect(security).toHaveAttribute('aria-expanded','true')
+ await expect.poll(()=>page.evaluate(()=>{
+  const app=document.querySelector('.app-header').getBoundingClientRect()
+  const account=document.querySelector('.me-account-header').getBoundingClientRect()
+  const section=document.querySelector('[data-me-section="security"] .me-section-toggle').getBoundingClientRect()
+  return account.top>=app.bottom-2&&section.top>=account.bottom-2&&section.top<=account.bottom+24
+ })).toBe(true)
+ await page.getByRole('button',{name:'Back to Settings',exact:true}).click()
+ await expect(page.locator('.me-view-settings')).toBeVisible()
+})
+
+test('Saved board clearing is undoable and separate from deleting the board',async({page})=>{
+ await signedIn(page)
+ const id='00000000-0000-4000-8000-000000000777'
+ const drawing={version:2,grid:true,items:[{id:'sample-line',type:'shape',shape:'line',color:'#111827',width:4,start:{x:.2,y:.2},end:{x:.6,y:.6}}]}
+ let mutations=0
+ await page.route(/\/rest\/v1\/whiteboard_drawings(?:\?|$)/,async route=>{
+  const method=route.request().method()
+  if(method==='OPTIONS')return route.fallback()
+  if(method!=='GET')mutations++
+  await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify([{id,user_id:userId,title:'Saved board test',drawing,updated_at:new Date().toISOString()}])})
+ })
+ const nav=page.viewportSize().width<700?page.getByRole('navigation',{name:'Workset mobile navigation'}):page.locator('.primary-nav')
+ await nav.getByRole('button',{name:'Board',exact:true}).click()
+ const board=page.locator('.draw-board-section')
+ await expect(board.locator('canvas')).toHaveAttribute('data-loaded','true')
+ await expect(board.getByRole('button',{name:'Delete board',exact:true})).toBeVisible()
+ await expect(board.getByRole('button',{name:'Clear Main Board',exact:true})).toHaveCount(0)
+ await board.getByRole('button',{name:'Clear drawing',exact:true}).click()
+ await expect(page.getByRole('alertdialog')).toContainText('board itself will not be deleted')
+ await page.getByRole('alertdialog').getByRole('button',{name:'Confirm'}).click()
+ const key='workset-board-draft-v1:'+userId+':'+id
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.items?.length,key)).toBe(0)
+ await board.getByRole('button',{name:'Undo',exact:true}).click()
+ await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null')?.items?.length,key)).toBe(1)
+ expect(mutations).toBe(0)
+})
+
+test('Program preview keeps its scroll area within the resized mobile viewport',async({page})=>{
+ await page.setViewportSize({width:390,height:740})
+ await signedIn(page)
+ await page.getByRole('button',{name:'Plan',exact:true}).click()
+ const card=page.locator('.simplified-program-card').filter({has:page.getByRole('heading',{name:'8 Week Powerbuilding',exact:true})})
+ await card.getByRole('button',{name:'Preview',exact:true}).click()
+ const modal=page.getByRole('dialog',{name:'8 Week Powerbuilding'})
+ await expect(modal).toBeVisible()
+ await page.setViewportSize({width:390,height:565})
+ await expect.poll(()=>modal.evaluate(el=>{const r=el.getBoundingClientRect();return r.bottom<=(window.visualViewport?.height||window.innerHeight)+2&&r.height>0})).toBe(true)
+ await modal.evaluate(el=>{el.scrollTop=el.scrollHeight})
+ await expect(modal.getByRole('button',{name:'Back to program list'})).toBeInViewport()
+ await modal.getByRole('button',{name:'Back to program list'}).click()
+ await expect(card.getByRole('button',{name:'Preview',exact:true})).toBeFocused()
 })
