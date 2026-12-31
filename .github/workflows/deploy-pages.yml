@@ -34,8 +34,13 @@ jobs:
       - name: Run regression tests
         run: npm test
 
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
       - name: Build
         env:
+          WORKSET_PAGES_BASE: ${{ steps.pages.outputs.base_path }}
           VITE_SUPABASE_URL: https://lplybuzlgowxeszkvtqe.supabase.co
           VITE_WORKSET_GUEST_ONBOARDING: ${{ vars.WORKSET_GUEST_ONBOARDING || 'false' }}
           VITE_WORKSET_DELETION_PRODUCTION: ${{ vars.WORKSET_DELETION_PRODUCTION || 'false' }}
@@ -43,9 +48,6 @@ jobs:
         run: |
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || (echo "Missing VITE_SUPABASE_PUBLISHABLE_KEY repository secret" && exit 1)
           npm run build
-
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
