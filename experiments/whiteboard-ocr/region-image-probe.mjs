@@ -34,7 +34,7 @@ function verifyBoxes(actual,expected){
  }
  return Math.min(...overlaps)
 }
-export async function runRegionImages({repeats=5,signal}={}){
+export async function runRegionImages({repeats=5,signal,onStageInitialized}={}){
  check(repeats===5,'Expected five complete selected-region scans')
  const start=performance.now(),manifest=await load('manifest.json'),dict=await load('dictionary.json')
  const {fixtures,mode,params}=await load('region-fixtures.json')
@@ -62,6 +62,7 @@ export async function runRegionImages({repeats=5,signal}={}){
       if(initMs!==undefined){reject(Error('Duplicate init'));return}
       initMs=performance.now()-t
       phases.push({phase:'after-init',round,model,at:Date.now()})
+      try{onStageInitialized?.(model,round)}catch(error){reject(error)}
      }else if(m.type==='complete'){
       if(initMs===undefined)reject(Error('Missing initialization'))
       else resolve(m)
@@ -106,4 +107,30 @@ export async function runRegionImages({repeats=5,signal}={}){
   sessionPolicy:'worker-region-images',phases,workerStages:cycles.length*2,imageResults,
   scope:'synthetic printed RGB selected regions, not handwriting accuracy',userAgent:navigator.userAgent,
   resources:[...resources,...performance.getEntriesByType('resource').map(r=>r.name)]}
+}
+
+
+// Cancel a live initialized detector and then a live initialized recognizer.
+// Each cancellation rejects the entire scan and terminates its active worker;
+// a subsequent independent five-scan run must still pass. No mock workers.
+export async function runRegionImagesWithCancellation(){
+ const started=performance.now(),cancellations=[]
+ for(const target of ['det','rec']){
+  const controller=new AbortController()
+  let reached=false,abortAt
+  try{
+   await runRegionImages({signal:controller.signal,onStageInitialized(model,round){
+    if(round===0&&model===target){
+     reached=true;abortAt=performance.now();controller.abort()
+    }
+   }})
+   throw Error('Cancelled scan returned a result')
+  }catch(error){
+   if(!reached||error?.name!=='AbortError')throw error
+   cancellations.push({model:target,discarded:true,abortMs:performance.now()-abortAt})
+  }
+ }
+ const report=await runRegionImages()
+ return {...report,sessionPolicy:'worker-region-images-cancel',
+  cancellations,workerStages:report.workerStages+3,totalElapsedMs:performance.now()-started}
 }
