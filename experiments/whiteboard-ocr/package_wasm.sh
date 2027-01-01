@@ -22,6 +22,7 @@ grep -q 'THIRD PARTY SOFTWARE NOTICES AND INFORMATION' "$out/ort-ThirdPartyNotic
 cp wasm-probe.html "$out/index.html"
 cp wasm-probe.mjs "$out/wasm-probe.mjs"
 cp wasm-stage-worker.mjs "$out/wasm-stage-worker.mjs"
+cp region-pixels.mjs region-image-worker.mjs region-image-probe.mjs "$out/"
 python - "$out" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
