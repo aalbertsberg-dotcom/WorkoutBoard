@@ -65,21 +65,6 @@ jobs:
         run: |
           probe_home="$(mktemp -d "$RUNNER_TEMP/workset-onnx-home.XXXXXX")"
           sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env HOME="$probe_home" XDG_CACHE_HOME="$probe_home/.cache" "$PWD/.venv/bin/python" export_onnx_probe.py --models Models --out wasm-dist
-      - name: Compare converted selected-region image pipeline with native Paddle offline
-        run: |
-          set -euo pipefail
-          probe_home="$(mktemp -d "$RUNNER_TEMP/workset-region-home.XXXXXX")"
-          offline=(sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env HOME="$probe_home" XDG_CACHE_HOME="$probe_home/.cache" "$PWD/.venv/bin/python")
-          "${offline[@]}" -m unittest -v test_selected_region_onnx.py
-          "${offline[@]}" selected_region_onnx.py --models Models --converted wasm-dist --synthetic --out results-selected-region.json
-      - name: Retain selected-region synthetic comparison even on failure
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: workset-selected-region-synthetic
-          path: experiments/whiteboard-ocr/results-selected-region.json
-          if-no-files-found: ignore
-          retention-days: 7
       - name: Report converted model byte counts before packaging
         run: |
           python - <<'PY'
@@ -108,6 +93,43 @@ jobs:
           name: workset-isolated-onnx-probe
           path: experiments/whiteboard-ocr/wasm-dist/
           if-no-files-found: error
+          retention-days: 7
+  selected-region:
+    needs: onnx-export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: experiments/whiteboard-ocr
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - name: Prepare pinned reference dependencies and public models
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt -r onnx-requirements.txt
+          .venv/bin/python -m pip check
+          .venv/bin/python prepare_models.py --models Models
+      - name: Compare converted selected-region image pipeline with native Paddle offline
+        run: |
+          set -euo pipefail
+          probe_home="$(mktemp -d "$RUNNER_TEMP/workset-region-home.XXXXXX")"
+          offline=(sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env HOME="$probe_home" XDG_CACHE_HOME="$probe_home/.cache" "$PWD/.venv/bin/python")
+          "${offline[@]}" -m unittest -v test_selected_region_onnx.py
+          "${offline[@]}" selected_region_onnx.py --models Models --converted wasm-dist --synthetic --out results-selected-region.json
+      - name: Retain selected-region synthetic comparison even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workset-selected-region-synthetic
+          path: experiments/whiteboard-ocr/results-selected-region.json
+          if-no-files-found: ignore
           retention-days: 7
   wasm-browser:
     strategy:
