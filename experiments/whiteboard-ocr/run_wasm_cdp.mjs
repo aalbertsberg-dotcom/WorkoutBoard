@@ -17,7 +17,8 @@ await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{onc
 let id=0
 const pending=new Map(),external=[],failed=[],requests=new Map()
 const allowed=new URL(url).origin
-const imagePolicy=policy==='worker-region-images'
+const cancelPolicy=policy==='worker-region-images-cancel'
+const imagePolicy=policy==='worker-region-images'||cancelPolicy
 const workerPolicy=policy==='worker-staged-url'||imagePolicy
 const workerSessions=new Set(),detachedWorkers=new Set(),workerAuditErrors=[],workerAuditTasks=[]
 socket.addEventListener('message',ev=>{
@@ -57,7 +58,7 @@ const evaluate=async expression=>{
 }
 const samples=[]
 let missedSamples=0
-assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images'].includes(policy),'Unknown session policy')
+assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel'].includes(policy),'Unknown session policy')
 if(platform==='browser')assert.ok(Number(rootPid)>0,'Missing Chromium root PID')
 function sample(){
  try{
@@ -109,7 +110,7 @@ try{
  await send('Network.setCacheDisabled',{cacheDisabled:true})
  await send('Page.enable')
  if(workerPolicy){
-  assert.equal(platform,'browser','Worker candidate is Chromium-only until validated')
+  assert.ok(platform==='browser'||(platform==='android'&&imagePolicy),'Unsupported worker probe platform')
   await send('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:true,flatten:true,filter:[{type:'worker',exclude:false},{exclude:true}]})
  }
  const nav=await send('Page.navigate',{url})
@@ -149,9 +150,14 @@ try{
  assert.equal(result.sessionPolicy,policy)
  assert.equal(result.cycles.length,5)
  if(workerPolicy){
-  assert.equal(result.workerStages,10,'Missing worker stages')
-  assert.equal(workerSessions.size,10,'Missing worker network audit target')
-  assert.equal(detachedWorkers.size,10,'Worker realm did not detach')
+  const expectedStages=cancelPolicy?13:10
+  assert.equal(result.workerStages,expectedStages,'Missing worker stages')
+  assert.equal(workerSessions.size,expectedStages,'Missing worker network audit target')
+  assert.equal(detachedWorkers.size,expectedStages,'Worker realm did not detach')
+  if(cancelPolicy){
+   assert.deepEqual(result.cancellations.map(c=>c.model),['det','rec'])
+   assert.ok(result.cancellations.every(c=>c.discarded&&Number.isFinite(c.abortMs)&&c.abortMs<=5000),'Live cancellation or teardown failed')
+  }
   assert.deepEqual(workerAuditErrors,[],'Worker network audit failed')
  }
  for(const cycle of result.cycles){
