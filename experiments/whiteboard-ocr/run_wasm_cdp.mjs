@@ -18,7 +18,8 @@ let id=0
 const pending=new Map(),external=[],failed=[],requests=new Map()
 const allowed=new URL(url).origin
 const cancelPolicy=policy==='worker-region-images-cancel'
-const imagePolicy=policy==='worker-region-images'||cancelPolicy
+const reviewPolicy=policy==='worker-region-review'
+const imagePolicy=policy==='worker-region-images'||cancelPolicy||reviewPolicy
 const workerPolicy=policy==='worker-staged-url'||imagePolicy
 const workerSessions=new Set(),detachedWorkers=new Set(),workerAuditErrors=[],workerAuditTasks=[]
 socket.addEventListener('message',ev=>{
@@ -58,7 +59,7 @@ const evaluate=async expression=>{
 }
 const samples=[]
 let missedSamples=0
-assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel'].includes(policy),'Unknown session policy')
+assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel','worker-region-review'].includes(policy),'Unknown session policy')
 if(platform==='browser')assert.ok(Number(rootPid)>0,'Missing Chromium root PID')
 function sample(){
  try{
@@ -141,10 +142,11 @@ try{
          workerAudit:{attached:workerSessions.size,detached:detachedWorkers.size,errors:workerAuditErrors}}
  console.log(JSON.stringify({...report,samples:undefined,results:undefined,resources:undefined,afterReleaseSample:undefined,finalSample:undefined},null,2))
  assert.equal(result.passed,true)
- assert.equal(result.results.length,imagePolicy?20:25)
+ assert.equal(result.results.length,reviewPolicy?35:imagePolicy?20:25)
  if(imagePolicy){
   assert.equal(result.imageResults.length,5)
   assert.equal(new Set(result.imageResults.map(r=>r.name)).size,2)
+  if(reviewPolicy)assert.ok(result.imageResults.every(r=>r.reviewedLines===3&&r.allRequireReview&&r.layout.requiresConfirmation),'Missing dual-reading review')
   assert.ok(result.imageResults.every(r=>r.exactText&&r.exactNumericSequence&&r.lines===3&&r.minIoU>=.75),'Full image accuracy or geometry failed')
  }
  assert.equal(result.sessionPolicy,policy)
@@ -163,7 +165,7 @@ try{
  for(const cycle of result.cycles){
   assert.deepEqual(cycle.stages.map(s=>s.model),['det','rec'])
   assert.ok(cycle.stages.every(s=>Number.isFinite(s.initMs)&&Number.isFinite(s.releaseMs)))
-  assert.equal(result.results.filter(r=>r.round===cycle.round).length,imagePolicy?4:5)
+  assert.equal(result.results.filter(r=>r.round===cycle.round).length,reviewPolicy?7:imagePolicy?4:5)
  }
 
  assert.equal(external.length,0,'External HTTP(S) dependency')
