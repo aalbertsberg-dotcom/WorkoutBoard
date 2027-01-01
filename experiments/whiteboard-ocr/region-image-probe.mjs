@@ -34,7 +34,7 @@ function verifyBoxes(actual,expected){
  }
  return Math.min(...overlaps)
 }
-export async function runRegionImages({repeats=5,signal,onStageInitialized}={}){
+export async function runRegionImages({repeats=5,signal,onStageInitialized,reviewMode=false}={}){
  check(repeats===5,'Expected five complete selected-region scans')
  const start=performance.now(),manifest=await load('manifest.json'),dict=await load('dictionary.json')
  const {fixtures,mode,params}=await load('region-fixtures.json')
@@ -71,7 +71,7 @@ export async function runRegionImages({repeats=5,signal,onStageInitialized}={}){
     }
     // Only input pixels, pinned model configuration and detected boxes are sent.
     // No reference transcript or reference geometry is supplied to inference.
-    worker.postMessage({model,meta,im,mode,params,boxes,dictionary:dict})
+    worker.postMessage({model,meta,im,mode,params,boxes,dictionary:dict,cropMode:reviewMode?'review':'axis'})
    })
    resources.push(...report.resources)
   }finally{
@@ -98,13 +98,25 @@ export async function runRegionImages({repeats=5,signal,onStageInitialized}={}){
   check(JSON.stringify(num(text))===JSON.stringify(num(f.reference)),'Numeric sequence mismatch')
   results.push({round,name:f.name,model:'det',inferenceMs:det.report.inferenceMs},
     ...rec.report.lines.map((l,i)=>({round,name:f.name+'-line-'+i,model:'rec',inferenceMs:l.inferenceMs,text:l.text})))
+  if(reviewMode){
+   check(det.report.layout?.requiresConfirmation===true,'Layout not explicitly confirmed')
+   const assigned=[...det.report.layout.columns.flatMap(c=>c.indices),...det.report.layout.unassigned].sort((a,b)=>a-b)
+   check(JSON.stringify(assigned)===JSON.stringify(det.report.boxes.map((_,i)=>i)),'Layout lost or duplicated a detected box')
+   for(const [i,l] of rec.report.lines.entries()){
+    check(l.review?.requiresReview===true&&l.review.axis.text===l.text&&typeof l.review.rectified.text==='string','Raw review reading lost')
+    check(Array.isArray(l.annotationHints)&&Array.isArray(l.review.reasons),'Review metadata missing')
+    results.push({round,name:f.name+'-alternate-'+i,model:'rec',inferenceMs:l.alternateInferenceMs,text:l.review.rectified.text})
+   }
+   const alternateText=arrange(rec.report.lines.map(l=>({...l,text:l.review.rectified.text})))
+   check(alternateText.toUpperCase()===f.reference.toUpperCase(),'Synthetic alternate transcript mismatch: '+alternateText)
+  }
   const stages=[det.stage,rec.stage]
   cycles.push({round,stages,initMs:stages.reduce((n,s)=>n+s.initMs,0),elapsedMs:performance.now()-cycleStart})
-  imageResults.push({name:f.name,text,reference:f.reference,minIoU,lines:rec.report.lines.length,exactNumericSequence:true,exactText:true})
+  imageResults.push({name:f.name,text,reference:f.reference,minIoU,lines:rec.report.lines.length,exactNumericSequence:true,exactText:true,...(reviewMode?{reviewedLines:rec.report.lines.length,allRequireReview:rec.report.lines.every(l=>l.review.requiresReview),layout:det.report.layout}: {})})
  }
  status.textContent='Passed selected-region image validation'
  return {passed:true,coldInitMs:metadataInitMs+cycles[0].initMs,results,cycles,metadataInitMs,
-  sessionPolicy:'worker-region-images',phases,workerStages:cycles.length*2,imageResults,
+  sessionPolicy:reviewMode?'worker-region-review':'worker-region-images',phases,workerStages:cycles.length*2,imageResults,
   scope:'synthetic printed RGB selected regions, not handwriting accuracy',userAgent:navigator.userAgent,
   resources:[...resources,...performance.getEntriesByType('resource').map(r=>r.name)]}
 }
