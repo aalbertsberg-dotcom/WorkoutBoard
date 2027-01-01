@@ -90,6 +90,7 @@ async function workerProbe(repeats,policy){
 window.runOnnxProbe=async({repeats=5,policy='staged-per-scan'}={})=>{
  check(repeats>=1&&repeats<=10,'Invalid repeat count')
  if(policy==='worker-staged-url')return workerProbe(repeats,policy)
+ if(policy==='worker-region-images'){const {runRegionImages}=await import('./region-image-probe.mjs');return runRegionImages({repeats})}
  check(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined'].includes(policy),'Unknown policy')
  const start=performance.now(),results=[],cycles=[],phases=[],resident={}
  const mark=(phase,round,model)=>phases.push({at:Date.now(),phase,round,model,jsHeapBytes:memory()})
