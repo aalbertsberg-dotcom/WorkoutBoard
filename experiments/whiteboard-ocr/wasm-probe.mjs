@@ -23,8 +23,73 @@ const decode=(data,dims,dict)=>{
  return text
 }
 const status=document.querySelector('#status')
+// Termination discards the entire model/WASM realm, not just the ORT session.
+// Parent retains only small result metadata, never model buffers or tensors.
+async function workerProbe(repeats,policy){
+ const start=performance.now(),results=[],cycles=[],phases=[],modelLoads=[],resources=[]
+ const options={executionProviders:['wasm'],graphOptimizationLevel:'all'}
+ const manifest=await load('manifest.json','json'),dictionary=await load('dictionary.json','json')
+ const metadataInitMs=performance.now()-start
+ const memory=()=>performance.memory?.usedJSHeapSize??null
+ let peakJSHeap=memory()
+ const sample=()=>{const v=memory();if(v!==null)peakJSHeap=Math.max(peakJSHeap??0,v)}
+ const mark=(phase,round,model)=>phases.push({at:Date.now(),phase,round,model,jsHeapBytes:memory()})
+ status.textContent='Running isolated single-model worker parity'
+ for(let round=0;round<repeats;round++){
+  const cycleStart=performance.now(),stages=[]
+  for(const model of ['det','rec']){
+   const meta=manifest.models[model],t=performance.now()
+   mark('before-init',round,model)
+   const worker=new Worker(new URL('./wasm-stage-worker.mjs',location.href),{type:'module'})
+   let initMs, timer, initialized=false
+   try{
+    const report=await new Promise((resolve,reject)=>{
+     timer=setTimeout(()=>reject(Error('Worker stage timeout: '+model)),60000)
+     worker.onerror=e=>reject(Error('Worker failed: '+e.message))
+     worker.onmessageerror=()=>reject(Error('Worker message decode failure'))
+     worker.onmessage=({data:m})=>{
+      if(m.type==='initialized'){
+       if(initialized){reject(Error('Duplicate initialization'));return}
+       initialized=true;initMs=performance.now()-t
+       mark('after-init',round,model);sample()
+      }else if(m.type==='complete'){
+       if(!initialized){reject(Error('Worker completed before init'));return}
+       resolve(m)
+      }else if(m.type==='error')reject(Error(m.message))
+      else reject(Error('Unknown worker message'))
+     }
+     worker.postMessage({model,meta,cases:manifest.cases.filter(c=>c.model===model),dictionary,round,options})
+    })
+    check(report.results.length===(model==='det'?2:3),'Missing worker parity fixtures')
+    results.push(...report.results)
+    resources.push(...report.resources)
+    modelLoads.push({round,model,source:'url',bytes:meta.bytes,at:Date.now()})
+    stages.push({model,initMs,releaseMs:report.releaseMs})
+    sample()
+   }finally{
+    clearTimeout(timer)
+    mark('before-terminate',round,model)
+    const release=performance.now()
+    worker.terminate()
+    // Yield the event loop for realm teardown, without forced GC or resetting
+    // the browser/process memory baseline. This time is included in the cycle.
+    await new Promise(resolve=>setTimeout(resolve,250))
+    if(stages.at(-1)?.model===model)stages.at(-1).releaseMs+=performance.now()-release
+    mark('after-terminate',round,model);sample()
+   }
+  }
+  cycles.push({round,stages,initMs:stages.reduce((n,s)=>n+s.initMs,0),elapsedMs:performance.now()-cycleStart})
+ }
+ status.textContent='Passed worker tensor parity'
+ return {passed:true,coldInitMs:metadataInitMs+cycles[0].initMs,results,cycles,metadataInitMs,
+         sessionPolicy:policy,sessionOptions:options,modelSource:'url',modelLoads,phases,
+         peakJSHeapBytes:peakJSHeap,jsHeapExcludesWasm:true,scope:manifest.scope,userAgent:navigator.userAgent,
+         workerStages:cycles.length*2,
+         resources:[...resources,...performance.getEntriesByType('resource').map(r=>r.name)]}
+}
 window.runOnnxProbe=async({repeats=5,policy='staged-per-scan'}={})=>{
  check(repeats>=1&&repeats<=10,'Invalid repeat count')
+ if(policy==='worker-staged-url')return workerProbe(repeats,policy)
  check(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined'].includes(policy),'Unknown policy')
  const start=performance.now(),results=[],cycles=[],phases=[],resident={}
  const mark=(phase,round,model)=>phases.push({at:Date.now(),phase,round,model,jsHeapBytes:memory()})
