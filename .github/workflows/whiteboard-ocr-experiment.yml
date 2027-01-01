@@ -174,6 +174,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   wasm-browser-images:
+    strategy:
+      fail-fast: false
+      matrix:
+        policy: [worker-region-images, worker-region-images-cancel]
     needs: [onnx-export, selected-region]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -194,16 +198,20 @@ jobs:
         run: sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- "$(command -v node)" experiments/whiteboard-ocr/verify-region-pixels.mjs experiments/whiteboard-ocr/wasm-dist
       - name: Actual Chromium full selected-region image OCR with unchanged memory limit
         run: |
-          sudo unshare --net -- bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --init-groups -- env HOME="$3" PATH="$4" bash experiments/whiteboard-ocr/run_browser_offline.sh experiments/whiteboard-ocr/wasm-dist experiments/whiteboard-ocr/results-wasm-images.json worker-region-images' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH"
+          sudo unshare --net -- bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --init-groups -- env HOME="$3" PATH="$4" bash experiments/whiteboard-ocr/run_browser_offline.sh experiments/whiteboard-ocr/wasm-dist experiments/whiteboard-ocr/results-wasm-images.json "$5"' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${{ matrix.policy }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: workset-wasm-browser-images-diagnostics
+          name: workset-wasm-browser-images-${{ matrix.policy }}-diagnostics
           path: experiments/whiteboard-ocr/results-wasm-images.json
           if-no-files-found: ignore
           retention-days: 7
   wasm-android:
-    needs: onnx-export
+    strategy:
+      fail-fast: false
+      matrix:
+        policy: [staged-per-scan, worker-region-images]
+    needs: [onnx-export, selected-region]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -218,6 +226,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - uses: actions/download-artifact@v4
+        if: matrix.policy == 'worker-region-images'
+        with:
+          name: workset-selected-region-fixtures
           path: experiments/whiteboard-ocr/wasm-dist
       - run: npm ci
       - name: Build existing WorkSet debug wrapper with isolated test assets
@@ -253,11 +266,12 @@ jobs:
       - name: Offline installed Capacitor WebView runtime probe
         env:
           WORKSET_ISOLATED_ONNX_PROBE: 'true'
+          WORKSET_ANDROID_ONNX_POLICY: ${{ matrix.policy }}
         run: bash scripts/test-android-ocr-webview.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: workset-wasm-android-diagnostics
-          path: experiments/whiteboard-ocr/results-wasm-android.json
+          name: workset-wasm-android-${{ matrix.policy }}-diagnostics
+          path: experiments/whiteboard-ocr/results-wasm-android*.json
           if-no-files-found: ignore
           retention-days: 7
