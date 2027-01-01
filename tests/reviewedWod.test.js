@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {draftFromBoardText,validateWod,standaloneReviewedWod} from '../src/reviewedWod.js'
+import {draftFromBoardText,applyBoardTranscription,emptyWod,validateWod,standaloneReviewedWod} from '../src/reviewedWod.js'
 test('OCR transcription preserves uncertain instructions and requires explicit reviewed data',()=>{
  const draft=draftFromBoardText('12 min AMRAP\n10 air squats\n8 push-ups\n7O lb?')
  assert.equal(draft.format,'AMRAP')
@@ -59,4 +59,16 @@ test('uncertain numbers, distances, rounds, multiple blocks and rest times are n
   assert.equal(draft.minutes,minutes,text)
   assert.equal(draft.steps,text)
  }
+})
+
+test('explicit uncertain scan application supplies a neutral title without replacing selected metadata',()=>{
+ const suggestion=draftFromBoardText('10 min AMRAP\n4 PULL UPS\n7O lb?')
+ const fresh=applyBoardTranscription(emptyWod(),suggestion)
+ assert.equal(fresh.title,'Whiteboard workout')
+ assert.equal(fresh.format,'Other');assert.equal(fresh.minutes,'')
+ assert.equal(fresh.steps,suggestion.steps);assert.ok(validateWod(fresh).value)
+ const prior={title:'My workout',format:'Strength',minutes:'22',steps:'Manual text'}
+ assert.deepEqual(applyBoardTranscription(prior,suggestion),{...prior,steps:suggestion.steps})
+ assert.equal(prior.steps,'Manual text')
+ assert.equal(applyBoardTranscription({...prior,title:'   '},suggestion).title,'Whiteboard workout')
 })

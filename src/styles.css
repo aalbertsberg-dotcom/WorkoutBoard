@@ -10779,3 +10779,9 @@ h1 { margin:3px 0 0; font-size:27px; line-height:1.05; }
 .whiteboard-page .draw-board-manager .draw-delete-board{color:#ffc2c2;border-color:#925864}
 .whiteboard-page .draw-actions button:last-child{white-space:normal}
 .username-friend-panel [role="status"]{overflow-wrap:anywhere}
+
+/* Drawing gestures must not invoke iOS selection, callouts or image dragging. */
+.draw-board-pan,.draw-board-pan canvas {
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+}
+.draw-board-pan canvas{-webkit-user-drag:none;}

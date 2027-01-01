@@ -54,6 +54,11 @@ export function draftFromBoardText(text,title=''){
  const lines=String(text??'').replace(/\r\n?/g,'\n').split('\n').map(s=>s.trim()).filter(Boolean)
  return {title:clean(title)||'Whiteboard workout',...boardMetadata(lines),steps:lines.join('\n')}
 }
+// Explicitly applied OCR replaces only instructions. Supply a neutral title when
+// none exists; never copy uncertain scan metadata over the user's choices.
+export function applyBoardTranscription(draft,suggestion){
+ return {...draft,title:clean(draft.title)?draft.title:'Whiteboard workout',steps:suggestion.steps}
+}
 export function validateWod(draft){
  if(typeof draft?.title!=='string'||(!Array.isArray(draft.steps)&&typeof draft.steps!=='string')||(Array.isArray(draft.steps)&&draft.steps.some(step=>typeof step!=='string')))return {error:'Enter readable workout instructions and a name.'}
  const title=clean(draft?.title),format=draft?.format,minutes=clean(draft?.minutes),steps=Array.isArray(draft?.steps)?draft.steps.map(clean).filter(Boolean):String(draft?.steps??'').split(/\r?\n/).map(clean).filter(Boolean)
