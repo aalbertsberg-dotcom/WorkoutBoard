@@ -123,6 +123,19 @@ jobs:
           offline=(sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env HOME="$probe_home" XDG_CACHE_HOME="$probe_home/.cache" "$PWD/.venv/bin/python")
           "${offline[@]}" -m unittest -v test_selected_region_onnx.py
           "${offline[@]}" selected_region_onnx.py --models Models --converted wasm-dist --synthetic --out results-selected-region.json
+      - name: Generate independent public RGB and reference tensors offline
+        run: |
+          set -euo pipefail
+          probe_home="$(mktemp -d "$RUNNER_TEMP/workset-region-fixtures.XXXXXX")"
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env HOME="$probe_home" XDG_CACHE_HOME="$probe_home/.cache" "$PWD/.venv/bin/python" prepare_region_fixtures.py --models Models --out wasm-dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workset-selected-region-fixtures
+          path: |
+            experiments/whiteboard-ocr/wasm-dist/region-fixtures.json
+            experiments/whiteboard-ocr/wasm-dist/synthetic-*.bin
+          if-no-files-found: error
+          retention-days: 7
       - name: Retain selected-region synthetic comparison even on failure
         if: always()
         uses: actions/upload-artifact@v4
@@ -158,6 +171,35 @@ jobs:
         with:
           name: workset-wasm-browser-${{ matrix.policy }}-diagnostics
           path: experiments/whiteboard-ocr/results-wasm-browser.json
+          if-no-files-found: ignore
+          retention-days: 7
+  wasm-browser-images:
+    needs: [onnx-export, selected-region]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-selected-region-fixtures
+          path: experiments/whiteboard-ocr/wasm-dist
+      - name: Compare JavaScript pixel and DB geometry to independent CPU references
+        run: sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- "$(command -v node)" experiments/whiteboard-ocr/test-region-pixels.mjs experiments/whiteboard-ocr/wasm-dist
+      - name: Actual Chromium full selected-region image OCR with unchanged memory limit
+        run: |
+          sudo unshare --net -- bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --init-groups -- env HOME="$3" PATH="$4" bash experiments/whiteboard-ocr/run_browser_offline.sh experiments/whiteboard-ocr/wasm-dist experiments/whiteboard-ocr/results-wasm-images.json worker-region-images' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workset-wasm-browser-images-diagnostics
+          path: experiments/whiteboard-ocr/results-wasm-images.json
           if-no-files-found: ignore
           retention-days: 7
   wasm-android:
