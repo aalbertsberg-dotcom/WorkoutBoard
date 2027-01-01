@@ -8,7 +8,6 @@ the native Paddle high-level detector is the independent comparison.
 import argparse
 import hashlib
 import json
-import re
 import subprocess
 import tempfile
 import time
@@ -209,6 +208,16 @@ def metrics(reference,text):
     return dict(**score(reference,text),reference_lines=len(a),output_lines=len(b),
                 line_edits=distance(a,b),line_count_delta=len(b)-len(a))
 
+def aggregate(items):
+    keys=("chars","char_edits","words","word_edits","numbers","number_edits",
+          "reference_lines","output_lines","line_edits")
+    totals={key:sum(row[key] for row in items) for key in keys}
+    return dict(**totals,samples=len(items),
+                CER=totals["char_edits"]/totals["chars"] if totals["chars"] else None,
+                WER=totals["word_edits"]/totals["words"] if totals["words"] else None,
+                numeric_error_rate=totals["number_edits"]/totals["numbers"] if totals["numbers"] else None,
+                line_error_rate=totals["line_edits"]/totals["reference_lines"] if totals["reference_lines"] else None)
+
 def extra_synthetic():
     from PIL import Image,ImageDraw,ImageFont
     full=Image.new("RGB",(1400,760),"#ececec")
@@ -257,7 +266,11 @@ def run(args):
     if not rows:
         raise ValueError("Empty benchmark")
     report=dict(scope="Selected-region ONNX CPU image-to-text; no browser, handwriting or release claim",
-                synthetic=args.synthetic,rows=rows)
+                synthetic=args.synthetic,rows=rows,
+                summary={"onnx":aggregate([r["metrics"] for r in rows]),
+                         "native":aggregate([r["native_metrics"] for r in rows])})
+    if args.tesseract:
+        report["summary"]["desktop_tesseract"]=aggregate([r["desktop_tesseract"]["metrics"] for r in rows])
     args.out.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     # Private report remains local; no sample text printed to logs.
     if args.synthetic:
