@@ -28,7 +28,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
    check()
    status(enhanced?'Enhancing photo contrast':'Preparing photo')
    const region=boardCropRect(image.naturalWidth,image.naturalHeight,crop)
-   const size=boardScanDimensions(region.width,region.height)
+   const size=boardScanDimensions(region.width,region.height,{enhanced})
    canvas=document.createElement('canvas');canvas.width=size.width;canvas.height=size.height
    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image processing is unavailable.')
    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,region.x,region.y,region.width,region.height,0,0,canvas.width,canvas.height)
@@ -82,7 +82,8 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
       lineCanvas=document.createElement('canvas')
       const rows=[]
       for(let i=0;i<boxes.length;i++){
-       if(Date.now()-started>65000)break
+       // Reserve time for the independent deskew/binary candidate.
+       if(Date.now()-started>41000)break
        check()
        const box=boxes[i]
        const raster=boardLineRasterDimensions(box.width,box.height)
@@ -94,9 +95,13 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
        lineCtx.drawImage(canvas,box.x,box.y,box.width,box.height,raster.padding,raster.padding,raster.contentWidth,raster.contentHeight)
        const lineBytes=await encode(lineCanvas)
        check();progressFloor=75+25*i/boxes.length;progressSpan=25/boxes.length;progress(0)
-       const row=await worker.recognize(lineBytes,{rawLine:true})
+       let row=boardReadCandidate(await worker.recognize(lineBytes,{singleLine:true}),'lighting-line')
        check()
-       if(!String(row?.text||'').trim())break
+       if((row.confidence<78||!row.text.trim())&&Date.now()-started<41000){
+        const raw=boardReadCandidate(await worker.recognize(lineBytes,{rawLine:true}),'lighting-raw-line')
+        check();row=choosePreparedBoardRead(row,raw)
+       }
+       if(!row.text.trim())break
        rows.push(row)
       }
       // No partial-line candidate may replace the complete photo. Preserve
@@ -104,7 +109,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
       if(rows.length===boxes.length){
        const raw=rows.map(row=>String(row.text).trim()).join('\n')
        const confidence=rows.reduce((total,row)=>total+Number(row.confidence||0),0)/rows.length
-       lineRead=boardReadCandidate({text:raw,confidence},'lighting-raw-lines')
+       lineRead=boardReadCandidate({text:raw,confidence},'lighting-independent-lines')
        const next=chooseBoardRead(selected,lineRead)
        if(next.selected===lineRead){alternate=next.alternate;selected=lineRead}
        else if(!alternate&&next.alternate)alternate=next.alternate

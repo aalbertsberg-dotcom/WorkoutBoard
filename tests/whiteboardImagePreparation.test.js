@@ -114,3 +114,9 @@ test('compact line boxes preserve closely spaced rows without overlapping or cli
  assert.ok(boxes[1].y<=69&&boxes[1].y+boxes[1].height>=99)
  assert.deepEqual(rgba,before)
 })
+
+test('enhanced scan preserves additional handwriting detail within the same size and enlargement bounds',()=>{
+ assert.deepEqual(boardScanDimensions(1800,900,{enhanced:true}),{width:2200,height:1100})
+ assert.deepEqual(boardScanDimensions(1000,500,{enhanced:true}),{width:2000,height:1000})
+ assert.deepEqual(boardScanDimensions(4000,2000,{enhanced:true}),{width:2200,height:1100})
+})

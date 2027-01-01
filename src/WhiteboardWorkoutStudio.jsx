@@ -4,7 +4,7 @@ import {supabase} from './supabase'
 import {isGuestAccount} from './guestOnboarding.js'
 import {confirmWorkset} from './worksetDialogs'
 import {BlockMember} from './BlockMember.jsx'
-import {emptyWod,draftFromBoardText,validateWod,WOD_FORMATS} from './reviewedWod.js'
+import {emptyWod,draftFromBoardText,applyBoardTranscription,validateWod,WOD_FORMATS} from './reviewedWod.js'
 import {recognizeWhiteboard} from './whiteboardOcr.js'
 import {isUnreliableBoardRead} from './whiteboardReadingOrder.js'
 import {readOfflineState,writeOfflineState} from './offline.js'
@@ -158,7 +158,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    if(!await confirmWorkset('Replace your current instructions with this scan transcription? Your name, format and duration are retained. Saved workouts will not change.',{title:'Use scan transcription',confirmLabel:'Use transcription',danger:false}))return
    if(!mounted.current||editRevision.current!==at)return
    editRevision.current++
-   setDraft(v=>({...v,steps:suggestion.steps}));setScanSuggestion(null);setReviewed(false)
+   setDraft(v=>applyBoardTranscription(v,suggestion));setScanSuggestion(null);setReviewed(false)
    setScanNotice('Scan transcription applied. Review every instruction before continuing.')
   }finally{lock.current=false}
  }
@@ -247,10 +247,11 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    <div className="wod-instructions-heading"><label htmlFor="wod-workout-instructions">Workout instructions (one per line)</label>{photoUrl&&<button type="button" className="secondary-action" onClick={()=>setComparePhoto(true)}>Compare photo</button>}</div><textarea id="wod-workout-instructions" aria-label="Workout instructions" rows={8} maxLength={8000} disabled={Boolean(busy)&&busy!=='scan'} value={draft.steps} onChange={e=>change('steps',e.target.value)} placeholder="Type your workout instructions here" spellCheck={false}/>
    <p className="helper-text">Check movements, loads, time caps, distances and repetitions. Format and duration are suggestions; ambiguous values may be left blank. The scanner may misread handwriting. Results are logged through the existing workout timer and Conditioning result fields.</p>
    {validation.value&&<div className="wod-confirm-preview" aria-label="Workout preview"><WorkoutSummary row={validation.value}/></div>}
-   <label className="wod-review-check"><input type="checkbox" checked={reviewed} disabled={Boolean(busy)||!validation.value} onChange={e=>setReviewed(e.target.checked)}/> I checked the workout and corrected the instructions.</label>
+   {validation.error&&<p id="wod-review-validation" className="wod-review-validation" aria-live="polite">Before reviewing: {validation.error}</p>}
+   <label className="wod-review-check"><input type="checkbox" aria-describedby={validation.error?'wod-review-validation':undefined} checked={reviewed} disabled={Boolean(busy)||!validation.value} onChange={e=>setReviewed(e.target.checked)}/> I checked the workout and corrected the instructions.</label>
    <div className="wod-studio-actions"><button type="button" className="primary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('start')}>Start reviewed workout</button><button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('private')}>Save privately</button>{canShare&&<button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('pending')}>Submit for public review</button>}</div>
    {!canShare&&<p className="helper-text">Verify your email to submit or browse community workouts. Private workouts remain available.</p>}
-   {reviewed&&validation.error&&<p role="alert">{validation.error}</p>}
+   
   </>:<>
    <div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)||loading} onClick={()=>load(section)}>Refresh</button></div>
    {section==='public'&&<p className="helper-text">Only administrator-approved workouts appear here. Open a copy to review before starting.</p>}

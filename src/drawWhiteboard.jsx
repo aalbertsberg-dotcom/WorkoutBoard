@@ -190,6 +190,9 @@ export function DrawWhiteboard({session}) {
   const start=e=>{
     if(!loaded||saving)return
     e.preventDefault();canvasRef.current.setPointerCapture?.(e.pointerId)
+    // Clear only an earlier selection touching the drawing surface.
+    const selection=window.getSelection?.()
+    if(selection?.rangeCount&&[selection.anchorNode,selection.focusNode].some(node=>node&&wrapRef.current?.contains(node)))selection.removeAllRanges()
     const p=point(e)
     if(tool==='select'){
       const canvas=canvasRef.current
@@ -363,6 +366,7 @@ export function DrawWhiteboard({session}) {
       </div>
       <div className="draw-board-pan" ref={wrapRef}>
         <canvas ref={canvasRef} data-tool={tool} data-loaded={loaded?'true':'false'} aria-label="Whiteboard canvas: choose Move to select and drag an object"
+          onContextMenu={e=>e.preventDefault()} onDragStart={e=>e.preventDefault()}
           onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onPointerLeave={e=>{if(!e.currentTarget.hasPointerCapture?.(e.pointerId))end(e)}}/>
       </div>
     </div>

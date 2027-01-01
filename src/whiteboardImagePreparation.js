@@ -1,9 +1,11 @@
 // Pure image preparation helpers: bounded memory and no network or persistence.
-export function boardScanDimensions(width,height){
+export function boardScanDimensions(width,height,{enhanced=false}={}){
  if(!Number.isFinite(width)||!Number.isFinite(height)||width<1||height<1||width*height>50000000)throw Error('This photo is too large to scan. Crop it and try again.')
  const longest=Math.max(width,height)
  // Small photos benefit from modest enlargement; never exceed the existing 2200 px cap.
- const factor=Math.min(2,2200/longest,Math.max(1,1600/longest))
+ // Enhanced retains more source detail for small handwritten characters.
+ const target=enhanced?2200:1600
+ const factor=Math.min(2,2200/longest,Math.max(1,target/longest))
  return {width:Math.max(1,Math.round(width*factor)),height:Math.max(1,Math.round(height*factor))}
 }
 // A gentle grayscale stretch preserves thin strokes. Avoid hard thresholding,

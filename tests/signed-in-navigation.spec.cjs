@@ -1898,7 +1898,10 @@ test('Whiteboard views stay on one row and Image uses the common drawing toolbar
  await views.getByRole('button',{name:'Workouts',exact:true}).click()
  await expect(views.getByRole('button',{name:'Workouts',exact:true})).toHaveAttribute('aria-pressed','true')
  await views.getByRole('button',{name:'Draw',exact:true}).click()
- await expect(page.locator('.draw-board-section canvas')).toBeVisible()
+ const canvas=page.locator('.draw-board-section canvas')
+ await expect(canvas).toBeVisible()
+ await expect(canvas).toHaveCSS('user-select','none')
+ expect(await canvas.evaluate(el=>!el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})))).toBe(true)
 })
 
 test('iPhone regression: program preview remains readable and returns to selected library card',async({page})=>{
@@ -4537,4 +4540,30 @@ test('Program preview keeps its scroll area within the resized mobile viewport',
  await expect(modal.getByRole('button',{name:'Back to program list'})).toBeInViewport()
  await modal.getByRole('button',{name:'Back to program list'}).click()
  await expect(card.getByRole('button',{name:'Preview',exact:true})).toBeFocused()
+})
+
+// Regression from physical iPhone TestFlight build 10: explicit low-confidence
+// transcription had no name, silently disabling the acknowledgement.
+test('Whiteboard uncertain scan can be explicitly reviewed, with visible validation and no implicit save',async({page})=>{
+ await page.goto('/tests/fixtures/whiteboard-scan-race.html')
+ const studio=page.getByRole('region',{name:'Whiteboard workouts'})
+ const name=studio.getByRole('textbox',{name:'Workout name'})
+ const steps=studio.getByRole('textbox',{name:'Workout instructions'})
+ const review=studio.getByRole('checkbox',{name:/I checked the workout/})
+ const submit=studio.getByRole('button',{name:'Submit for public review'})
+ await expect(studio.getByText(/Before reviewing: Enter a workout name/)).toBeVisible()
+ await expect(review).toBeDisabled()
+ const photo=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=64;c.height=64;return c.toDataURL('image/png').split(',')[1]})
+ await studio.getByLabel('Choose whiteboard photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')})
+ await studio.getByRole('button',{name:'Scan photo',exact:true}).click()
+ await page.getByRole('button',{name:'Fragmented OCR'}).click()
+ await studio.getByRole('button',{name:'Use scan transcription'}).click()
+ await page.getByRole('alertdialog',{name:'Use scan transcription'}).getByRole('button',{name:'Use transcription'}).click()
+ await expect(name).toHaveValue('Whiteboard workout')
+ await expect(steps).toHaveValue('il\nit\nhi\ni\nif\n|')
+ await steps.fill('4 pull ups\n8 dips')
+ await expect(review).toBeEnabled();await expect(submit).toBeDisabled()
+ await review.check();await expect(submit).toBeEnabled()
+ await steps.fill('4 pull ups\n8 dips\n16 squats');await expect(review).not.toBeChecked();await expect(submit).toBeDisabled()
+ await name.fill('');await expect(studio.getByText(/Before reviewing: Enter a workout name/)).toBeVisible();await expect(review).toBeDisabled()
 })

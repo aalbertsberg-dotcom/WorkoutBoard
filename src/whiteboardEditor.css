@@ -32,3 +32,6 @@ html.workset-wod-keyboard .automatic-rest-float{visibility:hidden}
 .wod-crop-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .wod-studio .wod-crop-controls input[type=range]{padding:0;min-height:34px;accent-color:#b9dd85}
 .wod-scan-progress{scroll-margin-block:100px}
+
+.wod-review-validation{color:#fcd49a;font-size:.875rem;line-height:1.4;margin:0;}
+.wod-studio .wod-review-check{min-height:44px;cursor:pointer;touch-action:manipulation;}
