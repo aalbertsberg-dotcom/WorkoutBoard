@@ -1,4 +1,4 @@
-name: WorkSet isolated PaddleOCR prototype
+name: WorkSet handwriting OCR validation
 on:
   pull_request:
     paths:
@@ -135,7 +135,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        policy: [resident, resident-no-arena, resident-no-pattern, resident-basic-graph, resident-url-model, resident-combined]
+        # All six resident variants failed the unchanged PSS limit in run 53192754677.
+        # Validate the replacement lifecycle, not rejected runtime candidates.
+        policy: [worker-staged-url]
     needs: onnx-export
     runs-on: ubuntu-24.04
     timeout-minutes: 15
