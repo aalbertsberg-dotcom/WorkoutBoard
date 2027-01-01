@@ -1,6 +1,7 @@
 // One model per dedicated worker; actual RGB -> detector -> crops -> CTC.
 import * as ort from './ort.wasm.min.mjs'
 import {detectorTensor,recognizerTensor,dbBoxes,crop} from './region-pixels.mjs'
+import {rectifiedCrop} from './region-rectification.mjs'
 ort.env.wasm.numThreads=1
 ort.env.wasm.proxy=false
 ort.env.wasm.wasmPaths=new URL('./',import.meta.url).href
@@ -24,7 +25,8 @@ self.onmessage=async({data:m})=>{
  let session
  try{
   check(!used,'One model per worker');used=true
-  const {model,meta,im,params,mode,boxes,dictionary}=m
+  const {model,meta,im,params,mode,boxes,dictionary,cropMode='axis'}=m
+  check(['axis','rectified'].includes(cropMode),'Unsupported diagnostic crop mode')
   check(['det','rec'].includes(model),'Invalid stage')
   const url=new URL(meta.file,import.meta.url)
   check(url.origin===self.location.origin,'Remote model forbidden')
@@ -53,7 +55,8 @@ self.onmessage=async({data:m})=>{
    for(const box of boxes){
     const c=crop(im,box.quad)
     const {rgb,width,height,...geometry}=c
-    lines.push({...box,...geometry,...await infer(recognizerTensor({rgb,width,height}))})
+    const selected=cropMode==='rectified'?rectifiedCrop(im,box.quad):{rgb,width,height}
+    lines.push({...box,...geometry,...await infer(recognizerTensor(selected))})
    }
    result={lines}
   }
