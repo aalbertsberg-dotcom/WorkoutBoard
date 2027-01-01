@@ -91,6 +91,7 @@ window.runOnnxProbe=async({repeats=5,policy='staged-per-scan'}={})=>{
  check(repeats>=1&&repeats<=10,'Invalid repeat count')
  if(policy==='worker-staged-url')return workerProbe(repeats,policy)
  if(policy==='worker-region-images'){const {runRegionImages}=await import('./region-image-probe.mjs');return runRegionImages({repeats})}
+ if(policy==='worker-region-review'){const {runRegionImages}=await import('./region-image-probe.mjs');return runRegionImages({repeats,reviewMode:true})}
  if(policy==='worker-region-images-cancel'){const {runRegionImagesWithCancellation}=await import('./region-image-probe.mjs');return runRegionImagesWithCancellation()}
  check(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined'].includes(policy),'Unknown policy')
  const start=performance.now(),results=[],cycles=[],phases=[],resident={}
