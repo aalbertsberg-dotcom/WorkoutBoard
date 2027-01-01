@@ -17,19 +17,36 @@ await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{onc
 let id=0
 const pending=new Map(),external=[],failed=[],requests=new Map()
 const allowed=new URL(url).origin
+const workerSessions=new Set(),detachedWorkers=new Set(),workerAuditErrors=[],workerAuditTasks=[]
 socket.addEventListener('message',ev=>{
  const p=JSON.parse(ev.data),r=pending.get(p.id)
  if(r){pending.delete(p.id);clearTimeout(r.timer);p.error?r.reject(Error(p.error.message)):r.resolve(p.result)}
+ if(p.method==='Target.attachedToTarget'&&policy==='worker-staged-url'){
+  const sid=p.params.sessionId
+  if(p.params.targetInfo.type!=='worker'){workerAuditErrors.push('Unexpected target type '+p.params.targetInfo.type);return}
+  workerSessions.add(sid)
+  workerAuditTasks.push((async()=>{
+   try{
+    await send('Network.enable',{},sid)
+    await send('Network.setCacheDisabled',{cacheDisabled:true},sid)
+   }catch(error){workerAuditErrors.push(String(error))}
+   finally{try{await send('Runtime.runIfWaitingForDebugger',{},sid)}catch(error){workerAuditErrors.push(String(error))}}
+  })())
+ }
+ if(p.method==='Target.detachedFromTarget'&&workerSessions.has(p.params.sessionId))detachedWorkers.add(p.params.sessionId)
  if(p.method==='Network.requestWillBeSent'){
   const u=p.params.request.url
-  requests.set(p.params.requestId,u)
+  requests.set((p.sessionId??'page')+':'+p.params.requestId,u)
   if(/^https?:/.test(u)&&new URL(u).origin!==allowed)external.push(u)
  }
- if(p.method==='Network.loadingFailed'&&requests.has(p.params.requestId))failed.push({url:requests.get(p.params.requestId),error:p.params.errorText})
+ if(p.method==='Network.loadingFailed'){
+  const key=(p.sessionId??'page')+':'+p.params.requestId
+  if(requests.has(key))failed.push({url:requests.get(key),error:p.params.errorText})
+ }
 })
-const send=(method,params={})=>new Promise((resolve,reject)=>{
+const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{
  const n=++id,timer=setTimeout(()=>{pending.delete(n);reject(Error('CDP timeout '+method))},240000)
- pending.set(n,{resolve,reject,timer});socket.send(JSON.stringify({id:n,method,params}))
+ pending.set(n,{resolve,reject,timer});socket.send(JSON.stringify({id:n,method,params,...(sessionId?{sessionId}:{})}))
 })
 const evaluate=async expression=>{
  const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true})
@@ -38,7 +55,7 @@ const evaluate=async expression=>{
 }
 const samples=[]
 let missedSamples=0
-assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined'].includes(policy),'Unknown session policy')
+assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url'].includes(policy),'Unknown session policy')
 if(platform==='browser')assert.ok(Number(rootPid)>0,'Missing Chromium root PID')
 function sample(){
  try{
@@ -89,6 +106,10 @@ try{
  await send('Network.enable')
  await send('Network.setCacheDisabled',{cacheDisabled:true})
  await send('Page.enable')
+ if(policy==='worker-staged-url'){
+  assert.equal(platform,'browser','Worker candidate is Chromium-only until validated')
+  await send('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:true,flatten:true,filter:[{type:'worker',exclude:false},{exclude:true}]})
+ }
  const nav=await send('Page.navigate',{url})
  assert.ok(!nav.errorText,nav.errorText)
  let ready=false
@@ -106,18 +127,26 @@ try{
  await sleep(platform==='browser'?5000:2000) // No forced GC; Android timing unchanged.
  clearInterval(interval);sample()
  const finalSample=samples.at(-1)
+ await Promise.all(workerAuditTasks)
  const peak=samples.length?Math.max(...samples.map(s=>s.bytes)):null
  const summarize=k=>{const values=samples.map(s=>s[k]).filter(Number.isFinite);const baseline=baselineSample?.[k]??null;const peak=values.length?Math.max(...values):null;return {baselineBytes:baseline,peakBytes:peak,deltaBytes:baseline!==null&&peak!==null?peak-baseline:null,finalBytes:samples.at(-1)?.[k]??null}}
  const attribution={pss:summarize('bytes'),rss:summarize('rssBytes'),legacyRss:summarize('legacyRssBytes'),private:summarize('privateBytes')}
  const timings=Object.fromEntries(['det','rec'].map(k=>{const v=result.results.filter(r=>r.model===k).map(r=>r.inferenceMs);return [k,{count:v.length,meanMs:v.reduce((a,b)=>a+b,0)/v.length,maxMs:Math.max(...v)}]}))
  report={platform,...result,timings,baselineBytes:baseline,sampledPeakBytes:peak,deltaBytes:peak!==null&&baseline!==null?peak-baseline:null,
          memoryMethod:platform==='android'?'sampled app plus WebView sandbox PSS (upper bound)':'sampled Chromium process-tree PSS from smaps_rollup; RSS and private bytes retained for comparison',
-         attribution,releaseObservedAt,postReleaseObservationMs:platform==='browser'?5000:2000,afterReleaseSample,finalSample,missedSamples,samples,external,failed}
+         attribution,releaseObservedAt,postReleaseObservationMs:platform==='browser'?5000:2000,afterReleaseSample,finalSample,missedSamples,samples,external,failed,
+         workerAudit:{attached:workerSessions.size,detached:detachedWorkers.size,errors:workerAuditErrors}}
  console.log(JSON.stringify({...report,samples:undefined,results:undefined,resources:undefined,afterReleaseSample:undefined,finalSample:undefined},null,2))
  assert.equal(result.passed,true)
  assert.equal(result.results.length,25)
  assert.equal(result.sessionPolicy,policy)
  assert.equal(result.cycles.length,5)
+ if(policy==='worker-staged-url'){
+  assert.equal(result.workerStages,10,'Missing worker stages')
+  assert.equal(workerSessions.size,10,'Missing worker network audit target')
+  assert.equal(detachedWorkers.size,10,'Worker realm did not detach')
+  assert.deepEqual(workerAuditErrors,[],'Worker network audit failed')
+ }
  for(const cycle of result.cycles){
   assert.deepEqual(cycle.stages.map(s=>s.model),['det','rec'])
   assert.ok(cycle.stages.every(s=>Number.isFinite(s.initMs)&&Number.isFinite(s.releaseMs)))
