@@ -2,6 +2,7 @@
 import * as ort from './ort.wasm.min.mjs'
 import {detectorTensor,recognizerTensor,dbBoxes,crop} from './region-pixels.mjs'
 import {rectifiedCrop} from './region-rectification.mjs'
+import {reviewAlternatives,annotationHints,suggestColumns} from './region-review.mjs'
 ort.env.wasm.numThreads=1
 ort.env.wasm.proxy=false
 ort.env.wasm.wasmPaths=new URL('./',import.meta.url).href
@@ -26,7 +27,7 @@ self.onmessage=async({data:m})=>{
  try{
   check(!used,'One model per worker');used=true
   const {model,meta,im,params,mode,boxes,dictionary,cropMode='axis'}=m
-  check(['axis','rectified'].includes(cropMode),'Unsupported diagnostic crop mode')
+  check(['axis','rectified','review'].includes(cropMode),'Unsupported diagnostic crop mode')
   check(['det','rec'].includes(model),'Invalid stage')
   const url=new URL(meta.file,import.meta.url)
   check(url.origin===self.location.origin,'Remote model forbidden')
@@ -48,7 +49,10 @@ self.onmessage=async({data:m})=>{
    }finally{input.dispose();for(const tensor of Object.values(outputs??{}))tensor.dispose()}
   }
   let result
-  if(model==='det')result=await infer(detectorTensor(im,mode))
+  if(model==='det'){
+   result=await infer(detectorTensor(im,mode))
+   if(cropMode==='review')result.layout=suggestColumns(result.boxes,im.width,im.height)
+  }
   else{
    check(Array.isArray(boxes)&&boxes.length<=160,'Invalid box count')
    const lines=[]
@@ -56,7 +60,12 @@ self.onmessage=async({data:m})=>{
     const c=crop(im,box.quad)
     const {rgb,width,height,...geometry}=c
     const selected=cropMode==='rectified'?rectifiedCrop(im,box.quad):{rgb,width,height}
-    lines.push({...box,...geometry,...await infer(recognizerTensor(selected))})
+    const primary=await infer(recognizerTensor(selected))
+    if(cropMode==='review'){
+     const alternate=await infer(recognizerTensor(rectifiedCrop(im,box.quad)))
+     lines.push({...box,...geometry,...primary,alternateInferenceMs:alternate.inferenceMs,
+                 review:reviewAlternatives(primary,alternate),annotationHints:annotationHints(box.quad)})
+    }else lines.push({...box,...geometry,...primary})
    }
    result={lines}
   }
