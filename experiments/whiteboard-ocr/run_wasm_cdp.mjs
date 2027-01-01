@@ -17,11 +17,13 @@ await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{onc
 let id=0
 const pending=new Map(),external=[],failed=[],requests=new Map()
 const allowed=new URL(url).origin
+const imagePolicy=policy==='worker-region-images'
+const workerPolicy=policy==='worker-staged-url'||imagePolicy
 const workerSessions=new Set(),detachedWorkers=new Set(),workerAuditErrors=[],workerAuditTasks=[]
 socket.addEventListener('message',ev=>{
  const p=JSON.parse(ev.data),r=pending.get(p.id)
  if(r){pending.delete(p.id);clearTimeout(r.timer);p.error?r.reject(Error(p.error.message)):r.resolve(p.result)}
- if(p.method==='Target.attachedToTarget'&&policy==='worker-staged-url'){
+ if(p.method==='Target.attachedToTarget'&&workerPolicy){
   const sid=p.params.sessionId
   if(p.params.targetInfo.type!=='worker'){workerAuditErrors.push('Unexpected target type '+p.params.targetInfo.type);return}
   workerSessions.add(sid)
@@ -55,7 +57,7 @@ const evaluate=async expression=>{
 }
 const samples=[]
 let missedSamples=0
-assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url'].includes(policy),'Unknown session policy')
+assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images'].includes(policy),'Unknown session policy')
 if(platform==='browser')assert.ok(Number(rootPid)>0,'Missing Chromium root PID')
 function sample(){
  try{
@@ -106,7 +108,7 @@ try{
  await send('Network.enable')
  await send('Network.setCacheDisabled',{cacheDisabled:true})
  await send('Page.enable')
- if(policy==='worker-staged-url'){
+ if(workerPolicy){
   assert.equal(platform,'browser','Worker candidate is Chromium-only until validated')
   await send('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:true,flatten:true,filter:[{type:'worker',exclude:false},{exclude:true}]})
  }
@@ -138,10 +140,15 @@ try{
          workerAudit:{attached:workerSessions.size,detached:detachedWorkers.size,errors:workerAuditErrors}}
  console.log(JSON.stringify({...report,samples:undefined,results:undefined,resources:undefined,afterReleaseSample:undefined,finalSample:undefined},null,2))
  assert.equal(result.passed,true)
- assert.equal(result.results.length,25)
+ assert.equal(result.results.length,imagePolicy?20:25)
+ if(imagePolicy){
+  assert.equal(result.imageResults.length,5)
+  assert.equal(new Set(result.imageResults.map(r=>r.name)).size,2)
+  assert.ok(result.imageResults.every(r=>r.exactText&&r.exactNumericSequence&&r.lines===3&&r.minIoU>=.75),'Full image accuracy or geometry failed')
+ }
  assert.equal(result.sessionPolicy,policy)
  assert.equal(result.cycles.length,5)
- if(policy==='worker-staged-url'){
+ if(workerPolicy){
   assert.equal(result.workerStages,10,'Missing worker stages')
   assert.equal(workerSessions.size,10,'Missing worker network audit target')
   assert.equal(detachedWorkers.size,10,'Worker realm did not detach')
@@ -150,7 +157,7 @@ try{
  for(const cycle of result.cycles){
   assert.deepEqual(cycle.stages.map(s=>s.model),['det','rec'])
   assert.ok(cycle.stages.every(s=>Number.isFinite(s.initMs)&&Number.isFinite(s.releaseMs)))
-  assert.equal(result.results.filter(r=>r.round===cycle.round).length,5)
+  assert.equal(result.results.filter(r=>r.round===cycle.round).length,imagePolicy?4:5)
  }
 
  assert.equal(external.length,0,'External HTTP(S) dependency')
