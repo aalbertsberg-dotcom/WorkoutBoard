@@ -30,6 +30,7 @@ import {downloadDiagnostics} from './diagnostics.js'
 const SETTINGS_DESTINATIONS=[
   {view:'settings-account',title:'Account & Security',description:'Profile, password, privacy and blocked users',icon:'account'},
   {view:'settings-preferences',title:'Preferences',description:'Workouts, equipment, timers and shortcuts',icon:'preferences'},
+  {view:'settings-import',title:'Import Workouts & Programs',description:'Paste, upload, scan and manage your workouts',icon:'import'},
   {view:'settings-data',title:'Data & Sync',description:'Exports, backup, restore and sync recovery',icon:'data'},
   {view:'settings-support',title:'App & Support',description:'Install, updates, help and feedback',icon:'support'},
 ]
@@ -45,6 +46,7 @@ function SettingsGlyph({name}){
   account:<><path d="M12 3 4 6v5c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/></>,
   preferences:<><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="currentColor"/><circle cx="16" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/></>,
   data:<><ellipse cx="12" cy="5" rx="7" ry="3"/><path d="M5 5v7c0 2 3 3 7 3s7-1 7-3V5M5 12v6c0 2 3 3 7 3s7-1 7-3v-6"/></>,
+  import:<><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></>,
   support:<><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 17h4M10 6h4"/></>,
  }
  return <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
@@ -62,7 +64,7 @@ export default function MePage({
   calculatedOneRms,baselineTestChoice,setBaselineTestChoice,onStartBaseline,
   trackedProgramsInfo,personalProgramName,shareInvite,inviteState,
   isAdmin,adminAccessStatus,onRetryAdminAccess,feedbackUnread,onOpenAdmin,onSignOut,appUrl,onRefreshWorkset,refreshBlocked=false,
-  autoOpenSection=null,
+  autoOpenSection=null,onImportDestination,onImportPaste,importReturn=false,onImportBack,
   friends=[],notificationPeople=friends,inboxRequest={id:0,view:'notifications',chatId:null,groupId:null},
   onInboxOpen,onInboxOpenTogether,onInboxAcceptLive,homeRequest=0,
 }){
@@ -124,7 +126,7 @@ export default function MePage({
     setTrackTarget(track)
     window.scrollTo({top:0,behavior:'auto'})
   }
-  const backFromSettings=()=>openMeView(settingsParent?'settings':'home')
+  const backFromSettings=()=>{if(meView==='settings-import'&&importReturn){onImportBack?.();return}openMeView(settingsParent?'settings':'home')}
   // Keep account navigation accessible while the long security panel scrolls.
   // Measure actual sticky chrome rather than assuming one fixed mobile height.
   useEffect(()=>{
@@ -401,8 +403,8 @@ export default function MePage({
 
     </>:meView==='updates'?<WhatsNewPage onBack={()=>openMeView('settings-support')}/>:<>
     <div className={"me-subpage-header"+(meView==='settings-account'?' me-account-header':'')}>
-      <button type="button" className="me-subpage-back workset-back-control" onClick={()=>settingsDetail(meView)?backFromSettings():openMeView('home')} aria-label={settingsDetail(meView)&&settingsParent?'Back to Settings':'Back to Me'}>← Back</button>
-      <h2>{SETTINGS_DESTINATIONS.find(item=>item.view===meView)?.title||'Settings & Account'}</h2>
+      <button type="button" className="me-subpage-back workset-back-control" onClick={()=>settingsDetail(meView)?backFromSettings():openMeView('home')} aria-label={meView==='settings-import'&&importReturn?'Back to import source':settingsDetail(meView)&&settingsParent?'Back to Settings':'Back to Me'}>← Back</button>
+      <h2>{meView==='settings-import'?'Import':SETTINGS_DESTINATIONS.find(item=>item.view===meView)?.title||'Settings & Account'}</h2>
       <p>{SETTINGS_DESTINATIONS.find(item=>item.view===meView)?.description||'Manage your preferences and account'}</p>
     </div>
     <div className="me-section-group">
@@ -440,6 +442,28 @@ export default function MePage({
         description="Timers, sound, vibration and equipment" icon="⚙" openOnRequest={trackTarget==='preferences'?trackRequest:0}>
         <WorkoutSettingsPanel session={session}/>
       </MeSection>
+      </>:meView==='settings-import'?<>
+        <section aria-label="Import options">
+          <div className="me-settings-destinations">
+            {[
+              {title:'Paste workout',description:'Review written instructions for a single workout',action:onImportPaste},
+              {title:'Upload workout day or program',description:'Open the existing Excel or CSV program importer',action:()=>onImportDestination?.('program-upload')},
+              {title:'Scan whiteboard',description:'Take or choose a photo in Whiteboard Workouts',action:()=>onImportDestination?.('whiteboard-create')},
+            ].map(item=><button key={item.title} type="button" className="me-settings-link" onClick={item.action}>
+              <span className="me-section-label"><strong>{item.title}</strong><small>{item.description}</small></span><span className="me-section-chevron" aria-hidden="true">›</span>
+            </button>)}
+          </div>
+          <h3>Manage imports</h3>
+          <div className="me-settings-destinations">
+            {[
+              ['Imported days & programs','Find your saved programs in Plan','program-manage'],
+              ['Saved workouts & whiteboard scans','Open My workouts in Whiteboard Workouts','whiteboard-mine'],
+              ['Workout history','Review your recorded workout results','history'],
+            ].map(([title,description,target])=><button key={target} type="button" className="me-settings-link" onClick={()=>onImportDestination?.(target)}>
+              <span className="me-section-label"><strong>{title}</strong><small>{description}</small></span><span className="me-section-chevron" aria-hidden="true">›</span>
+            </button>)}
+          </div>
+        </section>
       </>:meView==='settings-data'?<>
       <MeSection id="app-data" title="Training data & backup" description="Export, resolve conflicts, back up and restore" icon="▣" openOnRequest={trackTarget==='app-data'?trackRequest:0}>
         <div className="me-inner-card">
