@@ -32,6 +32,31 @@ begin
   raise exception 'Invalid instruction accepted';
  exception when invalid_parameter_value then null; end;
 end $test$;
+-- The application RPC performs the exact comparison under invoker RLS.
+do $test$
+declare n integer;
+begin
+ select count(*) into n from public.workset_update_private_workout(
+ '00000000-0000-4000-8000-000000000011','Corrected','EMOM',9,array['12 squats'],
+ 'RPC corrected','Other',null,array['Rows, then "go"']);
+ if n<>1 then raise exception 'Owner RPC failed'; end if;
+ select count(*) into n from public.workset_update_private_workout(
+ '00000000-0000-4000-8000-000000000011','Corrected','EMOM',9,array['12 squats'],
+ 'Stale overwrite','Other',null,array['Stale']);
+ if n<>0 then raise exception 'Stale RPC permitted'; end if;
+ select count(*) into n from public.workset_update_private_workout(
+ '00000000-0000-4000-8000-000000000021','Other private','Other',null,array['10 rows'],
+ 'Other edit','Other',null,array['Changed']);
+ if n<>0 then raise exception 'Cross-owner RPC permitted'; end if;
+ select count(*) into n from public.workset_update_private_workout(
+ '00000000-0000-4000-8000-000000000012','Submitted','AMRAP',8,array['10 squats'],
+ 'Pending edit','AMRAP',8,array['Changed']);
+ if n<>0 then raise exception 'Pending RPC edit permitted'; end if;
+ select count(*) into n from public.workset_update_private_workout(
+ '00000000-0000-4000-8000-000000000011','RPC corrected','Other',null,array['Rows, then "go"'],
+ 'Null duration checked','Other',null,array['10 rows']);
+ if n<>1 then raise exception 'Null duration comparison failed'; end if;
+end $test$;
 -- Guest can edit their own private workout; deletion-pending account cannot.
 select set_config('fixture.verified','no',false);
 do $test$
@@ -74,6 +99,12 @@ reset role;
 set role anon;
 do $test$
 begin
+ begin
+  perform public.workset_update_private_workout(
+ '00000000-0000-4000-8000-000000000011','Guest private edit','Other',null,array['10 rows'],
+ 'Anonymous edit','Other',null,array['Changed']);
+  raise exception 'Anonymous RPC permitted';
+ exception when insufficient_privilege then null; end;
  begin
   update public.workset_wod_templates set title='Anonymous edit';
   raise exception 'Anonymous update permitted';
