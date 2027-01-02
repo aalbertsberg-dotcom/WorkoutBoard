@@ -6,6 +6,7 @@ import {confirmWorkset} from './worksetDialogs'
 import {BlockMember} from './BlockMember.jsx'
 import {emptyWod,applyBoardTranscription,WOD_FORMATS} from './reviewedWod.js'
 import {prepareWorkoutTextImport,reviewImport} from './workoutImport.js'
+import {canEditPrivateWorkout,updatePrivateWorkout,privateWorkoutFields} from './privateWorkoutEdit.js'
 import {recognizeWhiteboard} from './whiteboardOcr.js'
 import {isUnreliableBoardRead} from './whiteboardReadingOrder.js'
 import {readOfflineState,writeOfflineState} from './offline.js'
@@ -16,7 +17,7 @@ const fullCrop=()=>({left:0,right:0,top:0,bottom:0})
 const shortFilename=name=>String(name||'Photo').length>48?String(name).slice(0,30)+'…'+String(name).slice(-12):String(name||'Photo')
 
 const table='workset_wod_templates'
-const fields='id,user_id,title,format,minutes,steps,status,created_at,reviewed_at'
+const fields=privateWorkoutFields
 const toDraft=row=>({title:row.title,format:row.format,minutes:row.minutes??'',steps:(row.steps||[]).join('\n')})
 const verified=user=>!isGuestAccount(user)&&Boolean(user?.email&&user?.email_confirmed_at)
 function WorkoutSummary({row}){
@@ -44,6 +45,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  const user=session.user,canShare=!pasteMode&&verified(user),admin=canShare&&isAdmin
  const [section,setSection]=useState(initialSection==='mine'?'mine':initialSection==='public'&&canShare?'public':'create')
  const [draft,setDraft]=useState(()=>safeDraft(initialDraft)||safeDraft(readOfflineState(user.id,previewKey))||emptyWod()),[reviewed,setReviewed]=useState(false)
+ const [editingRow,setEditingRow]=useState(null),previousDraft=useRef(null)
  const [importSource,setImportSource]=useState(()=>{
   const saved=pasteMode?readOfflineState(user.id,previewKey)?.importSource:null
   return typeof saved==='string'?saved.slice(0,8000):''
@@ -59,7 +61,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  const [crop,setCrop]=useState(fullCrop),progressRef=useRef(null)
  useEffect(()=>{if(busy!=='scan')return;const frame=requestAnimationFrame(()=>progressRef.current?.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'}));return()=>cancelAnimationFrame(frame)},[busy])
  const ownerRef=useRef(user.id);ownerRef.current=user.id
- useEffect(()=>{writeOfflineState(user.id,previewKey,pasteMode?{...draft,importSource}:draft)},[user.id,draft,previewKey,pasteMode,importSource])
+ useEffect(()=>{if(!editingRow)writeOfflineState(user.id,previewKey,pasteMode?{...draft,importSource}:draft)},[user.id,draft,previewKey,pasteMode,importSource,editingRow])
  useEffect(()=>{if(busyRef)busyRef.current=Boolean(busy);return()=>{if(busyRef)busyRef.current=false}},[busyRef,busy])
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;scanRef.current?.abort();revision.current++}},[])
  useEffect(()=>{setComparePhoto(false);setCrop(fullCrop());if(!photo){setPhotoUrl('');return}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url)},[photo])
@@ -183,13 +185,18 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
   }finally{lock.current=false}
  }
  const run=async action=>{
-  if(lock.current||!reviewed)return
+  if(lock.current||!reviewed||(editingRow&&action!=='update')||(!editingRow&&action==='update'))return
   const result=reviewImport('workout',draft,reviewed)
   if(result.error){setMessage(result.error);return}
   if(action==='pending'&&!canShare){setMessage('Verify your email before submitting public workouts.');return}
   if(action==='pending'&&!await confirmWorkset('Submit this reviewed workout for public sharing? Only the title, format, duration and instructions are submitted. Remove personal details and athlete-specific scores. It stays private until an administrator approves it.',{title:'Submit for approval',confirmLabel:'Submit for review',danger:false}))return
   lock.current=true;setBusy(action);setMessage('');setScanNotice('')
   try{
+   if(action==='update'){
+    const saved=await updatePrivateWorkout(supabase,{row:editingRow,owner:user.id,draft,reviewed})
+    if(mounted.current){setEditingRow(saved);setDraft(toDraft(saved));setReviewed(false);setMessage('Workout updated. Previously logged workouts are unchanged.')}
+    return
+   }
    if(action==='start'){
     const ok=await onStart(result.value)
     if(ok===false)setMessage('Could not start. Finish or resume your active workout, or reconnect and try again.')
@@ -198,8 +205,22 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    const {data,error}=await supabase.from(table).insert({...result.value,user_id:user.id,status:action}).select(fields).single()
    if(error||data?.user_id!==user.id||data?.status!==action)throw error||Error('Unconfirmed save')
    setMessage(action==='pending'?'Submitted for review. This workout is not public.':'Saved privately. Only you can access this workout.')
-  }catch{if(mounted.current)setMessage(action==='pending'?'Submission not confirmed. Reconnect and try again; nothing is published without approval.':'Save or start could not be confirmed. Your editable preview is unchanged.')}
+  }catch(error){if(mounted.current)setMessage(action==='update'?(error?.message||'Update not confirmed. Your changes remain in the editor.'):action==='pending'?'Submission not confirmed. Reconnect and try again; nothing is published without approval.':'Save or start could not be confirmed. Your editable preview is unchanged.')}
   finally{lock.current=false;if(mounted.current)setBusy('')}
+ }
+ const editPrivate=row=>{
+  if(lock.current||!canEditPrivateWorkout(row,user.id)||section!=='mine')return
+  previousDraft.current=draft
+  editRevision.current++;setEditingRow(row);setDraft(toDraft(row));setReviewed(false);setMessage('');setSection('create')
+ }
+ const exitPrivateEdit=async()=>{
+  if(lock.current||!editingRow)return
+  lock.current=true
+  try{
+   if(JSON.stringify(draft)!==JSON.stringify(toDraft(editingRow))&&!await confirmWorkset('Discard unsaved changes to this workout? Your saved workout is unchanged.',{title:'Discard edits',confirmLabel:'Discard changes'}))return
+   if(!mounted.current)return
+   setDraft(previousDraft.current||emptyWod());previousDraft.current=null;setEditingRow(null);setReviewed(false);setSection('mine');setMessage('')
+  }finally{lock.current=false}
  }
  const edit=async row=>{
   if(lock.current)return
@@ -243,10 +264,10 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  }
  const validation=reviewImport('workout',draft,reviewed)
  return <section ref={studioRef} className="simple-card wod-studio" aria-label={pasteMode?"Import workout":"Whiteboard workouts"}>
-  <h2>{pasteMode?"Import workout":"Whiteboard workouts"}</h2>
-  {!pasteMode&&<div className="wod-studio-tabs" role="group" aria-label="Workout views">{[['create','Scan / Create'],['mine','My workouts'],...(canShare?[['public','Public workouts']]:[]),...(admin?[['review','Review queue']]:[])].map(([key,label])=><button type="button" key={key} className={'secondary-action'+(section===key?' active':'')} aria-pressed={section===key} disabled={Boolean(busy)} onClick={()=>setSection(key)}>{label}</button>)}</div>}
+  <h2>{editingRow?'Edit saved workout':pasteMode?"Import workout":"Whiteboard workouts"}</h2>
+  {!pasteMode&&!editingRow&&<div className="wod-studio-tabs" role="group" aria-label="Workout views">{[['create','Scan / Create'],['mine','My workouts'],...(canShare?[['public','Public workouts']]:[]),...(admin?[['review','Review queue']]:[])].map(([key,label])=><button type="button" key={key} className={'secondary-action'+(section===key?' active':'')} aria-pressed={section===key} disabled={Boolean(busy)} onClick={()=>setSection(key)}>{label}</button>)}</div>}
   {section==='create'?<>
-   {pasteMode?<>
+   {editingRow?<><button type="button" className="secondary-action workset-back-control" disabled={Boolean(busy)} onClick={()=>void exitPrivateEdit()}>← My workouts</button><p className="helper-text">Update this private workout. Previously completed workouts stay unchanged.</p></>:pasteMode?<>
     <p className="helper-text">Paste a planned workout to review, start or save privately. Completed results are not automatically logged here.</p>
     <label>Paste workout text<textarea aria-label="Paste workout text" rows={6} maxLength={8000} value={pastedText} disabled={Boolean(busy)} onChange={e=>{setPastedText(e.target.value);setPasteError('');setReviewed(false)}} placeholder="Paste your workout instructions"/></label>
     <button type="button" className="primary-action" disabled={Boolean(busy)||!pastedText.trim()} onClick={()=>void importPastedText()}>Review import</button>
@@ -267,19 +288,19 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    {busy==='scan'&&<div ref={progressRef} className="wod-scan-progress"><p role="status">{phase||'Preparing recognition'}{progress!=null?' · '+progress+'%':'…'}</p><progress aria-label="Photo text recognition" {...(progress==null?{}:{value:progress})} max="100"/></div>}
    {scanNotice&&busy!=='scan'&&<p role="status" className="status-message wod-scan-notice">{scanNotice}</p>}
    </>}
-   <div className="wod-preview-heading"><h3>Editable workout preview</h3><button type="button" className="secondary-action" disabled={Boolean(busy)||(!draft.title&&!draft.steps&&!draft.minutes&&draft.format==='Other'&&!photo)} onClick={()=>void clearPreview()}>Clear preview</button></div>
-   {scanAlternative&&!busy&&<details className="simple-card" aria-label="Alternate OCR reading"><summary>Compare alternate transcription</summary><p className="helper-text">A second reading may recognize different characters. Neither reading is guaranteed correct.</p><pre className="wod-scan-transcription">{scanAlternative.steps}</pre><button type="button" className="secondary-action" onClick={()=>{setScanSuggestion(scanAlternative);setScanAlternative(null);setReviewed(false);setScanNotice('Alternate transcription is separate from your current instructions. Apply it only after comparing the photo.')}}>Review alternate transcription</button></details>}
-   {scanSuggestion&&<section className="simple-card" aria-label="Separate scan transcription"><strong>New photo transcription</strong><p className="helper-text">Your manual instructions have not changed.</p><pre className="wod-scan-transcription">{scanSuggestion.steps}</pre><div className="wod-studio-actions"><button type="button" className="secondary-action" onClick={()=>void applyScanSuggestion()}>Use scan transcription</button><button type="button" className="secondary-action" onClick={()=>{setScanSuggestion(null);setScanNotice('Manual instructions kept.')}}>Keep manual instructions</button></div></section>}
+   <div className="wod-preview-heading"><h3>{editingRow?"Review workout changes":"Editable workout preview"}</h3>{!editingRow&&<button type="button" className="secondary-action" disabled={Boolean(busy)||(!draft.title&&!draft.steps&&!draft.minutes&&draft.format==='Other'&&!photo)} onClick={()=>void clearPreview()}>Clear preview</button>}</div>
+   {!editingRow&&scanAlternative&&!busy&&<details className="simple-card" aria-label="Alternate OCR reading"><summary>Compare alternate transcription</summary><p className="helper-text">A second reading may recognize different characters. Neither reading is guaranteed correct.</p><pre className="wod-scan-transcription">{scanAlternative.steps}</pre><button type="button" className="secondary-action" onClick={()=>{setScanSuggestion(scanAlternative);setScanAlternative(null);setReviewed(false);setScanNotice('Alternate transcription is separate from your current instructions. Apply it only after comparing the photo.')}}>Review alternate transcription</button></details>}
+   {!editingRow&&scanSuggestion&&<section className="simple-card" aria-label="Separate scan transcription"><strong>New photo transcription</strong><p className="helper-text">Your manual instructions have not changed.</p><pre className="wod-scan-transcription">{scanSuggestion.steps}</pre><div className="wod-studio-actions"><button type="button" className="secondary-action" onClick={()=>void applyScanSuggestion()}>Use scan transcription</button><button type="button" className="secondary-action" onClick={()=>{setScanSuggestion(null);setScanNotice('Manual instructions kept.')}}>Keep manual instructions</button></div></section>}
    <label>Workout name<input aria-label="Workout name" maxLength={100} disabled={Boolean(busy)&&busy!=='scan'} value={draft.title} onChange={e=>change('title',e.target.value)} placeholder="Name your workout"/></label>
    <div className="builder-two"><label>Workout format<select aria-label="Workout format" value={draft.format} disabled={Boolean(busy)&&busy!=='scan'} onChange={e=>change('format',e.target.value)}>{WOD_FORMATS.map(format=><option key={format}>{format}</option>)}</select></label><label>Duration (minutes, optional)<input type="number" min="1" max="240" aria-label="Workout duration" disabled={Boolean(busy)&&busy!=='scan'} value={draft.minutes} onChange={e=>change('minutes',e.target.value)}/></label></div>
-   <div className="wod-instructions-heading"><label htmlFor="wod-workout-instructions">Workout instructions (one per line)</label>{photoUrl&&<button type="button" className="secondary-action" onClick={()=>setComparePhoto(true)}>Compare photo</button>}</div><textarea id="wod-workout-instructions" aria-label="Workout instructions" rows={8} maxLength={8000} disabled={Boolean(busy)&&busy!=='scan'} value={draft.steps} onChange={e=>change('steps',e.target.value)} placeholder="Type your workout instructions here" spellCheck={false}/>
-   <p className="helper-text">Check movements, loads, time caps, distances and repetitions. Format and duration are suggestions; ambiguous values may be left blank. {!pasteMode&&'The scanner may misread handwriting. '}Results are logged through the existing workout timer and Conditioning result fields.</p>
+   <div className="wod-instructions-heading"><label htmlFor="wod-workout-instructions">Workout instructions (one per line)</label>{!editingRow&&photoUrl&&<button type="button" className="secondary-action" onClick={()=>setComparePhoto(true)}>Compare photo</button>}</div><textarea id="wod-workout-instructions" aria-label="Workout instructions" rows={8} maxLength={8000} disabled={Boolean(busy)&&busy!=='scan'} value={draft.steps} onChange={e=>change('steps',e.target.value)} placeholder="Type your workout instructions here" spellCheck={false}/>
+   <p className="helper-text">Check movements, loads, time caps, distances and repetitions. Format and duration are suggestions; ambiguous values may be left blank. {!pasteMode&&!editingRow&&'The scanner may misread handwriting. '}Results are logged through the existing workout timer and Conditioning result fields.</p>
    {validation.value&&<div className="wod-confirm-preview" aria-label="Workout preview"><WorkoutSummary row={validation.value}/></div>}
    {validation.error&&<p id="wod-review-validation" className="wod-review-validation" aria-live="polite">Before reviewing: {validation.error}</p>}
    <label className="wod-review-check"><input type="checkbox" aria-describedby={validation.error?'wod-review-validation':undefined} checked={reviewed} disabled={Boolean(busy)||!validation.value} onChange={e=>setReviewed(e.target.checked)}/> I checked the workout and corrected the instructions.</label>
-   <div className="wod-studio-actions"><button type="button" className="primary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('start')}>Start reviewed workout</button><button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('private')}>Save privately</button>{canShare&&<button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('pending')}>Submit for public review</button>}</div>
-   {onMoreImportOptions&&!photo&&!busy&&!scanSuggestion&&<button type="button" className="secondary-action" onClick={onMoreImportOptions}>More import options</button>}
-   {!pasteMode&&!canShare&&<p className="helper-text">Verify your email to submit or browse community workouts. Private workouts remain available.</p>}
+   {editingRow?<div className="wod-studio-actions"><button type="button" className="primary-action" disabled={!reviewed||!validation.value||Boolean(busy)||JSON.stringify(draft)===JSON.stringify(toDraft(editingRow))} onClick={()=>run('update')}>Save workout changes</button></div>:<div className="wod-studio-actions"><button type="button" className="primary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('start')}>Start reviewed workout</button><button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('private')}>Save privately</button>{canShare&&<button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('pending')}>Submit for public review</button>}</div>}
+   {!editingRow&&onMoreImportOptions&&!photo&&!busy&&!scanSuggestion&&<button type="button" className="secondary-action" onClick={onMoreImportOptions}>More import options</button>}
+   {!editingRow&&!pasteMode&&!canShare&&<p className="helper-text">Verify your email to submit or browse community workouts. Private workouts remain available.</p>}
    
   </>:<>
    <div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)||loading} onClick={()=>load(section)}>Refresh</button></div>
@@ -290,7 +311,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
     {section==='review'?<>
      {reports.filter(r=>r.template_id===row.id).map(r=><p key={r.id} className="helper-text">Reported: {r.reason}</p>)}
      <div className="wod-studio-actions">{row.status==='pending'&&<button type="button" className="primary-action" disabled={Boolean(busy)} onClick={()=>moderate(row,'approved')}>Approve</button>}<button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>moderate(row,'rejected')}>{row.status==='approved'?'Remove from public':'Reject'}</button></div>
-    </>:<><div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>edit(row)}>Open workout</button>{section==='mine'&&<button type="button" className="danger-lite" disabled={Boolean(busy)} onClick={()=>remove(row)}>{row.status==='private'?'Delete':'Withdraw'}</button>}{section==='public'&&row.user_id!==user.id&&<button type="button" className="danger-lite" disabled={Boolean(busy)} onClick={()=>{setReporting(row.id);setReason('')}}>Report workout</button>}</div>
+    </>:<><div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>edit(row)}>Open workout</button>{section==='mine'&&canEditPrivateWorkout(row,user.id)&&<button type="button" className="secondary-action" disabled={Boolean(busy)} onClick={()=>editPrivate(row)}>Edit saved workout</button>}{section==='mine'&&<button type="button" className="danger-lite" disabled={Boolean(busy)} onClick={()=>remove(row)}>{row.status==='private'?'Delete':'Withdraw'}</button>}{section==='public'&&row.user_id!==user.id&&<button type="button" className="danger-lite" disabled={Boolean(busy)} onClick={()=>{setReporting(row.id);setReason('')}}>Report workout</button>}</div>
      {section==='public'&&row.user_id!==user.id&&<BlockMember userId={user.id} peerId={row.user_id} onChanged={()=>load('public')}/>}
      {reporting===row.id&&<div><label>Report reason<select value={reason} onChange={e=>setReason(e.target.value)}><option value="">Choose reason</option><option value="inappropriate">Inappropriate content</option><option value="spam">Spam</option><option value="unsafe">Unsafe workout</option><option value="other">Other</option></select></label><button type="button" className="secondary-action" onClick={()=>setReporting(null)}>Cancel</button><button type="button" className="primary-action" disabled={!reason||Boolean(busy)} onClick={()=>report(row)}>Send report</button></div>}</>}
    </article>)}
