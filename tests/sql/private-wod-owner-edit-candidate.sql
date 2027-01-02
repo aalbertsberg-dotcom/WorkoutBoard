@@ -44,4 +44,22 @@ create policy workset_wod_owner_edit_private on public.workset_wod_templates
 -- status UPDATE remains exactly as before, for moderation; the trigger blocks
 -- changing status and content together. No owner/id/review timestamps grants.
 grant update (title,format,minutes,steps) on public.workset_wod_templates to authenticated;
+-- Compare original content in the POST body, not in URL filters/logs.
+-- Invoker permissions, RLS and the unchanged trigger remain authoritative.
+create function public.workset_update_private_workout(
+ p_id uuid, p_original_title text, p_original_format text,
+ p_original_minutes integer, p_original_steps text[],
+ p_title text, p_format text, p_minutes integer, p_steps text[]
+) returns setof public.workset_wod_templates
+ language sql volatile security invoker set search_path=''
+ as $edit$
+  update public.workset_wod_templates as t
+  set title=p_title,format=p_format,minutes=p_minutes,steps=p_steps
+  where t.id=p_id and t.user_id=(select auth.uid()) and t.status='private'
+    and t.title=p_original_title and t.format=p_original_format
+    and t.minutes is not distinct from p_original_minutes and t.steps=p_original_steps
+  returning t.*;
+ $edit$;
+revoke all on function public.workset_update_private_workout(uuid,text,text,integer,text[],text,text,integer,text[]) from public,anon;
+grant execute on function public.workset_update_private_workout(uuid,text,text,integer,text[],text,text,integer,text[]) to authenticated;
 commit;
