@@ -4610,6 +4610,14 @@ test('Free Workout hub imports a planned workout through the existing reviewed e
  await expect(instructions).toHaveValue(corrected)
  await expect(editor.getByLabel('Paste workout text')).toHaveValue(original)
  await expect(review).not.toBeChecked()
+ await editor.getByLabel('Paste workout text').fill(original+'\nRest 2 minutes')
+ await editor.getByRole('button',{name:'More import options'}).click()
+ await expect(page.getByRole('region',{name:'Import options'})).toBeVisible()
+ await page.getByRole('button',{name:'Back to import source'}).click()
+ await expect(editor).toBeVisible()
+ await expect(instructions).toHaveValue(corrected)
+ await expect(editor.getByLabel('Paste workout text')).toHaveValue(original+'\nRest 2 minutes')
+ await expect(review).not.toBeChecked()
  await page.goBack()
  await expect(hub.getByRole('heading',{name:'Build a Workout',exact:true})).toBeVisible()
  await hub.getByRole('button',{name:'Back'}).click()
@@ -4716,6 +4724,28 @@ test('Manage imports edits the same reviewed private program without creating an
  expect(writes[0].method).toBe('PATCH')
  expect(writes[0].patch.plan.weeks[0].days[0].title).toBe('Revised day')
  expect(writes[0].patch.plan.weeks[0].days[0].exercises[0].imported.weight).toBe(130)
+ const scheduled=[]
+ await page.route(/\/rest\/v1\/planned_workouts(?:\?|$)/,async route=>{
+  const req=route.request(),headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(req.method()==='POST'){scheduled.push(req.postDataJSON());return route.fulfill({status:201,headers,contentType:'application/json',body:'[]'})}
+  return route.fulfill({status:200,headers,contentType:'application/json',body:'[]'})
+ })
+ await preview.getByRole('button',{name:'Schedule this workout day'}).click()
+ const form=preview.getByRole('form',{name:'Schedule imported workout day'})
+ await form.getByLabel('Workout date').fill('2027-02-03')
+ await form.getByRole('button',{name:'Add to schedule',exact:true}).click()
+ await expect(form.getByRole('button',{name:'Added to schedule',exact:true})).toBeDisabled()
+ expect(scheduled).toHaveLength(1)
+ const plan=Array.isArray(scheduled[0])?scheduled[0][0]:scheduled[0]
+ expect(plan.user_id).toBe(userId)
+ expect(plan.title).toBe('Revised day')
+ expect(plan.scheduled_date).toBe('2027-02-03')
+ expect(plan.status).toBe('planned')
+ expect(plan.workout.scheduled_explicitly).toBe(true)
+ expect(plan.workout.started_explicitly).toBe(false)
+ expect(plan.workout.exercises[0].setProgress[0].weight).toBe(130)
+ expect(writes).toHaveLength(1)
  expect(errors).toEqual([])
 })
 
