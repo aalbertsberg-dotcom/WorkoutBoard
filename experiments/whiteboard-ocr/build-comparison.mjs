@@ -1,0 +1,25 @@
+import {build} from 'vite'
+import {execFileSync} from 'node:child_process'
+import {cpSync,mkdirSync,writeFileSync} from 'node:fs'
+import {resolve} from 'node:path'
+const root='experiments/whiteboard-ocr',out=resolve(root,'comparison-dist')
+const pins={
+ 'src/whiteboardOcr.js':'bad0d7889c0b4e882171fdecad80c73f6a9377bc',
+ 'src/whiteboardWorker.js':'4da212cb38901b0937efb4b23502bf968f2b2e87',
+ 'src/whiteboardReadingOrder.js':'20f81d7b097b7ed74d6ac1a1ee60c1af2aedbb71',
+ 'src/whiteboardImagePreparation.js':'5c447a1a3e21cb4725ef7d824a3a32a2cf9dcc9b',
+ 'package-lock.json':'797f2629ce5125b6192b45c4e2b1b960584d965a'
+}
+for(const [path,hash] of Object.entries(pins))if(execFileSync('git',['hash-object',path],{encoding:'utf8'}).trim()!==hash)throw Error('Production baseline drift: '+path)
+await build({configFile:false,base:'/',build:{outDir:out,emptyOutDir:true,lib:{entry:resolve(root,'comparison-production-entry.mjs'),formats:['es'],fileName:()=> 'production-scan.mjs'}}})
+mkdirSync(resolve(out,'ocr-v6'),{recursive:true})
+for(const suffix of ['','-simd','-lstm','-simd-lstm'])for(const ext of ['.wasm.js','.wasm']){
+ const file='tesseract-core'+suffix+ext
+ cpSync('node_modules/tesseract.js-core/'+file,resolve(out,'ocr-v6',file))
+}
+cpSync('node_modules/tesseract.js/dist/worker.min.js',resolve(out,'ocr-v6/worker.min.js'))
+cpSync('node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',resolve(out,'ocr-v6/eng.traineddata.gz'))
+cpSync(resolve(root,'wasm-dist'),resolve(out,'paddle'),{recursive:true})
+cpSync(resolve(root,'compare-production.mjs'),resolve(out,'compare-production.mjs'))
+writeFileSync(resolve(out,'index.html'),'<!doctype html><meta charset="utf-8"><title>Local OCR comparison</title><p id="status">Ready</p><script type="module">import {compareCorpus} from "./compare-production.mjs";window.runComparison=()=>compareCorpus({onStatus:s=>document.querySelector("#status").textContent=s})</script>')
+writeFileSync(resolve(out,'baseline.json'),JSON.stringify({version:'2.16.44',build:'f8d84972df52191d89927745c44592e5a18c8666',pins},null,2))
