@@ -127,6 +127,7 @@ if [ "${WORKSET_ISOLATED_ONNX_PROBE:-false}" = true ]; then
   case "$policy" in
     staged-per-scan) report=results-wasm-android.json ;;
     worker-region-images) report=results-wasm-android-images.json ;;
+    worker-region-prototype) report=results-wasm-android-prototype.json ;;
     *) echo "Unsupported Android OCR validation policy: $policy"; exit 1 ;;
   esac
   node experiments/whiteboard-ocr/run_wasm_cdp.mjs https://localhost/onnx-probe/index.html "experiments/whiteboard-ocr/$report" android 0 "$policy"
