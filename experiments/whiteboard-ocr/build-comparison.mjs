@@ -10,19 +10,23 @@ const pins={
  'src/whiteboardImagePreparation.js':'5c447a1a3e21cb4725ef7d824a3a32a2cf9dcc9b',
  'package-lock.json':'797f2629ce5125b6192b45c4e2b1b960584d965a'
 }
-const baselineSource='src/.workset-baseline-ocr.mjs'
+const baselineDir='src/.workset-baseline'
 for(const [path,hash] of Object.entries(pins)){
- if(path==='src/whiteboardOcr.js')continue
+ if(['src/whiteboardOcr.js','src/whiteboardWorker.js'].includes(path))continue
  if(execFileSync('git',['hash-object',path],{encoding:'utf8'}).trim()!==hash)throw Error('Production baseline drift: '+path)
 }
-// Compile the exact previous production blob; never benchmark the modified
-// fallback as if it were the already shipped baseline.
-const baseline=execFileSync('git',['cat-file','blob',pins['src/whiteboardOcr.js']])
-if(execFileSync('git',['hash-object','--stdin'],{input:baseline,encoding:'utf8'}).trim()!==pins['src/whiteboardOcr.js'])throw Error('Production scanner blob mismatch')
-writeFileSync(baselineSource,baseline,{flag:'wx'})
+// Preserve all four original scanner modules byte for byte, including its
+// worker transport. The optimized candidate is never its own reference.
+mkdirSync(baselineDir)
 try{
+ for(const [path,hash] of Object.entries(pins)){
+  if(!path.startsWith('src/'))continue
+  const baseline=execFileSync('git',['cat-file','blob',hash])
+  if(execFileSync('git',['hash-object','--stdin'],{input:baseline,encoding:'utf8'}).trim()!==hash)throw Error('Production reference mismatch: '+path)
+  writeFileSync(resolve(baselineDir,path.split('/').at(-1)),baseline,{flag:'wx'})
+ }
  await build({configFile:false,base:'/',build:{outDir:out,emptyOutDir:true,lib:{entry:resolve(root,'comparison-production-entry.mjs'),formats:['es'],fileName:()=> 'production-scan.mjs'}}})
-}finally{rmSync(baselineSource)}
+}finally{rmSync(baselineDir,{recursive:true})}
 // Build the actual editor separately so native memory probes do not load
 // React or the editor during their measured scanner cycles.
 await build({configFile:false,base:'/',define:{'process.env.NODE_ENV':JSON.stringify('production')},esbuild:{jsx:'automatic'},plugins:[{
