@@ -65,6 +65,7 @@ import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
 import { androidBackAction } from './androidNavigation'
 import { navigationTransition,clearNavigationMirror } from './navigationHistory'
+import {importRouteFor,importNavigationState} from './importNavigation.js'
 import { emailRedirectUrl } from './nativeAuth'
 import {validFriendEmail,friendInviteMailto} from './inviteLinks'
 import { getActiveWorkoutId,setActiveWorkoutId,clearActiveWorkoutId,cancelledWorkoutIds,getWorkoutCancellationBarrier,rememberWorkoutCancellation,isOpenWorkout,selectWorkoutToRestore,isOvernightCardioToResume } from './workoutLifecycle'
@@ -1509,6 +1510,8 @@ function App() {
   visibleWorkoutRef.current=Boolean(activeTab==='today'&&!dataLoading&&!completionSummary&&plannedToday)
   const [pendingWorkoutStart,setPendingWorkoutStart] = useState(null)
   const [whiteboardWorkoutSection,setWhiteboardWorkoutSection]=useState(null)
+  const [importRoute,setImportRoute]=useState(()=>importRouteFor(window.history.state,session?.user?.id))
+  const currentImportRoute=importRouteFor(window.history.state,session?.user?.id)===importRoute?importRoute:null
   // Every Free Workout screen gets a real, user-initiated history entry.
   // Never recreate an entry from popstate: Android Chromium may skip entries
   // created without a user gesture when handling its system Back button.
@@ -1603,7 +1606,9 @@ function App() {
     if(transition.action==='none')return
     // Section switches stay on the same page; root navigation starts a fresh
     // location. Only opening a detail screen adds a Back step.
-    const state={...(window.history.state||{}),worksetApp:true,tab,progressSection:section,
+    const {worksetImportRoute,...rootState}=window.history.state||{}
+    setImportRoute(null)
+    const state={...rootState,worksetApp:true,tab,progressSection:section,
       worksetDepth:transition.depth,
       ...(tab!==activeTab?{meView:'home',meTrack:null,meParent:false,meSettingsParent:false,meUpdatesParent:false,meFromProgress:false,meInbox:null,historyView:null,historyDetailParent:false}:{} )}
     if(transition.action==='replace')window.history.replaceState(state,'',window.location.href)
@@ -1613,6 +1618,21 @@ function App() {
     setActiveTab(tab)
   }
 
+  const openImportDestination=(target,origin=null)=>{
+    if(!session?.user?.id||freeRouteRef.current)return
+    let previous=window.history.state||{}
+    // Returning from More import options reopens the actual source view.
+    if(origin){
+      previous={...previous,worksetImportRoute:{owner:session.user.id,target:origin}}
+      window.history.replaceState(previous,'',window.location.href)
+    }
+    const next=importNavigationState(previous,session.user.id,target)
+    window.history.pushState(next,'',window.location.href)
+    setImportRoute(target);setAppNavDepth(next.worksetDepth)
+    setTrackFocus(null);setHistoryWorkoutId(null);setHistoryOpenedFromProgress(false)
+    setWorkoutStartError('');setActiveTab(next.tab)
+    window.scrollTo({top:0,left:0,behavior:'auto'})
+  }
   const navigateBack = () => {
     if(activeTab==='admin'&&!window.dispatchEvent(new Event('workset-admin-back',{cancelable:true})))return
     if(activeTab==='today'&&completionSummary){openToday();return}
@@ -1739,6 +1759,7 @@ function App() {
         setExtraWorkoutOpen(false)
       }
       setActiveTab(state.tab)
+      setImportRoute(importRouteFor(state,session?.user?.id))
       if(state.tab==='nutrition')setNutritionStartView(state.nutritionStartView||'log')
       setTrackFocus(state.tab==='me'?state.meTrack||null:null)
       if(state.tab==='history'){
@@ -1799,6 +1820,7 @@ function App() {
       }
       if(!next?.worksetApp)return
       setActiveTab(next.tab||'today')
+      setImportRoute(importRouteFor(next,session?.user?.id))
       if(next.tab==='nutrition')setNutritionStartView(next.nutritionStartView||'log')
       setTrackFocus(next.tab==='me'?next.meTrack||null:null)
       if(next.tab==='history'){
@@ -5233,8 +5255,10 @@ function App() {
             </>}
           </section>
         ) : activeTab === 'program' ? (
-          <PlanPage key={session.user.id}
+          <PlanPage key={session.user.id+':'+(currentImportRoute||'plan')}
             session={session}
+            initialImportView={currentImportRoute==='program-upload'?'upload':currentImportRoute==='program-manage'?'manage':null}
+            onMoreImportOptions={()=>openImportDestination('options','program-upload')}
             profile={profile}
             programs={programs}
             programOrder={programOrder}
@@ -5254,7 +5278,7 @@ function App() {
             onSaveStartingMaxes={queueOneRmPatch}
           />
         ) : activeTab === 'whiteboard' ? (
-          <WhiteboardPage key={session.user.id+':'+(whiteboardWorkoutSection||'draw')} session={session} isAdmin={isAdmin} onStartWorkout={startReviewedWorkout} startError={workoutStartError} initialWorkoutSection={whiteboardWorkoutSection}/>
+          <WhiteboardPage key={session.user.id+':'+(currentImportRoute||whiteboardWorkoutSection||'draw')} session={session} isAdmin={isAdmin} onStartWorkout={startReviewedWorkout} startError={workoutStartError} initialWorkoutSection={currentImportRoute==='whiteboard-create'?'create':currentImportRoute==='whiteboard-mine'?'mine':whiteboardWorkoutSection} onMoreImportOptions={()=>openImportDestination('options','whiteboard-create')}/>
         ) : activeTab === 'mobility' ? (
           <MobilitySession session={session} initialMode={mobilityMode}
             onBack={()=>Number(window.history.state?.worksetDepth||0)>0?navigateBack():navigateTo('today',{replace:true})}
@@ -5361,6 +5385,7 @@ function App() {
             onOpenProgress={()=>openProgress('Overview')}
             onOpenWeight={()=>openTrack('measurements')}
             onOpenPrograms={()=>navigateTo('program')}
+            onImportDestination={openImportDestination} onImportPaste={()=>{setWorkoutStartError('');openFreeWorkoutRoute({view:'import'})}} importReturn={currentImportRoute==='options'} onImportBack={navigateBack}
             autoOpenSection={trackFocus}
             profile={profile} setProfile={setProfile}
             communitySharing={communitySharing} onCommunitySharingChange={changeCommunitySharing}
