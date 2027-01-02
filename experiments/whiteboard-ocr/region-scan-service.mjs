@@ -17,8 +17,9 @@ export async function loadPrototypeConfig(signal){
  return {manifest,dictionary,mode:settings.mode,params:settings.params}
 }
 export function fullRegion(im){return {id:'board',kind:'workout',x0:0,y0:0,x1:im.width,y1:im.height}}
-export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},onPhase=()=>{},config,timeoutMs=120000,consumeFullRegion=false}={}){
- validateImage(im)
+export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},onPhase=()=>{},config,timeoutMs=120000,consumeFullRegion=false,photo=null}={}){
+ if(photo)check(im===null&&selections.length===1&&selections[0].kind==='workout','Invalid photo scan selection')
+ else validateImage(im)
  check(Number.isFinite(timeoutMs)&&timeoutMs>0&&timeoutMs<=120000,'Invalid scan deadline')
  const controller=new AbortController(),cancel=()=>controller.abort()
  signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel()
@@ -29,7 +30,7 @@ export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},
  try{
   checkpoint()
   const cfg=config??await loadPrototypeConfig(controller.signal)
-  const selected=extractSelectedRegions(im,selections,{consumeFullRegion})
+  const selected=photo?[{id:selections[0].id,x0:0,y0:0,photo}]:extractSelectedRegions(im,selections,{consumeFullRegion})
   const stage=async(model,raster,boxes)=>{
    checkpoint()
    const t=performance.now(),worker=new Worker(new URL('./region-image-worker.mjs',import.meta.url),{type:'module'})
@@ -53,15 +54,24 @@ export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},
       }else if(m.type==='error')reject(Error(m.message))
       else reject(Error('Unexpected OCR worker message'))
      }
-     const rgb=raster.rgb
-    validateImage(raster)
-    worker.postMessage({model,meta:cfg.manifest.models[model],dictionary:cfg.dictionary,mode:cfg.mode,params:cfg.params,im:raster,boxes,cropMode:'review',returnRaster:model==='det'},[rgb.buffer])
-    check(rgb.byteLength===0,'Worker raster transfer did not detach the sender')
-    raster.rgb=null
+     const request={model,meta:cfg.manifest.models[model],dictionary:cfg.dictionary,mode:cfg.mode,params:cfg.params,boxes,cropMode:'review',returnRaster:model==='det'}
+     if(raster.photo){
+      check(model==='det','Photo preparation requires detector')
+      worker.postMessage({...request,photo:raster.photo})
+      delete raster.photo
+     }else{
+      const rgb=raster.rgb
+      validateImage(raster)
+      worker.postMessage({...request,im:raster},[rgb.buffer])
+      check(rgb.byteLength===0,'Worker raster transfer did not detach the sender')
+      raster.rgb=null
+     }
     })
     resources.push(...report.resources)
     if(model==='det'){
-     raster.rgb=report.rgb;validateImage(raster);delete report.rgb
+     raster.rgb=report.rgb;raster.width=report.width;raster.height=report.height
+     raster.x1=raster.x0+raster.width;raster.y1=raster.y0+raster.height
+     validateImage(raster);delete report.rgb
     }
    }finally{
     clearTimeout(timer);controller.signal.removeEventListener('abort',abort)
@@ -88,7 +98,7 @@ export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},
    const lines=rec.lines.map((l,index)=>({...l,id:raster.id+':'+index,
     sourceQuad:l.quad.map(([x,y])=>[x+raster.x0,y+raster.y0])}))
    const text=arrange(lines),alternate=arrange(lines.map(l=>({...l,text:l.review.rectified.text})))
-   const proposal={...selection,requiresReview:true}
+   const proposal={...selection,x0:raster.x0,y0:raster.y0,x1:raster.x1,y1:raster.y1,requiresReview:true}
    regions.push({id:raster.id,kind:selection.kind,selection:proposal,text,alternate,lines,layout,detInferenceMs,
     ...(selection.kind==='annotation'?{annotation:annotationReading(proposal,{text,confidence:lines[0]?.confidence??0})}:{}),
     requiresReview:true})
@@ -100,4 +110,9 @@ export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},
 }
 export function proposeAnnotationRegions(im){
  return detectEnclosedMarks(im).proposals.map(p=>({...p,kind:'annotation'}))
+}
+
+// File adapter: the decoder and resized image never allocate in the page.
+export function scanSelectedPhoto(file,crop,options={}){
+ return scanSelectedBoard(null,[{id:'board',kind:'workout'}],{...options,photo:{file,crop}})
 }
