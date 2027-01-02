@@ -25,6 +25,7 @@ import { DialogPortal,OverlayPortal,confirmWorkset } from './worksetDialogs'
 import { allArchivePrograms, archiveProgramById, makePlannedFromArchive } from './archivePrograms'
 import {ORIGINAL_CHALLENGE_ID,originalChallengeStartingMaxes} from './originalChallengeCycle.js'
 import ProgramUpload from './ProgramUpload.jsx'
+import {canEditImportedProgram} from './importedProgramEdit.js'
 import {importedProgramFromLibrary,importedProgramKey,makePlannedFromImported,validateReviewedProgram,normalizeReviewedProgram,normalizeProgramAuthor} from './importedPrograms.js'
 import {programWeightNotes,programCalculationBasis} from './programWeightNotes.js'
 import ProgramCommunity from './ProgramCommunity.jsx'
@@ -1103,6 +1104,7 @@ export function PlanPage({
   const [previewKey,setPreviewKey] = useState(()=>window.history.state?.planPreviewKey||'archive:squatober')
   const [previewOpen,setPreviewOpen] = useState(()=>Boolean(window.history.state?.tab==='program'&&window.history.state?.planPreviewKey))
   const previewOpener=useRef(null)
+  const [editImportedRow,setEditImportedRow]=useState(null)
   const [previewWeek,setPreviewWeek] = useState(1)
   const [previewDay,setPreviewDay] = useState(0)
   const [expandedPreviewDay,setExpandedPreviewDay]=useState(0)
@@ -1181,6 +1183,8 @@ export function PlanPage({
     [classicCatalog,archiveCatalog,importedCatalog])
   const programByKey = useMemo(() => Object.fromEntries(allPrograms.map(p=>[p.key,p])),[allPrograms])
   const preview = sharedPreview || programByKey[previewKey] || allPrograms[0]
+  const previewLibraryRow=!sharedPreview&&preview?.kind==='custom'?library.find(row=>row.id===preview.id):null
+  const previewEditable=trackingReady&&!programRefreshing&&canEditImportedProgram(previewLibraryRow,session.user.id,tracking)
   const calculationByKey=useMemo(()=>Object.fromEntries(allPrograms.map(p=>[p.key,programCalculationBasis(p,makePlannedFromArchive)])),[allPrograms])
   const previewCalculation=sharedPreview?programCalculationBasis(sharedPreview):calculationByKey[preview?.key]||programCalculationBasis(preview,makePlannedFromArchive)
   const previewRunnable = Boolean(preview?.getWeek)
@@ -1425,11 +1429,13 @@ export function PlanPage({
     setPreviewOpen(true)
   }
   const returnToProgramList=()=>{
+    if(editImportedRow){setEditImportedRow(null);return}
     if(window.history.state?.planPreviewKey)window.history.back()
     else setPreviewOpen(false)
   }
   useEffect(()=>{
     const onPop=event=>{
+      setEditImportedRow(null)
       const key=event.state?.tab==='program'&&event.state?.planPreviewKey
       if(key){setPreviewKey(key);setPreviewWeek(1);setPreviewDay(0);setExpandedPreviewDay(0);setPreviewOpen(true)}
       else{setPreviewOpen(false);setLimitPrompt(null);setResumePrompt(null);setCancelPrompt(null)}
@@ -1977,6 +1983,7 @@ export function PlanPage({
           <h2 id="program-preview-title" tabIndex={-1}>{preview.name}</h2>
           <button type="button" aria-label={favorites.includes(preview.key)?'Remove program from favorites':'Add program to favorites'} aria-pressed={favorites.includes(preview.key)} className={'favorite-button large '+(favorites.includes(preview.key)?'active':'')} onClick={()=>toggleFavorite(preview.key)}>{favorites.includes(preview.key)?'★':'☆'}</button>
         </div>
+        {editImportedRow?<ProgramUpload key={editImportedRow.id+':'+editImportedRow.updated_at} session={session} displayName={profile?.display_name||''} editingRow={editImportedRow} onClose={()=>setEditImportedRow(null)} onSaved={async row=>{setLibrary(items=>items.map(item=>item.id===row.id?{...item,...row}:item));setEditImportedRow(null);setPreviewWeek(1);setPreviewDay(0);setMessage('Program updated. Saved training history is unchanged.');await load();await onTrackingChanged?.()}}/>:<>
         <div className="preview-head"><div>{preview.author&&<small className="program-author">By {preview.author}</small>}{preview.description&&<p>{preview.description}</p>}</div></div>
         <div className="preview-facts">
           <div><span>Category</span><strong>{preview.category}</strong></div>
@@ -2006,6 +2013,7 @@ export function PlanPage({
           </div>
         </section>}
         <div className="program-preview-actions">
+          {previewEditable&&<button type="button" className="secondary-action" onClick={()=>{setMessage('');setEditImportedRow(previewLibraryRow)}}>Edit imported program</button>}
           {sharedPreview?.reviewed&&<button type="button" className="primary-action" onClick={saveSharedImportedProgram}>Save shared copy to My Programs</button>}
           <button className="wide-button" onClick={()=>shareProgram(preview)}>Share program</button>
           {shareLink&&<div className="share-link-inline">
@@ -2018,6 +2026,7 @@ export function PlanPage({
           {message&&<div className="status-message preview-action-status">{message}</div>}
         </div>
         <ProgramCommunity key={preview.key} programName={preview.name} session={session} sharingEnabled={Boolean(profile?.community_opt_in)} onOpenCommunity={onOpenCommunity?()=>{const {planPreviewKey,...state}=window.history.state||{};window.history.replaceState(state,'',location.href);setPreviewOpen(false);onOpenCommunity()}:null}/>
+        </>}
       </section></ProgramPreviewDialog>}
 
       {limitPrompt&&<OverlayPortal onDismiss={()=>setLimitPrompt(null)}><div className="program-choice-backdrop" onClick={()=>setLimitPrompt(null)}>
