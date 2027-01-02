@@ -110,11 +110,15 @@ test('iPhone regression: optional free workout builder generates and starts an e
  await expect(page.getByRole('status')).toContainText('Started Hotel workout')
 })
 
-test('exercise observations remain independent while alternating between exercises',async({page})=>{
+test('iPhone regression: exercise observations and matching blue/green stripes remain independent while alternating between exercises',async({page})=>{
  await page.goto('/tests/fixtures/smoke.html?exerciseFeedback=1')
  const cards=page.locator('.flex-exercise')
  await expect(cards.nth(0)).toHaveClass(/exercise-accent-a/)
  await expect(cards.nth(1)).toHaveClass(/exercise-accent-b/)
+ await expect(cards.nth(0)).toHaveCSS('border-left-color','rgb(96, 165, 250)')
+ await expect(cards.nth(1)).toHaveCSS('border-left-color','rgb(145, 185, 103)')
+ await expect(cards.nth(0)).toHaveCSS('border-left-width','4px')
+ await expect(cards.nth(1)).toHaveCSS('border-left-width','4px')
  await cards.nth(0).getByText('Notes & RPE (1–10)',{exact:true}).click()
  await cards.nth(0).getByLabel('Notes for Deadlift').fill('Last set dead-stop')
  await cards.nth(0).getByLabel('Deadlift RPE (1–10)').selectOption('9')
