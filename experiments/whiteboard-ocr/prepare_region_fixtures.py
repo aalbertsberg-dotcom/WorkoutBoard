@@ -64,6 +64,7 @@ def main(models,out):
             assert len(native_boxes)==3
     np.ascontiguousarray(np.asarray(board)).tofile(out/"synthetic-multi-board.rgb.bin")
     (out/"multi-region-fixture.json").write_text(json.dumps(dict(width=1200,height=760,rgb="synthetic-multi-board.rgb.bin",regions=regions),indent=2)+"\n")
+    (out/"scan-settings.json").write_text(json.dumps(dict(mode=engine.mode,params=engine.params),indent=2)+"\n")
     (out/"region-fixtures.json").write_text(json.dumps(dict(mode=engine.mode,params=engine.params,fixtures=fixtures),indent=2)+"\n")
 if __name__=="__main__":
     p=argparse.ArgumentParser()
