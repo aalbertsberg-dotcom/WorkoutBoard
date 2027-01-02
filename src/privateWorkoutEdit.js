@@ -3,19 +3,15 @@ export const privateWorkoutFields='id,user_id,title,format,minutes,steps,status,
 export function canEditPrivateWorkout(row,owner){
  return Boolean(owner&&row?.id&&row.user_id===owner&&row.status==='private'&&typeof row.title==='string'&&typeof row.format==='string'&&Array.isArray(row.steps)&&row.steps.every(step=>typeof step==='string'))
 }
-// PostgREST's equality filter for text[] uses a PostgreSQL array literal.
-// Quote every entry, including punctuation, backslashes, commas and "NULL".
-export const workoutStepsFilter=steps=>'{'+steps.map(step=>'"'+step.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"').join(',')+'}'
 export async function updatePrivateWorkout(client,{row,owner,draft,reviewed}){
  if(!canEditPrivateWorkout(row,owner)||reviewed!==true)throw Error('Review your own private workout before saving.')
  const checked=validateWod(draft)
  if(!checked.value)throw Error(checked.error||'Correct the workout first.')
  const value=checked.value
- let query=client.from('workset_wod_templates').update(value)
-  .eq('id',row.id).eq('user_id',owner).eq('status','private')
-  .eq('title',row.title).eq('format',row.format).eq('steps',workoutStepsFilter(row.steps))
- query=row.minutes==null?query.is('minutes',null):query.eq('minutes',row.minutes)
- const {data,error}=await query.select(privateWorkoutFields).maybeSingle()
+ const {data,error}=await client.rpc('workset_update_private_workout',{
+  p_id:row.id,p_original_title:row.title,p_original_format:row.format,p_original_minutes:row.minutes??null,p_original_steps:row.steps,
+  p_title:value.title,p_format:value.format,p_minutes:value.minutes,p_steps:value.steps
+ }).maybeSingle()
  if(error||!data||data.id!==row.id||data.user_id!==owner||data.status!=='private'||
   data.title!==value.title||data.format!==value.format||data.minutes!==value.minutes||
   JSON.stringify(data.steps)!==JSON.stringify(value.steps)||
