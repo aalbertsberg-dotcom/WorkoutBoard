@@ -80,7 +80,7 @@ export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},
     clearTimeout(timer);controller.signal.removeEventListener('abort',abort)
     const release=performance.now();worker.terminate()
     await new Promise(resolve=>setTimeout(resolve,250))
-    stages.push({model,region:raster.id,initMs:initialized,releaseMs:(report?.releaseMs??0)+performance.now()-release})
+    stages.push({model,region:raster.id,initMs:initialized,releaseMs:(report?.releaseMs??0)+performance.now()-release,allocationPolicy:report?.allocationPolicy??null})
    }
    checkpoint()
    return report
