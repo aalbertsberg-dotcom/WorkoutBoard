@@ -17,7 +17,7 @@ export async function loadPrototypeConfig(signal){
  return {manifest,dictionary,mode:settings.mode,params:settings.params}
 }
 export function fullRegion(im){return {id:'board',kind:'workout',x0:0,y0:0,x1:im.width,y1:im.height}}
-export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},onPhase=()=>{},config,timeoutMs=120000}={}){
+export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},onPhase=()=>{},config,timeoutMs=120000,consumeFullRegion=false}={}){
  validateImage(im)
  check(Number.isFinite(timeoutMs)&&timeoutMs>0&&timeoutMs<=120000,'Invalid scan deadline')
  const controller=new AbortController(),cancel=()=>controller.abort()
@@ -29,7 +29,7 @@ export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},
  try{
   checkpoint()
   const cfg=config??await loadPrototypeConfig(controller.signal)
-  const selected=extractSelectedRegions(im,selections)
+  const selected=extractSelectedRegions(im,selections,{consumeFullRegion})
   const stage=async(model,raster,boxes)=>{
    checkpoint()
    const t=performance.now(),worker=new Worker(new URL('./region-image-worker.mjs',import.meta.url),{type:'module'})
@@ -53,9 +53,16 @@ export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},
       }else if(m.type==='error')reject(Error(m.message))
       else reject(Error('Unexpected OCR worker message'))
      }
-     worker.postMessage({model,meta:cfg.manifest.models[model],dictionary:cfg.dictionary,mode:cfg.mode,params:cfg.params,im:raster,boxes,cropMode:'review'})
+     const rgb=raster.rgb
+    validateImage(raster)
+    worker.postMessage({model,meta:cfg.manifest.models[model],dictionary:cfg.dictionary,mode:cfg.mode,params:cfg.params,im:raster,boxes,cropMode:'review',returnRaster:model==='det'},[rgb.buffer])
+    check(rgb.byteLength===0,'Worker raster transfer did not detach the sender')
+    raster.rgb=null
     })
     resources.push(...report.resources)
+    if(model==='det'){
+     raster.rgb=report.rgb;validateImage(raster);delete report.rgb
+    }
    }finally{
     clearTimeout(timer);controller.signal.removeEventListener('abort',abort)
     const release=performance.now();worker.terminate()
@@ -77,6 +84,7 @@ export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},
     boxes=det.boxes;layout=det.layout;detInferenceMs=det.inferenceMs
    }
    const rec=boxes.length?await stage('rec',raster,boxes):{lines:[]}
+   raster.rgb=null
    const lines=rec.lines.map((l,index)=>({...l,id:raster.id+':'+index,
     sourceQuad:l.quad.map(([x,y])=>[x+raster.x0,y+raster.y0])}))
    const text=arrange(lines),alternate=arrange(lines.map(l=>({...l,text:l.review.rectified.text})))
