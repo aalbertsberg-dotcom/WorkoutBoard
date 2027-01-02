@@ -8,7 +8,7 @@ const durationLabel=w=>w.id==='wb-369'?'15–16 min':w.minutes==null?'Open durat
 function Tags({workout:w}){
  return <div className="free-hub-tags"><span>{w.type[0]}</span><span>{w.equipment.length===1?w.equipment[0]:'Mixed equipment'}</span><span>{durationLabel(w)}</span></div>
 }
-export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,onGenerate,onBuild,onPublic,onStart}){
+export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,onGenerate,onBuild,onManualBuild,onImport,onPublic,onStart}){
  const view=route.view
  const selected=WHITEBOARD_WORKOUTS.find(w=>w.id===route.workoutId)
  const [filters,setFilters]=useState(emptyFilters),[day,setDay]=useState(()=>utcDay()),[remaining,setRemaining]=useState(null),[randomIds,setRandomIds]=useState([])
@@ -37,7 +37,7 @@ export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,o
  const filterSelect=(label,key,options)=><label>{label}<select aria-label={label} value={filters[key]} onChange={e=>setFilter(key,e.target.value)}><option value="">Any</option>{options.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
  return <section className="simple-card free-workout-hub" aria-label="Free workout">
   <div className="free-hub-header">
-   <div><span className="card-label">TRAIN YOUR WAY</span><h3 ref={heading} tabIndex={-1}>{view==='home'?'Free Workout':view==='browse'?'Browse Workouts':view==='replay'?"Today's random workouts":selected?.title}</h3></div>
+   <div><span className="card-label">TRAIN YOUR WAY</span><h3 ref={heading} tabIndex={-1}>{view==='home'?'Free Workout':view==='build'?'Build a Workout':view==='browse'?'Browse Workouts':view==='replay'?"Today's random workouts":selected?.title}</h3></div>
    <button type="button" className="secondary-action workset-back-control" disabled={busy} onClick={event=>{event.preventDefault();event.stopPropagation();back()}}>← Back</button>
   </div>
   {view==='home'&&<>
@@ -55,7 +55,7 @@ export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,o
     </button>
     <button type="button" className="free-hub-action free-hub-build" onClick={onBuild}>
      <span className="free-hub-choice-label" aria-hidden="true"><span className="free-hub-choice-number">3</span>YOUR OWN WORKOUT</span>
-     <strong>Build a Workout</strong><small>Create your own workout from scratch.</small>
+     <strong>Build a Workout</strong><small>Create your own workout or import written instructions.</small>
      <span className="free-hub-choice-link" aria-hidden="true"><span>Build</span><span>›</span></span>
     </button>
    </div>
@@ -68,6 +68,13 @@ export default function FreeWorkoutHub({userId,route,busyRef,onBack,onNavigate,o
    </div>
    {remaining===0&&<p className="helper-text">Random selections are limited daily. Browse and build as much as you like.</p>}
    {remaining===0&&randomIds.length>0&&<button type="button" className="secondary-action free-hub-replay" onClick={()=>onNavigate('replay')}>Replay today's picks ({randomIds.length})</button>}
+  </>}
+  {view==='build'&&<>
+   <p className="free-hub-intro">Choose how to build your workout.</p>
+   <div className="free-hub-choices">
+    <button type="button" className="free-hub-action" onClick={onManualBuild}><strong>Start from scratch</strong><small>Add exercises and track them as you train.</small></button>
+    <button type="button" className="free-hub-action" onClick={onImport}><strong>Import workout</strong><small>Paste written workout instructions and review them first.</small></button>
+   </div>
   </>}
   {view==='replay'&&<>
    <p className="helper-text">Review your already drawn workouts without using another random selection.</p>
