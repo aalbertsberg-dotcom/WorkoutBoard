@@ -19,7 +19,8 @@ const pending=new Map(),external=[],failed=[],requests=new Map()
 const allowed=new URL(url).origin
 const cancelPolicy=policy==='worker-region-images-cancel'
 const reviewPolicy=policy==='worker-region-review'
-const imagePolicy=policy==='worker-region-images'||cancelPolicy||reviewPolicy
+const multiPolicy=policy==='worker-region-multi'
+const imagePolicy=policy==='worker-region-images'||cancelPolicy||reviewPolicy||multiPolicy
 const workerPolicy=policy==='worker-staged-url'||imagePolicy
 const workerSessions=new Set(),detachedWorkers=new Set(),workerAuditErrors=[],workerAuditTasks=[]
 socket.addEventListener('message',ev=>{
@@ -59,7 +60,7 @@ const evaluate=async expression=>{
 }
 const samples=[]
 let missedSamples=0
-assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel','worker-region-review'].includes(policy),'Unknown session policy')
+assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel','worker-region-review','worker-region-multi'].includes(policy),'Unknown session policy')
 if(platform==='browser')assert.ok(Number(rootPid)>0,'Missing Chromium root PID')
 function sample(){
  try{
@@ -142,8 +143,19 @@ try{
          workerAudit:{attached:workerSessions.size,detached:detachedWorkers.size,errors:workerAuditErrors}}
  console.log(JSON.stringify({...report,samples:undefined,results:undefined,resources:undefined,afterReleaseSample:undefined,finalSample:undefined},null,2))
  assert.equal(result.passed,true)
- assert.equal(result.results.length,reviewPolicy?35:imagePolicy?20:25)
- if(imagePolicy){
+ assert.equal(result.results.length,multiPolicy?45:reviewPolicy?35:imagePolicy?20:25)
+ if(multiPolicy){
+  assert.equal(result.imageResults.length,5)
+  for(const r of result.imageResults){
+   assert.equal(r.requiresReview,true)
+   assert.ok(r.exactText&&r.exactNumericSequence)
+   assert.deepEqual(r.regions.map(x=>x.id),['left','right','result'])
+   assert.deepEqual(r.regions.map(x=>x.lines),[3,3,1])
+   assert.ok(r.regions.every(x=>x.requiresReview&&x.text.toUpperCase()===x.reference.toUpperCase()))
+   assert.ok(r.regions.slice(0,2).every(x=>x.minIoU>=.75))
+   assert.equal(r.regions[2].text,'7')
+  }
+ }else if(imagePolicy){
   assert.equal(result.imageResults.length,5)
   assert.equal(new Set(result.imageResults.map(r=>r.name)).size,2)
   if(reviewPolicy)assert.ok(result.imageResults.every(r=>r.reviewedLines===3&&r.allRequireReview&&r.layout.requiresConfirmation),'Missing dual-reading review')
@@ -152,7 +164,7 @@ try{
  assert.equal(result.sessionPolicy,policy)
  assert.equal(result.cycles.length,5)
  if(workerPolicy){
-  const expectedStages=cancelPolicy?13:10
+  const expectedStages=multiPolicy?25:cancelPolicy?13:10
   assert.equal(result.workerStages,expectedStages,'Missing worker stages')
   assert.equal(workerSessions.size,expectedStages,'Missing worker network audit target')
   assert.equal(detachedWorkers.size,expectedStages,'Worker realm did not detach')
@@ -163,9 +175,9 @@ try{
   assert.deepEqual(workerAuditErrors,[],'Worker network audit failed')
  }
  for(const cycle of result.cycles){
-  assert.deepEqual(cycle.stages.map(s=>s.model),['det','rec'])
+  assert.deepEqual(cycle.stages.map(s=>s.model),multiPolicy?['det','rec','det','rec','rec']:['det','rec'])
   assert.ok(cycle.stages.every(s=>Number.isFinite(s.initMs)&&Number.isFinite(s.releaseMs)))
-  assert.equal(result.results.filter(r=>r.round===cycle.round).length,reviewPolicy?7:imagePolicy?4:5)
+  assert.equal(result.results.filter(r=>r.round===cycle.round).length,multiPolicy?9:reviewPolicy?7:imagePolicy?4:5)
  }
 
  assert.equal(external.length,0,'External HTTP(S) dependency')
