@@ -35,9 +35,14 @@ async function preparePhoto({file,crop:selection}){
   check(ctx,'Worker photo processing unavailable')
   ctx.fillStyle='#fff';ctx.fillRect(0,0,size.width,size.height)
   ctx.drawImage(bitmap,region.x,region.y,region.width,region.height,0,0,size.width,size.height)
-  const rgba=ctx.getImageData(0,0,size.width,size.height).data
   const rgb=new Uint8Array(size.width*size.height*3)
-  for(let i=0,j=0;j<rgb.length;i+=4,j+=3){rgb[j]=rgba[i];rgb[j+1]=rgba[i+1];rgb[j+2]=rgba[i+2]}
+  // Read the unchanged full-size raster in bounded strips. Avoid retaining a
+  // second full-resolution RGBA buffer beside RGB and detector WASM memory.
+  for(let y=0;y<size.height;y+=64){
+   const rows=Math.min(64,size.height-y)
+   const rgba=ctx.getImageData(0,y,size.width,rows).data
+   for(let i=0,j=y*size.width*3;i<rgba.length;i+=4,j+=3){rgb[j]=rgba[i];rgb[j+1]=rgba[i+1];rgb[j+2]=rgba[i+2]}
+  }
   return {...size,rgb}
  }finally{bitmap.close();if(canvas){canvas.width=0;canvas.height=0}}
 }
