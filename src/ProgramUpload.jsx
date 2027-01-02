@@ -11,7 +11,7 @@ const templateText=[
   '1,Day 2,Deadlift,3,5,70,TM,,',
   '2,Day 1,Squat,3,5,70,TM,,'
 ].join('\r\n')
-export default function ProgramUpload({session,displayName,onSaved,onClose}){
+export default function ProgramUpload({session,displayName,onSaved,onClose,onMoreImportOptions=null}){
   const [file,setFile]=useState(null)
   const [title,setTitle]=useState('')
   const [author,setAuthor]=useState(()=>normalizeProgramAuthor(displayName))
@@ -165,5 +165,6 @@ export default function ProgramUpload({session,displayName,onSaved,onClose}){
         {busy?'Saving…':'Save to My Programs'}
       </button>
     </>}
+    {onMoreImportOptions&&!file&&!busy&&<button type="button" className="secondary-action" onClick={onMoreImportOptions}>More import options</button>}
   </section>
 }
