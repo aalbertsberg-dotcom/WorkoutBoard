@@ -19,7 +19,8 @@ const pending=new Map(),external=[],failed=[],requests=new Map()
 const allowed=new URL(url).origin
 const cancelPolicy=policy==='worker-region-images-cancel'
 const prototypePolicy=policy==='worker-region-prototype'
-const reviewPolicy=policy==='worker-region-review'||prototypePolicy
+const adapterPolicy=policy==='worker-native-adapter'
+const reviewPolicy=policy==='worker-region-review'||prototypePolicy||adapterPolicy
 const annotationPolicy=policy==='worker-region-annotations'
 const multiPolicy=policy==='worker-region-multi'||annotationPolicy
 const imagePolicy=policy==='worker-region-images'||cancelPolicy||reviewPolicy||multiPolicy
@@ -62,8 +63,9 @@ const evaluate=async expression=>{
 }
 const samples=[]
 let missedSamples=0
-assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel','worker-region-review','worker-region-multi','worker-region-annotations','worker-region-prototype'].includes(policy),'Unknown session policy')
+assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel','worker-region-review','worker-region-multi','worker-region-annotations','worker-region-prototype','worker-native-adapter'].includes(policy),'Unknown session policy')
 if(platform==='browser')assert.ok(Number(rootPid)>0,'Missing Chromium root PID')
+if(adapterPolicy)assert.equal(platform,'android','Native adapter policy requires installed Android')
 function sample(){
  try{
   if(platform==='android'){
@@ -167,7 +169,18 @@ try{
  console.log(JSON.stringify({...report,samples:undefined,results:undefined,resources:undefined,afterReleaseSample:undefined,finalSample:undefined},null,2))
  assert.equal(result.passed,true)
  assert.equal(result.results.length,multiPolicy?45:reviewPolicy?35:imagePolicy?20:25)
- if(multiPolicy){
+ if(adapterPolicy){
+  assert.equal(result.imageResults.length,5)
+  assert.equal(new Set(result.imageResults.map(r=>r.name)).size,2)
+  const normalized=s=>s.normalize('NFC').toLowerCase().trim().replace(/\s+/g,' ')
+  for(const r of result.imageResults){
+   assert.equal(r.lines,3)
+   assert.ok(r.candidateRequiresReview&&r.fallbackRequiresReview&&r.nativeTransport&&r.cancelled)
+   assert.ok(r.exactText&&r.exactNumericSequence)
+   for(const reading of [r.text,r.alternate,r.fallbackText])assert.equal(normalized(reading),normalized(r.reference))
+  }
+  assert.ok(result.cycles.every(c=>Number.isFinite(c.fallbackMs)&&c.fallbackMs>0&&c.fallbackMs<=90000),'Native fallback deadline exceeded')
+ }else if(multiPolicy){
   assert.equal(result.imageResults.length,5)
   for(const r of result.imageResults){
    assert.equal(r.requiresReview,true)
@@ -194,7 +207,7 @@ try{
  assert.equal(result.sessionPolicy,policy)
  assert.equal(result.cycles.length,5)
  if(workerPolicy){
-  const expectedStages=multiPolicy?25:cancelPolicy?13:10
+  const expectedStages=adapterPolicy?15:multiPolicy?25:cancelPolicy?13:10
   assert.equal(result.workerStages,expectedStages,'Missing worker stages')
   assert.equal(workerSessions.size,expectedStages,'Missing worker network audit target')
   assert.equal(detachedWorkers.size,expectedStages,'Worker realm did not detach')
