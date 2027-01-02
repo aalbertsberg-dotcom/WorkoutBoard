@@ -1510,8 +1510,9 @@ function App() {
   visibleWorkoutRef.current=Boolean(activeTab==='today'&&!dataLoading&&!completionSummary&&plannedToday)
   const [pendingWorkoutStart,setPendingWorkoutStart] = useState(null)
   const [whiteboardWorkoutSection,setWhiteboardWorkoutSection]=useState(null)
-  const [importRoute,setImportRoute]=useState(()=>importRouteFor(window.history.state,session?.user?.id))
-  const currentImportRoute=importRouteFor(window.history.state,session?.user?.id)===importRoute?importRoute:null
+  const [,setImportRoute]=useState(()=>importRouteFor(window.history.state,session?.user?.id))
+  const importOwnerRef=useRef(session?.user?.id);importOwnerRef.current=session?.user?.id
+  const currentImportRoute=importRouteFor(window.history.state,session?.user?.id)
   // Every Free Workout screen gets a real, user-initiated history entry.
   // Never recreate an entry from popstate: Android Chromium may skip entries
   // created without a user gesture when handling its system Back button.
@@ -1759,7 +1760,7 @@ function App() {
         setExtraWorkoutOpen(false)
       }
       setActiveTab(state.tab)
-      setImportRoute(importRouteFor(state,session?.user?.id))
+      setImportRoute(importRouteFor(state,importOwnerRef.current))
       if(state.tab==='nutrition')setNutritionStartView(state.nutritionStartView||'log')
       setTrackFocus(state.tab==='me'?state.meTrack||null:null)
       if(state.tab==='history'){
@@ -1820,7 +1821,7 @@ function App() {
       }
       if(!next?.worksetApp)return
       setActiveTab(next.tab||'today')
-      setImportRoute(importRouteFor(next,session?.user?.id))
+      setImportRoute(importRouteFor(next,importOwnerRef.current))
       if(next.tab==='nutrition')setNutritionStartView(next.nutritionStartView||'log')
       setTrackFocus(next.tab==='me'?next.meTrack||null:null)
       if(next.tab==='history'){
