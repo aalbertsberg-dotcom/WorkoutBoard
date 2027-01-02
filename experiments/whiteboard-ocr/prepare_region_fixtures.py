@@ -38,6 +38,32 @@ def main(models,out):
                              detector_input=name+".det-input.bin",detector_shape=list(tensor.shape),
                              detector_output=name+".det-output.bin",detector_output_shape=list(prob.shape),
                              lines=lines,native_boxes=[q.tolist() for q in native_boxes],reference=reference))
+    # Independent public multi-column fixture: heading, two workout columns,
+    # and a circled result. Explicit region selections do not include the
+    # circle outline or shared heading; the heading remains in source pixels.
+    from PIL import Image, ImageDraw, ImageFont
+    board=Image.new("RGB",(1200,760),"white")
+    draw=ImageDraw.Draw(board)
+    font=ImageFont.truetype("DejaVuSans.ttf",48)
+    draw.text((180,30),"TRAINING RESULTS",font=font,fill="black")
+    draw.line((600,125,600,520),fill="black",width=4)
+    regions=[]
+    for ident,x,ref in [("left",60,"12 ROWS\n8 PRESS\n30 SEC REST"),("right",650,"10 SQUATS\n6 ROWS\n20 SEC REST")]:
+        for y,line in zip((175,305,435),ref.splitlines()):
+            draw.text((x+25,y),line,font=font,fill="black")
+        regions.append(dict(id=ident,x0=x,y0=125,x1=x+490,y1=530,reference=ref,kind="column"))
+    draw.ellipse((480,570,690,745),outline="black",width=6)
+    big=ImageFont.truetype("DejaVuSans.ttf",95)
+    draw.text((550,590),"7",font=big,fill="black")
+    regions.append(dict(id="result",x0=535,y0=580,x1=630,y1=710,reference="7",kind="annotation"))
+    for region in regions:
+        if region["kind"]=="column":
+            crop_image=bgr(board.crop(tuple(region[k] for k in ("x0","y0","x1","y1"))))
+            native_boxes=detect(crop_image,native)
+            region["native_boxes"]=[q.tolist() for q in native_boxes]
+            assert len(native_boxes)==3
+    np.ascontiguousarray(np.asarray(board)).tofile(out/"synthetic-multi-board.rgb.bin")
+    (out/"multi-region-fixture.json").write_text(json.dumps(dict(width=1200,height=760,rgb="synthetic-multi-board.rgb.bin",regions=regions),indent=2)+"\n")
     (out/"region-fixtures.json").write_text(json.dumps(dict(mode=engine.mode,params=engine.params,fixtures=fixtures),indent=2)+"\n")
 if __name__=="__main__":
     p=argparse.ArgumentParser()
