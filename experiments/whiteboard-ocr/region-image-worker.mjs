@@ -43,7 +43,7 @@ async function preparePhoto({file,crop:selection}){
 }
 let used=false
 self.onmessage=async({data:m})=>{
- let session
+ let session,phase='prepare',shape=null,policy=null
  try{
   check(!used,'One model per worker');used=true
   const {model,meta,params,mode,boxes,dictionary,cropMode='axis'}=m
@@ -53,9 +53,15 @@ self.onmessage=async({data:m})=>{
   check(['det','rec'].includes(model),'Invalid stage')
   const url=new URL(meta.file,import.meta.url)
   check(url.origin===self.location.origin,'Remote model forbidden')
-  // A disposable worker does not benefit from caching allocation patterns
-  // across scans. Keep the same graph and tensor shapes.
-  session=await ort.InferenceSession.create(url.href,{executionProviders:['wasm'],graphOptimizationLevel:'all',enableCpuMemArena:false,enableMemPattern:false})
+  // WebKit trapped inside the recognizer WASM on the second color fixture
+  // with the no-arena allocation policy. Exercise the conventional arena
+  // allocator there; keep the verified bounded policy for Chromium/Android.
+  // Do not change model, graph optimizations, pixel geometry or tensor sizes.
+  const agent=self.navigator.userAgent
+  const webkit=/AppleWebKit/i.test(agent)&&!/(?:Chrome\/|Chromium\/|Edg\/|Android)/i.test(agent)
+  policy={executionProviders:['wasm'],graphOptimizationLevel:'all',enableCpuMemArena:webkit,enableMemPattern:false}
+  phase='initialize'
+  session=await ort.InferenceSession.create(url.href,policy)
   if(m.waitForStart===true){
    // Install the continuation before announcing readiness. A parent that
    // cancels at initialization can terminate without racing an inference.
@@ -65,12 +71,14 @@ self.onmessage=async({data:m})=>{
    })
   }else self.postMessage({type:'initialized'})
   const infer=async tensor=>{
+   phase='inference';shape=tensor.dims
    const input=new ort.Tensor('float32',tensor.data,tensor.dims)
    let outputs
    try{
     const t=performance.now()
     outputs=await session.run({[meta.input]:input})
     const inferenceMs=performance.now()-t
+    phase='decode'
     const output=outputs[meta.output]
     if(model==='det'){
      check(output.dims.length===4&&output.dims[0]===1&&output.dims[1]===1,'Detector output shape')
@@ -100,10 +108,11 @@ self.onmessage=async({data:m})=>{
    }
    result={lines}
   }
+  phase='release'
   const t=performance.now()
   await session.release();session=null
   const reply={type:'complete',...result,releaseMs:performance.now()-t,
-               resources:performance.getEntriesByType('resource').map(r=>r.name)}
+               resources:performance.getEntriesByType('resource').map(r=>r.name),allocationPolicy:policy}
   // The selected-region service transfers its owned RGB buffer into this
   // worker. Return it after detection for recognition; recognition does not
   // need to return pixels. Other diagnostic callers keep their old contract.
@@ -113,6 +122,8 @@ self.onmessage=async({data:m})=>{
   }else self.postMessage(reply)
  }catch(error){
   if(session){try{await session.release()}catch{}}
-  self.postMessage({type:'error',message:String(error?.stack??error)})
+  // JavaScriptCore's Error.stack may omit the exception name and message.
+  // Preserve those plus exact failing stage/shape even if release also fails.
+  self.postMessage({type:'error',message:[m?.model+' '+phase,JSON.stringify({shape,policy}),String(error?.name??'Error')+': '+String(error?.message??error),String(error?.stack??'')].join('\n')})
  }
 }
