@@ -53,4 +53,8 @@ setsid python3 -m http.server 8765 --bind 127.0.0.1 --directory "$root" >"$tmp/s
 server_pid=$!
 setsid "$chrome" --headless=new --no-sandbox --disable-dev-shm-usage --disable-background-networking --disable-extensions --no-first-run --user-data-dir="$tmp/chrome" --remote-debugging-port=9222 about:blank >"$tmp/chrome.log" 2>&1 &
 chrome_pid=$!
-node "$(dirname "$0")/run_wasm_cdp.mjs" http://127.0.0.1:8765/index.html "$report" browser "$chrome_pid" "${3:-staged-per-scan}"
+if [[ "${3:-}" == production-comparison ]]; then
+  node "$(dirname "$0")/run-comparison-cdp.mjs" http://127.0.0.1:8765/index.html "$report"
+else
+  node "$(dirname "$0")/run_wasm_cdp.mjs" http://127.0.0.1:8765/index.html "$report" browser "$chrome_pid" "${3:-staged-per-scan}"
+fi
