@@ -53,8 +53,17 @@ self.onmessage=async({data:m})=>{
   check(['det','rec'].includes(model),'Invalid stage')
   const url=new URL(meta.file,import.meta.url)
   check(url.origin===self.location.origin,'Remote model forbidden')
-  session=await ort.InferenceSession.create(url.href,{executionProviders:['wasm'],graphOptimizationLevel:'all'})
-  self.postMessage({type:'initialized'})
+  // A disposable worker does not benefit from caching allocation patterns
+  // across scans. Keep the same graph and tensor shapes.
+  session=await ort.InferenceSession.create(url.href,{executionProviders:['wasm'],graphOptimizationLevel:'all',enableCpuMemArena:false,enableMemPattern:false})
+  if(m.waitForStart===true){
+   // Install the continuation before announcing readiness. A parent that
+   // cancels at initialization can terminate without racing an inference.
+   await new Promise(resolve=>{
+    self.onmessage=({data:command})=>{if(command?.type==='start')resolve()}
+    self.postMessage({type:'initialized'})
+   })
+  }else self.postMessage({type:'initialized'})
   const infer=async tensor=>{
    const input=new ort.Tensor('float32',tensor.data,tensor.dims)
    let outputs
