@@ -1,5 +1,6 @@
 import {Capacitor} from '@capacitor/core'
-import {boardScanDimensions,boardCropRect,enhanceBoardContrast,normalizeBoardLighting,separatedBoardRows,boardLineRasterDimensions,binarizeBoardAlternative,estimateBoardSkew,compactBoardRows} from './whiteboardImagePreparation.js'
+import {boardScanDimensions,boardCropRect,normalizeBoardLighting,separatedBoardRows,boardLineRasterDimensions,binarizeBoardAlternative,estimateBoardSkew,compactBoardRows} from './whiteboardImagePreparation.js'
+import {writeBoardContrastStrips} from './whiteboardContrastStrips.js'
 import {openBoardWorker} from './whiteboardWorker.js'
 import {boardReadCandidate,chooseBoardRead,needsBoardLineRead,isFragmentedBoardRead,choosePreparedBoardRead,needsExplicitBoardReview} from './whiteboardReadingOrder.js'
 
@@ -42,11 +43,11 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
     const blob=await new Promise((resolve,reject)=>source.toBlob(value=>value?resolve(value):reject(Error('Could not prepare the image for OCR.')),'image/png'))
     return new Uint8Array(await blob.arrayBuffer())
    }
-   if(enhanced){
-    const pixels=ctx.getImageData(0,0,width,height)
-    if(enhanceBoardContrast(pixels.data))ctx.putImageData(pixels,0,0)
-   }
+   if(enhanced)writeBoardContrastStrips(ctx,original)
    let bytes=await encode()
+   // The original ImageData is sufficient to reconstruct the full enhanced
+   // canvas for the next pass. Release its backing store during first OCR.
+   if(enhanced){canvas.width=0;canvas.height=0}
    check()
    const root=new URL(import.meta.env.BASE_URL+'ocr-v6/',document.baseURI).href
    worker=await openBoardWorker(root,{native,signal:controller.signal,onPhase:status,onProgress:progress})
@@ -63,6 +64,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
      const pixels=original||ctx.getImageData(0,0,width,height)
      original=null
      if(normalizeBoardLighting(pixels.data,width,height))normalized=pixels
+     if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
      ctx.putImageData(pixels,0,0)
      bytes=await encode()
      check()
