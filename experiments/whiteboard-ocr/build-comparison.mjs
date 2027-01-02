@@ -21,5 +21,6 @@ cpSync('node_modules/tesseract.js/dist/worker.min.js',resolve(out,'ocr-v6/worker
 cpSync('node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',resolve(out,'ocr-v6/eng.traineddata.gz'))
 cpSync(resolve(root,'wasm-dist'),resolve(out,'paddle'),{recursive:true})
 cpSync(resolve(root,'compare-production.mjs'),resolve(out,'compare-production.mjs'))
-writeFileSync(resolve(out,'index.html'),'<!doctype html><meta charset="utf-8"><title>Local OCR comparison</title><p id="status">Ready</p><script type="module">import {compareCorpus} from "./compare-production.mjs";window.runComparison=()=>compareCorpus({onStatus:s=>document.querySelector("#status").textContent=s})</script>')
+cpSync(resolve(root,'candidate-scan-entry.mjs'),resolve(out,'candidate-scan-entry.mjs'))
+writeFileSync(resolve(out,'index.html'),'<!doctype html><meta charset="utf-8"><title>Local OCR comparison</title><p id="status">Ready</p><script type="module">import {compareCorpus,runAdapterIntegration} from "./compare-production.mjs";window.runAdapterIntegration=runAdapterIntegration;window.runComparison=()=>compareCorpus({onStatus:s=>document.querySelector("#status").textContent=s})</script>')
 writeFileSync(resolve(out,'baseline.json'),JSON.stringify({version:'2.16.44',build:'f8d84972df52191d89927745c44592e5a18c8666',pins},null,2))
