@@ -1,6 +1,7 @@
 import {useState} from 'react'
 import {supabase} from './supabase'
-import {inspectProgramFile,validateReviewedProgram,normalizeReviewedProgram,normalizeProgramAuthor} from './importedPrograms.js'
+import {normalizeReviewedProgram,normalizeProgramAuthor} from './importedPrograms.js'
+import {prepareProgramFileImport,reviewImport} from './workoutImport.js'
 
 const SHOW_FIRST=40
 const templateText=[
@@ -25,7 +26,7 @@ export default function ProgramUpload({session,displayName,onSaved,onClose}){
     if(!file)return
     setBusy(true);setError('');setParsed(null);setReviewed(false);setStatus('')
     try{
-      const result=await inspectProgramFile(file,{
+      const {draft:result}=await prepareProgramFileImport(file,{
         name:title||file.name.replace(/\.(csv|xlsx)$/i,'').replace(/[_-]+/g,' '),
         defaultBasis
       })
@@ -57,9 +58,9 @@ export default function ProgramUpload({session,displayName,onSaved,onClose}){
     if(!session?.user?.id||!parsed||busy||!reviewed)return
     const authorName=normalizeProgramAuthor(author)
     if(!authorName){setError('Enter a program author name, not an email address.');return}
-    const invalid=validateReviewedProgram({...parsed,name:title})
-    if(!parsed.canSave||invalid.length){
-      setError(invalid[0]||'Resolve source formula or parsing errors before saving.')
+    const review=reviewImport('program',{...parsed,name:title},reviewed)
+    if(!review.canCommit){
+      setError(review.errors[0]||'Resolve source formula or parsing errors before saving.')
       return
     }
     setBusy(true);setError('');setStatus('Saving reviewed program…')
@@ -85,8 +86,8 @@ export default function ProgramUpload({session,displayName,onSaved,onClose}){
   }
   const weekList=parsed?.weeks||[]
   const problems=parsed?.issues||[]
-  const canSave=Boolean(parsed?.canSave)&&Boolean(normalizeProgramAuthor(author))&&
-    validateReviewedProgram({...parsed,name:title}).length===0
+  const review=reviewImport('program',{...parsed,name:title},reviewed)
+  const canSave=review.valid&&Boolean(normalizeProgramAuthor(author))
   return <section className="simple-card program-importer" aria-label="Upload a workout program">
     <div className="section-heading"><div><span className="card-label">IMPORT PROGRAM</span><h3>Excel / CSV → Trackable program</h3></div><button type="button" className="secondary-action" onClick={onClose}>Close</button></div>
     <p className="helper-text">Upload an .xlsx or .csv with Week, Day, Exercise, Sets, Reps and optional Percent, Basis (TM/1RM), Weight, and Notes columns. Your original file stays on your device; WorkSet saves only the reviewed workout plan.</p>
@@ -155,7 +156,7 @@ export default function ProgramUpload({session,displayName,onSaved,onClose}){
       </div>
       {!normalizeProgramAuthor(author)&&<p className="helper-text">Enter an author name (not an email address) before saving.</p>}
       {!canSave&&parsed.canSave&&<div className="program-import-issues" role="status">
-        {validateReviewedProgram({...parsed,name:title}).slice(0,8).map((item,i)=><p className="program-import-error" key={i}>{item}</p>)}
+        {review.errors.slice(0,8).map((item,i)=><p className="program-import-error" key={i}>{item}</p>)}
       </div>}
       {canSave?<label className="program-import-confirm"><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>
         <span>I reviewed the exercises, training weeks and weight formulas. Save this program privately.</span></label>:
