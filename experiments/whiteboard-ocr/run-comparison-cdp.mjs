@@ -59,6 +59,18 @@ try{
  }
  assert.equal(external.length,0);assert.equal(failed.length,0);assert.equal(auditErrors.length,0)
  assert.equal(workers.size,8,'Expected four Tesseract and four Paddle workers');assert.equal(detached.size,workers.size)
+ // Preserve the complete eight-worker comparison gate above; then exercise
+ // the isolated integration separately with the same request audit.
+ report.integration=await evalInPage('window.runAdapterIntegration()')
+ await sleep(1000);await Promise.all(tasks)
+ report.integrationAudit={external,failed,auditErrors,workers:workers.size,detached:detached.size}
+ assert.equal(report.integration.passed,true)
+ assert.equal(report.integration.candidateRequiresReview,true)
+ assert.equal(report.integration.fallbackRequiresReview,true)
+ assert.equal(report.integration.cancelled,true)
+ assert.equal(external.length,0);assert.equal(failed.length,0);assert.equal(auditErrors.length,0)
+ assert.equal(workers.size,11,'Expected two candidate workers and one actual fallback worker');assert.equal(detached.size,workers.size)
+ console.log(JSON.stringify({integration:report.integration,audit:report.integrationAudit},null,2))
 }finally{
  if(report)writeFileSync(output,JSON.stringify(report,null,2))
  socket.close()
