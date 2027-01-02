@@ -71,6 +71,17 @@ try{
  assert.equal(external.length,0);assert.equal(failed.length,0);assert.equal(auditErrors.length,0)
  assert.equal(workers.size,11,'Expected two candidate workers and one actual fallback worker');assert.equal(detached.size,workers.size)
  console.log(JSON.stringify({integration:report.integration,audit:report.integrationAudit},null,2))
+ // Independently compare the memory-optimized legacy implementation to
+ // the immutable production reference after all original checks pass.
+ report.boundedFallbackParity=await evalInPage('window.runBoundedFallbackParity('+JSON.stringify(report.rows)+')')
+ await sleep(1000);await Promise.all(tasks)
+ report.boundedFallbackAudit={external,failed,auditErrors,workers:workers.size,detached:detached.size}
+ assert.equal(report.boundedFallbackParity.passed,true)
+ assert.equal(report.boundedFallbackParity.rows.length,4)
+ assert.equal(external.length,0);assert.equal(failed.length,0);assert.equal(auditErrors.length,0)
+ assert.equal(workers.size,15,'Expected four additional bounded fallback workers')
+ assert.equal(detached.size,workers.size)
+ console.log(JSON.stringify({boundedFallbackParity:report.boundedFallbackParity,audit:report.boundedFallbackAudit},null,2))
 }finally{
  if(report)writeFileSync(output,JSON.stringify(report,null,2))
  socket.close()
