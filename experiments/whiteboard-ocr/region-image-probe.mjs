@@ -1,5 +1,6 @@
 // Full selected-region WASM validation, independent of tensor parity probe.
 import {arrange} from './region-pixels.mjs'
+import {extractSelectedRegions} from './region-review.mjs'
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const load=async(name,type='json')=>{
  const url=new URL(name,import.meta.url)
@@ -34,7 +35,7 @@ function verifyBoxes(actual,expected){
  }
  return Math.min(...overlaps)
 }
-export async function runRegionImages({repeats=5,signal,onStageInitialized,reviewMode=false}={}){
+export async function runRegionImages({repeats=5,signal,onStageInitialized,reviewMode=false,multiMode=false}={}){
  check(repeats===5,'Expected five complete selected-region scans')
  const start=performance.now(),manifest=await load('manifest.json'),dict=await load('dictionary.json')
  const {fixtures,mode,params}=await load('region-fixtures.json')
@@ -83,6 +84,45 @@ export async function runRegionImages({repeats=5,signal,onStageInitialized,revie
   }
   checkpoint()
   return {report,stage:{model,initMs,releaseMs}}
+ }
+ if(multiMode){
+  const fixture=await load('multi-region-fixture.json')
+  const board={width:fixture.width,height:fixture.height,rgb:new Uint8Array(await load(fixture.rgb,'arrayBuffer'))}
+  // Only the explicitly chosen rectangles and pixels enter inference.
+  const selected=extractSelectedRegions(board,fixture.regions.map(({id,x0,y0,x1,y1})=>({id,x0,y0,x1,y1})))
+  check(selected.length===3,'Missing selected regions')
+  for(let round=0;round<repeats;round++){
+   const cycleStart=performance.now(),stages=[],regions=[]
+   for(const im of selected){
+    checkpoint()
+    const expected=fixture.regions.find(r=>r.id===im.id)
+    let boxes,minIoU=null
+    if(expected.kind==='column'){
+     const det=await stage('det',im,round)
+     minIoU=verifyBoxes(det.report.boxes,expected.native_boxes)
+     boxes=det.report.boxes;stages.push(det.stage)
+     results.push({round,name:im.id,model:'det',inferenceMs:det.report.inferenceMs})
+    }else{
+     // Explicit manual annotation selection: bypass DB detection only for
+     // the selected glyph. Keep raw CTC output; never infer a missing result.
+     boxes=[{quad:[[0,0],[im.width-1,0],[im.width-1,im.height-1],[0,im.height-1]],detector_confidence:null}]
+    }
+    const rec=await stage('rec',im,round,boxes)
+    stages.push(rec.stage)
+    const text=arrange(rec.report.lines)
+    check(text.toUpperCase()===expected.reference.toUpperCase(),'Selected region transcript mismatch: '+im.id+' '+text)
+    check(JSON.stringify(text.match(/\d+(?:[.,]\d+)?/g)??[])===JSON.stringify(expected.reference.match(/\d+(?:[.,]\d+)?/g)??[]),'Selected region numeric mismatch')
+    results.push(...rec.report.lines.map((l,i)=>({round,name:im.id+'-line-'+i,model:'rec',inferenceMs:l.inferenceMs,text:l.text})))
+    regions.push({id:im.id,kind:expected.kind,text,reference:expected.reference,minIoU,lines:rec.report.lines.length,requiresReview:true})
+   }
+   cycles.push({round,stages,initMs:stages.reduce((n,s)=>n+s.initMs,0),elapsedMs:performance.now()-cycleStart})
+   imageResults.push({round,regions,exactText:true,exactNumericSequence:true,requiresReview:true})
+  }
+  status.textContent='Passed explicit column and annotation selection'
+  return {passed:true,coldInitMs:metadataInitMs+cycles[0].initMs,results,cycles,metadataInitMs,
+   sessionPolicy:'worker-region-multi',phases,workerStages:cycles.reduce((n,c)=>n+c.stages.length,0),imageResults,
+   scope:'synthetic printed board with explicit column and isolated glyph selections; not automatic annotation recovery',
+   userAgent:navigator.userAgent,resources:[...resources,...performance.getEntriesByType('resource').map(r=>r.name)]}
  }
  for(let round=0;round<repeats;round++){
   checkpoint()
