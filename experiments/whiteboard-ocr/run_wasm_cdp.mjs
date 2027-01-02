@@ -18,7 +18,8 @@ let id=0
 const pending=new Map(),external=[],failed=[],requests=new Map()
 const allowed=new URL(url).origin
 const cancelPolicy=policy==='worker-region-images-cancel'
-const reviewPolicy=policy==='worker-region-review'
+const prototypePolicy=policy==='worker-region-prototype'
+const reviewPolicy=policy==='worker-region-review'||prototypePolicy
 const annotationPolicy=policy==='worker-region-annotations'
 const multiPolicy=policy==='worker-region-multi'||annotationPolicy
 const imagePolicy=policy==='worker-region-images'||cancelPolicy||reviewPolicy||multiPolicy
@@ -61,7 +62,7 @@ const evaluate=async expression=>{
 }
 const samples=[]
 let missedSamples=0
-assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel','worker-region-review','worker-region-multi','worker-region-annotations'].includes(policy),'Unknown session policy')
+assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel','worker-region-review','worker-region-multi','worker-region-annotations','worker-region-prototype'].includes(policy),'Unknown session policy')
 if(platform==='browser')assert.ok(Number(rootPid)>0,'Missing Chromium root PID')
 function sample(){
  try{
@@ -166,6 +167,7 @@ try{
   assert.equal(result.imageResults.length,5)
   assert.equal(new Set(result.imageResults.map(r=>r.name)).size,2)
   if(reviewPolicy)assert.ok(result.imageResults.every(r=>r.reviewedLines===3&&r.allRequireReview&&r.layout.requiresConfirmation),'Missing dual-reading review')
+  if(prototypePolicy)assert.ok(result.imageResults.every(r=>r.editResetsReview&&r.localPreviewOnly),'Prototype review safeguards failed')
   assert.ok(result.imageResults.every(r=>r.exactText&&r.exactNumericSequence&&r.lines===3&&r.minIoU>=.75),'Full image accuracy or geometry failed')
  }
  assert.equal(result.sessionPolicy,policy)
