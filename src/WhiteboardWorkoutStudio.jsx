@@ -50,7 +50,10 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
   const saved=pasteMode?readOfflineState(user.id,previewKey)?.importSource:null
   return typeof saved==='string'?saved.slice(0,8000):''
  })
- const [pastedText,setPastedText]=useState(importSource),[pasteError,setPasteError]=useState('')
+ const [pastedText,setPastedText]=useState(()=>{
+  const saved=pasteMode?readOfflineState(user.id,previewKey)?.pasteInput:null
+  return typeof saved==='string'?saved.slice(0,8000):importSource
+ }),[pasteError,setPasteError]=useState('')
  const [photo,setPhoto]=useState(null),[photoUrl,setPhotoUrl]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState(null)
  const [message,setMessage]=useState(''),[rows,setRows]=useState([]),[reports,setReports]=useState([]),[reporting,setReporting]=useState(null),[reason,setReason]=useState(''),[loading,setLoading]=useState(false)
  const scanRef=useRef(null),revision=useRef(0),lock=useRef(false),mounted=useRef(true)
@@ -61,7 +64,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  const [crop,setCrop]=useState(fullCrop),progressRef=useRef(null)
  useEffect(()=>{if(busy!=='scan')return;const frame=requestAnimationFrame(()=>progressRef.current?.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'}));return()=>cancelAnimationFrame(frame)},[busy])
  const ownerRef=useRef(user.id);ownerRef.current=user.id
- useEffect(()=>{if(!editingRow)writeOfflineState(user.id,previewKey,pasteMode?{...draft,importSource}:draft)},[user.id,draft,previewKey,pasteMode,importSource,editingRow])
+ useEffect(()=>{if(!editingRow)writeOfflineState(user.id,previewKey,pasteMode?{...draft,importSource,pasteInput:pastedText}:draft)},[user.id,draft,previewKey,pasteMode,importSource,pastedText,editingRow])
  useEffect(()=>{if(busyRef)busyRef.current=Boolean(busy);return()=>{if(busyRef)busyRef.current=false}},[busyRef,busy])
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;scanRef.current?.abort();revision.current++}},[])
  useEffect(()=>{setComparePhoto(false);setCrop(fullCrop());if(!photo){setPhotoUrl('');return}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url)},[photo])
