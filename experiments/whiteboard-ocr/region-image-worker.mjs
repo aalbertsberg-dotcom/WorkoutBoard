@@ -21,12 +21,34 @@ function decode(data,dims,dict){
  }
  return {text,confidence:count?sum/count:0}
 }
+// The photo path uses the exact pinned WorkSet crop/resize functions, but
+// its decoder and canvas live only in the disposable detector worker.
+async function preparePhoto({file,crop:selection}){
+ const {boardCropRect,boardScanDimensions}=await import('./board-image-preparation.mjs')
+ const bitmap=await createImageBitmap(file)
+ let canvas
+ try{
+  const region=boardCropRect(bitmap.width,bitmap.height,selection)
+  const size=boardScanDimensions(region.width,region.height,{enhanced:true})
+  canvas=new OffscreenCanvas(size.width,size.height)
+  const ctx=canvas.getContext('2d',{willReadFrequently:true})
+  check(ctx,'Worker photo processing unavailable')
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,size.width,size.height)
+  ctx.drawImage(bitmap,region.x,region.y,region.width,region.height,0,0,size.width,size.height)
+  const rgba=ctx.getImageData(0,0,size.width,size.height).data
+  const rgb=new Uint8Array(size.width*size.height*3)
+  for(let i=0,j=0;j<rgb.length;i+=4,j+=3){rgb[j]=rgba[i];rgb[j+1]=rgba[i+1];rgb[j+2]=rgba[i+2]}
+  return {...size,rgb}
+ }finally{bitmap.close();if(canvas){canvas.width=0;canvas.height=0}}
+}
 let used=false
 self.onmessage=async({data:m})=>{
  let session
  try{
   check(!used,'One model per worker');used=true
-  const {model,meta,im,params,mode,boxes,dictionary,cropMode='axis'}=m
+  const {model,meta,params,mode,boxes,dictionary,cropMode='axis'}=m
+  check(!m.photo||model==='det','Only detector may prepare a photo')
+  const im=m.photo?await preparePhoto(m.photo):m.im
   check(['axis','rectified','review'].includes(cropMode),'Unsupported diagnostic crop mode')
   check(['det','rec'].includes(model),'Invalid stage')
   const url=new URL(meta.file,import.meta.url)
@@ -77,7 +99,7 @@ self.onmessage=async({data:m})=>{
   // worker. Return it after detection for recognition; recognition does not
   // need to return pixels. Other diagnostic callers keep their old contract.
   if(model==='det'&&m.returnRaster===true){
-   reply.rgb=im.rgb
+   reply.rgb=im.rgb;reply.width=im.width;reply.height=im.height
    self.postMessage(reply,[im.rgb.buffer])
   }else self.postMessage(reply)
  }catch(error){
