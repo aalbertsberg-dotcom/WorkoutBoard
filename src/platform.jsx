@@ -1184,7 +1184,6 @@ export function PlanPage({
   const programByKey = useMemo(() => Object.fromEntries(allPrograms.map(p=>[p.key,p])),[allPrograms])
   const preview = sharedPreview || programByKey[previewKey] || allPrograms[0]
   const previewLibraryRow=!sharedPreview&&preview?.kind==='custom'?library.find(row=>row.id===preview.id):null
-  const previewEditable=trackingReady&&!programRefreshing&&canEditImportedProgram(previewLibraryRow,session.user.id,tracking)
   const calculationByKey=useMemo(()=>Object.fromEntries(allPrograms.map(p=>[p.key,programCalculationBasis(p,makePlannedFromArchive)])),[allPrograms])
   const previewCalculation=sharedPreview?programCalculationBasis(sharedPreview):calculationByKey[preview?.key]||programCalculationBasis(preview,makePlannedFromArchive)
   const previewRunnable = Boolean(preview?.getWeek)
@@ -1200,6 +1199,7 @@ export function PlanPage({
   const cacheKey='plan-data:'+start
   const [calendarLoading,setCalendarLoading]=useState(true)
   const [programRefreshing,setProgramRefreshing]=useState(true)
+  const previewEditable=trackingReady&&!programRefreshing&&canEditImportedProgram(previewLibraryRow,session.user.id,tracking)
   const shownPlanKey=useRef(null),confirmedCalendarKey=useRef(null)
   const [calendarReadError,setCalendarReadError]=useState('')
 
