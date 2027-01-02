@@ -197,3 +197,48 @@ export async function runRegionImagesWithCancellation(){
  return {...report,sessionPolicy:'worker-region-images-cancel',
   cancellations,workerStages:report.workerStages+3,totalElapsedMs:performance.now()-started}
 }
+
+
+// Exercise the actual local review interface with the same public fixtures.
+export async function runRegionPrototype(){
+ const {mountReviewPrototype}=await import('./region-prototype-ui.mjs')
+ const {fixtures}=await load('region-fixtures.json')
+ const cycles=[],results=[],imageResults=[],resources=[]
+ let coldInitMs=0
+ for(let round=0;round<5;round++){
+  const t=performance.now(),f=fixtures[round%fixtures.length],root=document.createElement('div')
+  document.body.append(root)
+  try{
+   const ui=mountReviewPrototype(root)
+   ui.loadRaster({width:f.width,height:f.height,rgb:new Uint8Array(await load(f.rgb,'arrayBuffer'))})
+   await ui.run()
+   const report=ui.getReport()
+   check(report?.regions?.length===1&&report.requiresReview,'Prototype scan did not finish')
+   const r=report.regions[0],minIoU=verifyBoxes(r.lines,f.native_boxes)
+   check(r.text.toUpperCase()===f.reference.toUpperCase()&&r.alternate.toUpperCase()===f.reference.toUpperCase(),'Prototype OCR mismatch')
+   const previewButton=[...root.querySelectorAll('button')].find(b=>b.textContent==='Preview reviewed text')
+   const confirmation=root.querySelector('input[type=checkbox]'),editor=root.querySelector('textarea')
+   check(previewButton?.disabled&&confirmation&&!confirmation.checked&&editor&&!ui.getPreview(),'Unreviewed preview enabled')
+   confirmation.click()
+   check(!previewButton.disabled&&ui.getPreview()?.workoutText===r.text,'Explicit review did not enable preview')
+   editor.value=r.text+'\nNOTE';editor.dispatchEvent(new Event('input',{bubbles:true}))
+   check(previewButton.disabled&&!confirmation.checked&&!ui.getPreview(),'Editing retained review')
+   editor.value=r.text;editor.dispatchEvent(new Event('input',{bubbles:true}));confirmation.click();previewButton.click()
+   check(ui.getPreview()?.workoutText===r.text&&ui.getPreview()?.localPreviewOnly,'Reviewed preview mismatch')
+   results.push({round,name:f.name,model:'det',inferenceMs:r.detInferenceMs})
+   for(const [i,l] of r.lines.entries()){
+    check(l.review.requiresReview&&l.review.axis.text===l.text,'Raw line review lost')
+    results.push({round,name:f.name+'-line-'+i,model:'rec',inferenceMs:l.inferenceMs,text:l.text},
+     {round,name:f.name+'-alternate-'+i,model:'rec',inferenceMs:l.alternateInferenceMs,text:l.review.rectified.text})
+   }
+   const initMs=report.stages.reduce((n,s)=>n+s.initMs,0)
+   if(round===0)coldInitMs=performance.now()-t
+   cycles.push({round,stages:report.stages,initMs,elapsedMs:performance.now()-t})
+   resources.push(...report.resources)
+   imageResults.push({name:f.name,text:r.text,reference:f.reference,minIoU,lines:r.lines.length,exactText:true,exactNumericSequence:true,reviewedLines:r.lines.length,allRequireReview:true,layout:r.layout,editResetsReview:true,localPreviewOnly:true})
+  }finally{root.remove()}
+ }
+ return {passed:true,sessionPolicy:'worker-region-prototype',coldInitMs,results,cycles,workerStages:10,imageResults,
+  scope:'actual local prototype UI with printed public fixtures, not real-photo or production acceptance',userAgent:navigator.userAgent,
+  resources:[...resources,...performance.getEntriesByType('resource').map(r=>r.name)]}
+}
