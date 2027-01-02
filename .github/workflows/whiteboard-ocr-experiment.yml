@@ -242,7 +242,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        policy: [staged-per-scan, worker-region-images]
+        policy: [staged-per-scan, worker-region-images, worker-region-prototype]
     needs: [onnx-export, selected-region]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -260,7 +260,7 @@ jobs:
           name: workset-isolated-onnx-probe
           path: experiments/whiteboard-ocr/wasm-dist
       - uses: actions/download-artifact@v4
-        if: matrix.policy == 'worker-region-images'
+        if: matrix.policy == 'worker-region-images' || matrix.policy == 'worker-region-prototype'
         with:
           name: workset-selected-region-fixtures
           path: experiments/whiteboard-ocr/wasm-dist
