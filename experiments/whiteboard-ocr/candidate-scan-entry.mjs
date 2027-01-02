@@ -20,9 +20,10 @@ export async function recognizeCandidate(file,{signal,crop,onPhase=()=>{},onProg
   im={...size,rgb}
  }finally{bitmap.close();if(canvas)canvas.width=canvas.height=0}
  check(signal);onProgress(0)
- const report=await scanSelectedBoard(im,[fullRegion(im)],{signal,timeoutMs:90000,
+ const report=await scanSelectedBoard(im,[fullRegion(im)],{signal,timeoutMs:90000,consumeFullRegion:true,
   onPhase:p=>onPhase(p.model==='det'?'Detecting handwriting':'Reading handwriting'),
   onProgress:p=>onProgress(Math.round(p.completed/p.total*100))})
+ im=null
  check(signal)
  onDiagnostic(report)
  const r=report.regions[0],confidence=r.lines.length?100*r.lines.reduce((n,l)=>n+l.confidence,0)/r.lines.length:0
