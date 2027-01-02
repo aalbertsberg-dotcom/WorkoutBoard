@@ -242,7 +242,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        policy: [staged-per-scan, worker-region-images, worker-region-prototype]
+        policy: [staged-per-scan, worker-region-images, worker-region-prototype, worker-native-adapter]
     needs: [onnx-export, selected-region]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -260,7 +260,7 @@ jobs:
           name: workset-isolated-onnx-probe
           path: experiments/whiteboard-ocr/wasm-dist
       - uses: actions/download-artifact@v4
-        if: matrix.policy == 'worker-region-images' || matrix.policy == 'worker-region-prototype'
+        if: matrix.policy != 'staged-per-scan'
         with:
           name: workset-selected-region-fixtures
           path: experiments/whiteboard-ocr/wasm-dist
@@ -273,8 +273,17 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_workset_native_validation_only
         run: |
           npm run build:native
-          mkdir -p dist/onnx-probe
-          cp -a experiments/whiteboard-ocr/wasm-dist/. dist/onnx-probe/
+          if [ "${{ matrix.policy }}" = worker-native-adapter ]; then
+            node experiments/whiteboard-ocr/build-comparison.mjs
+            mkdir -p dist/adapter-probe
+            cp -a experiments/whiteboard-ocr/comparison-dist/. dist/adapter-probe/
+            # Native fallback uses the existing packaged /ocr-v6 assets, not a
+            # second copy or alternate engine build.
+            rm -rf dist/adapter-probe/ocr-v6
+          else
+            mkdir -p dist/onnx-probe
+            cp -a experiments/whiteboard-ocr/wasm-dist/. dist/onnx-probe/
+          fi
           npx cap add android
           npx cap sync android
           node scripts/prepare-android-native.mjs
@@ -288,8 +297,12 @@ jobs:
           from pathlib import Path
           import zipfile
           with zipfile.ZipFile('android/app/build/outputs/apk/debug/app-debug.apk') as apk:
-              for p in Path('dist/onnx-probe').iterdir():
-                  assert apk.read('assets/public/onnx-probe/'+p.name)==p.read_bytes(),p.name
+              roots=[p for p in (Path('dist/onnx-probe'),Path('dist/adapter-probe')) if p.is_dir()]
+              assert len(roots)==1
+              for p in roots[0].rglob('*'):
+                  if p.is_file():
+                      rel=p.relative_to('dist').as_posix()
+                      assert apk.read('assets/public/'+rel)==p.read_bytes(),rel
           PY
       - name: Install emulator runtime libraries
         run: |
