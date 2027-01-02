@@ -25,7 +25,7 @@ try{
 }finally{rmSync(baselineSource)}
 // Build the actual editor separately so native memory probes do not load
 // React or the editor during their measured scanner cycles.
-await build({configFile:false,base:'/',esbuild:{jsx:'automatic'},plugins:[{
+await build({configFile:false,base:'/',define:{'process.env.NODE_ENV':JSON.stringify('production')},esbuild:{jsx:'automatic'},plugins:[{
  name:'offline-studio-no-backend',
  enforce:'pre',
  resolveId(id){if(/^\.\/supabase(?:\.js)?$/.test(id))return '\0workset-probe-no-backend'},
