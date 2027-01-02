@@ -19,7 +19,8 @@ const pending=new Map(),external=[],failed=[],requests=new Map()
 const allowed=new URL(url).origin
 const cancelPolicy=policy==='worker-region-images-cancel'
 const reviewPolicy=policy==='worker-region-review'
-const multiPolicy=policy==='worker-region-multi'
+const annotationPolicy=policy==='worker-region-annotations'
+const multiPolicy=policy==='worker-region-multi'||annotationPolicy
 const imagePolicy=policy==='worker-region-images'||cancelPolicy||reviewPolicy||multiPolicy
 const workerPolicy=policy==='worker-staged-url'||imagePolicy
 const workerSessions=new Set(),detachedWorkers=new Set(),workerAuditErrors=[],workerAuditTasks=[]
@@ -60,7 +61,7 @@ const evaluate=async expression=>{
 }
 const samples=[]
 let missedSamples=0
-assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel','worker-region-review','worker-region-multi'].includes(policy),'Unknown session policy')
+assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel','worker-region-review','worker-region-multi','worker-region-annotations'].includes(policy),'Unknown session policy')
 if(platform==='browser')assert.ok(Number(rootPid)>0,'Missing Chromium root PID')
 function sample(){
  try{
@@ -154,6 +155,12 @@ try{
    assert.ok(r.regions.every(x=>x.requiresReview&&x.text.toUpperCase()===x.reference.toUpperCase()))
    assert.ok(r.regions.slice(0,2).every(x=>x.minIoU>=.75))
    assert.equal(r.regions[2].text,'7')
+   if(annotationPolicy){
+    assert.ok(Number.isFinite(r.annotationDetectionMs)&&r.annotationDetectionMs<=10000)
+    const a=r.regions[2].annotation
+    assert.equal(a.rawText,'7');assert.equal(a.possibleNumericResult,true)
+    assert.equal(a.requiresReview,true);assert.equal(a.applyToWorkout,false)
+   }
   }
  }else if(imagePolicy){
   assert.equal(result.imageResults.length,5)
