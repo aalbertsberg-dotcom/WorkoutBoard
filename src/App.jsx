@@ -1521,6 +1521,7 @@ function App() {
   const freeHubClosingRef=useRef(null)
   const freeHubBackPendingRef=useRef(false)
   const freeHubBusyRef=useRef(false)
+  const freeImportReturnRef=useRef(null)
   const setFreeWorkoutRoute=route=>{freeRouteRef.current=route;setFreeRoute(route)}
   const openFreeWorkoutRoute=initial=>{
     if(freeHubClosingRef.current||freeRouteRef.current||freeHubBackPendingRef.current)return
@@ -1565,7 +1566,12 @@ function App() {
     }
   }
   const smartStarting=useRef(false)
-  useEffect(()=>{setFreeWorkoutRoute(null);freeHubBackPendingRef.current=false},[session?.user?.id,activeTab])
+  useEffect(()=>{
+    const current=freeRouteRef.current,stored=window.history.state?.worksetFreeRoute
+    if(freeImportReturnRef.current?.owner!==session?.user?.id)freeImportReturnRef.current=null
+    if(!current||current.token!==stored?.token||window.history.state?.tab!==activeTab)setFreeWorkoutRoute(null)
+    freeHubBackPendingRef.current=false
+  },[session?.user?.id,activeTab])
   const [todayCompletedWorkouts,setTodayCompletedWorkouts] = useState([])
   const [completedDeletePrompt,setCompletedDeletePrompt] = useState(null)
   const [historyWorkoutId,setHistoryWorkoutId] = useState(null)
@@ -1632,6 +1638,17 @@ function App() {
     setImportRoute(target);setAppNavDepth(next.worksetDepth)
     setTrackFocus(null);setHistoryWorkoutId(null);setHistoryOpenedFromProgress(false)
     setWorkoutStartError('');setActiveTab(next.tab)
+    window.scrollTo({top:0,left:0,behavior:'auto'})
+  }
+  const openMoreFreeImportOptions=()=>{
+    const route=freeRouteRef.current,state=window.history.state||{},owner=session?.user?.id
+    if(!owner||route?.view!=='import'||activeTab==='me'||freeHubBusyRef.current||state.worksetFreeRoute?.token!==route.token)return
+    // Keep the actual overlay entry immediately below Settings Import.
+    // Only this live account/session may reopen that exact entry on Back.
+    freeImportReturnRef.current={owner,token:route.token,depth:route.depth}
+    const next=importNavigationState(state,owner,'options')
+    window.history.pushState(next,'',window.location.href)
+    setFreeWorkoutRoute(null);setImportRoute('options');setAppNavDepth(next.worksetDepth);setTrackFocus(null);setActiveTab('me')
     window.scrollTo({top:0,left:0,behavior:'auto'})
   }
   const navigateBack = () => {
@@ -1787,6 +1804,10 @@ function App() {
         const route=next?.worksetFreeRoute
         setFreeWorkoutRoute(route?.token===freeCurrent.token?route:null)
         if(route?.token===freeCurrent.token||!next?.worksetFreeWorkout)return
+      }
+      const returning=freeImportReturnRef.current,returnRoute=next?.worksetFreeRoute
+      if(returning&&returning.owner===importOwnerRef.current&&next?.worksetFreeWorkout&&returnRoute?.token===returning.token&&returnRoute.depth===returning.depth&&returnRoute.view==='import'&&next.tab==='today'&&!visibleWorkoutRef.current){
+        freeImportReturnRef.current=null;setActiveTab(next.tab);setAppNavDepth(Number(next.worksetDepth||0));setImportRoute(importRouteFor(next,importOwnerRef.current));setFreeWorkoutRoute(returnRoute);return
       }
       // Old forward entries or entries left under an activated workout
       // cannot reopen a closed hub or bypass the active-workout guard.
@@ -5490,7 +5511,7 @@ function App() {
         </section>
       </div></OverlayPortal>}
 
-      {freeRoute&&<OverlayPortal onDismiss={()=>{if(!freeHubBusyRef.current)closeFreeWorkout()}} onBack={backFreeWorkout}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={()=>{if(!freeHubBusyRef.current)closeFreeWorkout()}}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}>{freeRoute.view==='import'?<><button type="button" className="secondary-action workset-back-control" onClick={backFreeWorkout}>← Back</button><Suspense fallback={<p role="status">Opening import…</p>}><PastedWorkoutEditor key={session.user.id+':paste'} session={session} mode="paste" busyRef={freeHubBusyRef} onStart={input=>startReviewedWorkout(input,{source:'paste'})} startError={workoutStartError}/></Suspense></>:freeRoute.view==='generate'?<SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={backFreeWorkout} onManual={()=>closeFreeWorkout(()=>void startStandaloneWorkout('free'))}/>:<FreeWorkoutHub key={session.user.id} userId={session.user.id} route={freeRoute} busyRef={freeHubBusyRef} onBack={backFreeWorkout} onNavigate={navigateFreeWorkout} onGenerate={()=>navigateFreeWorkout('generate')} onBuild={()=>navigateFreeWorkout('build')} onManualBuild={()=>closeFreeWorkout(()=>void startStandaloneWorkout('free'))} onImport={()=>{setWorkoutStartError('');navigateFreeWorkout('import')}} onPublic={()=>closeFreeWorkout(()=>{setWhiteboardWorkoutSection('public');setWorkoutStartError('');navigateTo('whiteboard')})} onStart={startSmartWorkout}/> }</section></div></OverlayPortal>}
+      {freeRoute&&<OverlayPortal onDismiss={()=>{if(!freeHubBusyRef.current)closeFreeWorkout()}} onBack={backFreeWorkout}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={()=>{if(!freeHubBusyRef.current)closeFreeWorkout()}}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}>{freeRoute.view==='import'?<><button type="button" className="secondary-action workset-back-control" onClick={backFreeWorkout}>← Back</button><Suspense fallback={<p role="status">Opening import…</p>}><PastedWorkoutEditor key={session.user.id+':paste'} session={session} mode="paste" busyRef={freeHubBusyRef} onMoreImportOptions={activeTab==='today'?openMoreFreeImportOptions:null} onStart={input=>startReviewedWorkout(input,{source:'paste'})} startError={workoutStartError}/></Suspense></>:freeRoute.view==='generate'?<SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={backFreeWorkout} onManual={()=>closeFreeWorkout(()=>void startStandaloneWorkout('free'))}/>:<FreeWorkoutHub key={session.user.id} userId={session.user.id} route={freeRoute} busyRef={freeHubBusyRef} onBack={backFreeWorkout} onNavigate={navigateFreeWorkout} onGenerate={()=>navigateFreeWorkout('generate')} onBuild={()=>navigateFreeWorkout('build')} onManualBuild={()=>closeFreeWorkout(()=>void startStandaloneWorkout('free'))} onImport={()=>{setWorkoutStartError('');navigateFreeWorkout('import')}} onPublic={()=>closeFreeWorkout(()=>{setWhiteboardWorkoutSection('public');setWorkoutStartError('');navigateTo('whiteboard')})} onStart={startSmartWorkout}/> }</section></div></OverlayPortal>}
       {pendingWorkoutStart&&<OverlayPortal onDismiss={()=>setPendingWorkoutStart(null)}><div className="same-day-sheet-backdrop" onClick={()=>setPendingWorkoutStart(null)}>
         <section className="same-day-sheet" onClick={e=>e.stopPropagation()}>
           <span className="card-label">ANOTHER WORKOUT TODAY</span>
