@@ -39,10 +39,10 @@ function WhiteboardPhotoComparison({url,steps,onClose}){
 export default function WhiteboardWorkoutStudio(props){
  return <AccountWhiteboardWorkoutStudio key={props.session.user.id} {...props}/>
 }
-function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create',recognizePhoto=recognizeWhiteboard,mode='whiteboard',busyRef=null}){
+function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create',recognizePhoto=recognizeWhiteboard,mode='whiteboard',busyRef=null,onMoreImportOptions=null}){
  const pasteMode=mode==='paste',previewKey=pasteMode?PASTED_WORKOUT_PREVIEW_KEY:WHITEBOARD_PREVIEW_KEY
  const user=session.user,canShare=!pasteMode&&verified(user),admin=canShare&&isAdmin
- const [section,setSection]=useState(initialSection==='public'&&canShare?'public':'create')
+ const [section,setSection]=useState(initialSection==='mine'?'mine':initialSection==='public'&&canShare?'public':'create')
  const [draft,setDraft]=useState(()=>safeDraft(initialDraft)||safeDraft(readOfflineState(user.id,previewKey))||emptyWod()),[reviewed,setReviewed]=useState(false)
  const [importSource,setImportSource]=useState(()=>{
   const saved=pasteMode?readOfflineState(user.id,previewKey)?.importSource:null
@@ -278,6 +278,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    {validation.error&&<p id="wod-review-validation" className="wod-review-validation" aria-live="polite">Before reviewing: {validation.error}</p>}
    <label className="wod-review-check"><input type="checkbox" aria-describedby={validation.error?'wod-review-validation':undefined} checked={reviewed} disabled={Boolean(busy)||!validation.value} onChange={e=>setReviewed(e.target.checked)}/> I checked the workout and corrected the instructions.</label>
    <div className="wod-studio-actions"><button type="button" className="primary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('start')}>Start reviewed workout</button><button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('private')}>Save privately</button>{canShare&&<button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('pending')}>Submit for public review</button>}</div>
+   {onMoreImportOptions&&!photo&&!busy&&!scanSuggestion&&<button type="button" className="secondary-action" onClick={onMoreImportOptions}>More import options</button>}
    {!pasteMode&&!canShare&&<p className="helper-text">Verify your email to submit or browse community workouts. Private workouts remain available.</p>}
    
   </>:<>
