@@ -1115,6 +1115,9 @@ export function PlanPage({
   const [scheduleDay,setScheduleDay]=useState(0)
   const [scheduleBusy,setScheduleBusy]=useState(false)
   const [scheduleMessage,setScheduleMessage]=useState('')
+  const [previewScheduleOpen,setPreviewScheduleOpen]=useState(false)
+  const [previewScheduleDate,setPreviewScheduleDate]=useState(localDateKey())
+  const [previewScheduledKey,setPreviewScheduledKey]=useState('')
   const scheduleBusyRef=useRef(false)
   const [favorites,setFavorites] = useState(() => {
     const fromProfile=profile?.favorite_programs
@@ -1449,7 +1452,7 @@ export function PlanPage({
     setPreviewWeek(1)
     setPreviewDay(0)
     setExpandedPreviewDay(0)
-    setMaxPrompt(null);setMaxError('');setShareCode('');setShareLink('');setMessage('')
+    setMaxPrompt(null);setMaxError('');setShareCode('');setShareLink('');setMessage('');setPreviewScheduleOpen(false);setPreviewScheduledKey('')
     showPreview(key)
   }
 
@@ -1801,6 +1804,7 @@ export function PlanPage({
     setMessage(`${preview.name} · ${payload.title} added to ${scheduleDate}.`)
     await load()
     await onScheduleChanged?.()
+    return true
   }
 
   const submitScheduledProgram=async event=>{
@@ -1809,6 +1813,17 @@ export function PlanPage({
     scheduleBusyRef.current=true;setScheduleBusy(true);setMessage('');setScheduleMessage('')
     try{await scheduleProgramWorkout(scheduleProgram,scheduleWeek,scheduleDay,scheduleDate)}
     catch{setScheduleMessage('Could not schedule this workout. Check your connection and try again.')}
+    finally{scheduleBusyRef.current=false;setScheduleBusy(false)}
+  }
+
+  const previewScheduleKey=JSON.stringify([preview?.key,previewWeek,previewDay,previewScheduleDate])
+  const scheduleReviewedDay=async event=>{
+    event.preventDefault()
+    if(scheduleBusyRef.current||programRefreshing||!trackingReady||preview?.kind!=='custom'||!preview?.reviewed||!previewDays[previewDay]||!previewScheduleDate||previewScheduledKey===previewScheduleKey)return
+    scheduleBusyRef.current=true;setScheduleBusy(true);setMessage('')
+    try{
+      if(await scheduleProgramWorkout(preview,previewWeek,previewDay,previewScheduleDate))setPreviewScheduledKey(previewScheduleKey)
+    }catch{setMessage('Could not schedule this workout. Check your connection and try again.')}
     finally{scheduleBusyRef.current=false;setScheduleBusy(false)}
   }
 
@@ -2013,7 +2028,15 @@ export function PlanPage({
           </div>
         </section>}
         <div className="program-preview-actions">
-          {previewEditable&&<button type="button" className="secondary-action" onClick={()=>{setMessage('');setEditImportedRow(previewLibraryRow)}}>Edit imported program</button>}
+          {previewEditable&&<button type="button" className="secondary-action" disabled={scheduleBusy} onClick={()=>{setMessage('');setEditImportedRow(previewLibraryRow)}}>Edit imported program</button>}
+          {preview.kind==='custom'&&preview.reviewed&&previewDays[previewDay]&&<>
+            <button type="button" className="secondary-action" disabled={scheduleBusy||programRefreshing||!trackingReady} onClick={()=>setPreviewScheduleOpen(v=>!v)}>{previewScheduleOpen?'Close scheduling':'Schedule this workout day'}</button>
+            {previewScheduleOpen&&<form className="builder-card" aria-label="Schedule imported workout day" onSubmit={scheduleReviewedDay}>
+              <p className="helper-text">Add {previewDays[previewDay].title} to Plan without starting or tracking the entire program.</p>
+              <label>Workout date<input aria-label="Workout date" type="date" required disabled={scheduleBusy} value={previewScheduleDate} onChange={e=>setPreviewScheduleDate(e.target.value)}/></label>
+              <button type="submit" className="primary-action" disabled={scheduleBusy||programRefreshing||!trackingReady||!previewScheduleDate||previewScheduledKey===previewScheduleKey}>{scheduleBusy?'Scheduling…':previewScheduledKey===previewScheduleKey?'Added to schedule':'Add to schedule'}</button>
+            </form>}
+          </>}
           {sharedPreview?.reviewed&&<button type="button" className="primary-action" onClick={saveSharedImportedProgram}>Save shared copy to My Programs</button>}
           <button className="wide-button" onClick={()=>shareProgram(preview)}>Share program</button>
           {shareLink&&<div className="share-link-inline">
