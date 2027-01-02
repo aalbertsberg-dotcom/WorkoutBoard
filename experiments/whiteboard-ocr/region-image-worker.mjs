@@ -71,8 +71,15 @@ self.onmessage=async({data:m})=>{
   }
   const t=performance.now()
   await session.release();session=null
-  self.postMessage({type:'complete',...result,releaseMs:performance.now()-t,
-                    resources:performance.getEntriesByType('resource').map(r=>r.name)})
+  const reply={type:'complete',...result,releaseMs:performance.now()-t,
+               resources:performance.getEntriesByType('resource').map(r=>r.name)}
+  // The selected-region service transfers its owned RGB buffer into this
+  // worker. Return it after detection for recognition; recognition does not
+  // need to return pixels. Other diagnostic callers keep their old contract.
+  if(model==='det'&&m.returnRaster===true){
+   reply.rgb=im.rgb
+   self.postMessage(reply,[im.rgb.buffer])
+  }else self.postMessage(reply)
  }catch(error){
   if(session){try{await session.release()}catch{}}
   self.postMessage({type:'error',message:String(error?.stack??error)})
