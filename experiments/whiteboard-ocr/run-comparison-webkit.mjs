@@ -57,12 +57,21 @@ try{
  report.browser=await page.evaluate(()=>({userAgent:navigator.userAgent,offscreenCanvas:typeof OffscreenCanvas==='function',imageBitmap:typeof createImageBitmap==='function',wasm:typeof WebAssembly==='object'}))
  assert.ok(report.browser.offscreenCanvas&&report.browser.imageBitmap&&report.browser.wasm,'Required OCR browser capabilities unavailable')
  report.comparison=await page.evaluate(()=>window.runComparison())
+ console.log(JSON.stringify({summary:report.comparison.summary,failures:report.comparison.rows.filter(r=>!r.completed).map(r=>({sample:r.sample,engine:r.engine,error:r.error}))},null,2))
  assert.equal(report.comparison.rows.length,8)
  for(const engine of ['normal','enhanced','paddle-axis','paddle-rectified']){
   const s=report.comparison.summary[engine]
   assert.equal(s.samples,2);assert.equal(s.completed,2,engine+' failed')
   assert.equal(s.char_edits,0,engine+' text mismatch')
   assert.equal(s.exact_numeric_sequences,2,engine+' numeric mismatch')
+ }
+ for(const row of report.comparison.rows.filter(r=>r.engine==='paddle-axis')){
+  assert.equal(row.stages.length,2)
+  for(const stage of row.stages){
+   assert.equal(stage.allocationPolicy?.enableCpuMemArena,true,'WebKit arena path not exercised')
+   assert.equal(stage.allocationPolicy?.enableMemPattern,false,'Unexpected allocation cache')
+   assert.equal(stage.allocationPolicy?.graphOptimizationLevel,'all','Graph optimization drift')
+  }
  }
  report.integration=await page.evaluate(()=>window.runAdapterIntegration())
  for(const key of ['passed','candidateRequiresReview','fallbackRequiresReview','cancelled'])assert.equal(report.integration[key],true,key)
