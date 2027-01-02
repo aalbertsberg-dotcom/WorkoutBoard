@@ -1,5 +1,6 @@
 // Offline diagnostic only. Each engine sees the same complete selected region.
-import {recognizeProduction} from './production-scan.mjs'
+import {recognizeProduction,createWhiteboardScanAdapter} from './production-scan.mjs'
+import {recognizeCandidate} from './candidate-scan-entry.mjs'
 import {scanSelectedBoard,fullRegion} from './paddle/region-scan-service.mjs'
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const norm=s=>s.normalize('NFC').toLowerCase().trim().replace(/\s+/g,' ')
@@ -80,4 +81,29 @@ export async function compareCorpus({manifest='paddle/region-fixtures.json',synt
  return {scope:synthetic?'public printed fixtures':'private selected-region development corpus',
   timingNote:'Paddle axis and rectified are from one dual-reading scan; their elapsed time is shared, not additive.',
   rows,summary:Object.fromEntries(engines.map(engine=>[engine,summarize(rows.filter(r=>r.engine===engine))]))}
+}
+
+
+// Actual candidate and actual legacy fallback through the studio contract.
+export async function runAdapterIntegration(){
+ const {fixtures}=await asset('paddle/region-fixtures.json','json')
+ const f=fixtures[0],rgb=new Uint8Array(await asset('paddle/'+f.rgb,'arrayBuffer'))
+ const file=await rasterFile({width:f.width,height:f.height,rgb})
+ let legacyCalls=0,candidateLoads=0
+ const legacy=(...args)=>{legacyCalls++;return recognizeProduction(...args)}
+ const scan=createWhiteboardScanAdapter({legacy,enableCandidate:true,loadCandidate:async()=>{candidateLoads++;return recognizeCandidate}})
+ const actual=await scan(file,{enhanced:true,native:false})
+ check(actual.method==='paddle-axis-review'&&actual.requiresReview&&!actual.fallback,'Candidate not returned as explicit suggestion')
+ check(score(f.reference,actual.text).char_edits===0,'Candidate transcript mismatch')
+ check(candidateLoads===1&&legacyCalls===0,'Unexpected fallback or load')
+ const phases=[]
+ const fallback=createWhiteboardScanAdapter({legacy,enableCandidate:true,loadCandidate:async()=>{throw Error('Simulated unavailable candidate assets')}})
+ const backup=await fallback(file,{enhanced:true,native:false,onPhase:p=>phases.push(p)})
+ check(backup.fallback===true&&backup.requiresReview&&legacyCalls===1,'Fallback not preserved')
+ check(phases[0]==='Using existing OCR fallback'&&score(f.reference,backup.text).char_edits===0,'Fallback text or phase mismatch')
+ const abort=new AbortController();abort.abort()
+ let cancelled=false
+ try{await scan(file,{enhanced:true,signal:abort.signal})}catch(e){cancelled=/cancel/i.test(e.message)}
+ check(cancelled&&candidateLoads===1&&legacyCalls===1,'Cancelled scan loaded an engine')
+ return {passed:true,candidateMethod:actual.method,candidateRequiresReview:true,fallbackRequiresReview:true,legacyCalls,candidateLoads,cancelled}
 }
