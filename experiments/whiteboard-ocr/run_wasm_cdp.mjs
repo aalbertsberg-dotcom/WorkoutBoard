@@ -110,6 +110,27 @@ function sample(){
 }
 let interval,report
 try{
+ // Android's initial Capacitor document is not the OCR probe. Let its
+ // packaged startup scripts finish before navigating away; otherwise CDP
+ // records an intentional navigation abort as a failed OCR asset request.
+ // This readiness wait is outside the inference baseline. The complete
+ // probe navigation, every model/worker request and all existing assertions
+ // below are unchanged. No ERR_ABORTED exemptions or retries.
+ if(platform==='android'){
+  let stableSince=null
+  const deadline=Date.now()+30000
+  while(Date.now()<deadline){
+   let state
+   try{state=await evaluate("({origin:location.origin,ready:document.readyState,href:location.href})")}catch{}
+   if(state?.origin===allowed&&state.ready==='complete'){
+    stableSince??=Date.now()
+    if(Date.now()-stableSince>=1500)break
+   }else stableSince=null
+   await sleep(250)
+  }
+  assert.ok(stableSince!==null&&Date.now()-stableSince>=1500,'Initial Capacitor document did not settle before OCR navigation')
+  console.log('Initial Capacitor document settled; starting full OCR request audit')
+ }
  await send('Network.enable')
  await send('Network.setCacheDisabled',{cacheDisabled:true})
  await send('Page.enable')
