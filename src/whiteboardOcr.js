@@ -51,7 +51,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
    const root=new URL(import.meta.env.BASE_URL+'ocr-v6/',document.baseURI).href
    worker=await openBoardWorker(root,{native,signal:controller.signal,onPhase:status,onProgress:progress})
    check()
-   const first=boardReadCandidate(await worker.recognize(bytes,{sparse:enhanced,rotate:enhanced}),enhanced?'contrast-sparse':'normal-block')
+   const first=boardReadCandidate(await worker.recognize(bytes,{sparse:enhanced,rotate:enhanced,consumeImage:true}),enhanced?'contrast-sparse':'normal-block')
    bytes=null
    check()
    let second=null,lineRead=null,normalized=null,preprocessedRead=null,preparedLines=null,preparationAngle=0
@@ -67,7 +67,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
      bytes=await encode()
      check()
      progressFloor=50;progressSpan=25;progress(0)
-     second=boardReadCandidate(await worker.recognize(bytes,{sparse:!enhanced,rotate:true}),enhanced?'lighting-block':'lighting-sparse')
+     second=boardReadCandidate(await worker.recognize(bytes,{sparse:!enhanced,rotate:true,consumeImage:true}),enhanced?'lighting-block':'lighting-sparse')
      bytes=null;check()
     }catch(error){check();if(!first.text.trim())throw error}
    }
@@ -155,7 +155,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
       canvas.width=0;canvas.height=0
       check()
       progressFloor=85;progressSpan=10
-      preprocessedRead=boardReadCandidate(await worker.recognize(await encode(preparedCanvas),{sparse:false,rotate:false}),'binary-deskew-block')
+      preprocessedRead=boardReadCandidate(await worker.recognize(await encode(preparedCanvas),{sparse:false,rotate:false,consumeImage:true}),'binary-deskew-block')
       check()
       let preferred=choosePreparedBoardRead(selected,preprocessedRead)
       if(preferred!==selected){alternate=selected;selected=preferred}
