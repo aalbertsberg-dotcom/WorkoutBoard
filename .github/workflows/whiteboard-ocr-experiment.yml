@@ -240,6 +240,46 @@ jobs:
           path: experiments/whiteboard-ocr/results-production-comparison.json
           if-no-files-found: ignore
           retention-days: 7
+  webkit-scanner-compatibility:
+    needs: [onnx-export, selected-region]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-selected-region-fixtures
+          path: experiments/whiteboard-ocr/wasm-dist
+      - run: npm ci
+      - name: Install pinned WebKit test runner without modifying app dependencies
+        run: |
+          runner="$RUNNER_TEMP/workset-ocr-playwright"
+          npm install --prefix "$runner" --no-save --package-lock=false playwright@1.56.1
+          ln -s "$runner/node_modules/playwright" node_modules/playwright
+          ln -s "$runner/node_modules/playwright-core" node_modules/playwright-core
+          git diff --exit-code -- package-lock.json
+          node node_modules/playwright/cli.js install --with-deps webkit
+      - name: Build exact production reference and current candidate
+        run: node experiments/whiteboard-ocr/build-comparison.mjs
+      - name: Exercise actual scanner, fallback and reviewed editor in WebKit offline
+        run: |
+          sudo unshare --net -- bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --init-groups -- env HOME="$3" PATH="$4" node experiments/whiteboard-ocr/run-comparison-webkit.mjs experiments/whiteboard-ocr/comparison-dist experiments/whiteboard-ocr/results-webkit-comparison.json' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workset-public-webkit-scanner-comparison
+          path: experiments/whiteboard-ocr/results-webkit-comparison.json
+          if-no-files-found: ignore
+          retention-days: 7
   wasm-android:
     strategy:
       fail-fast: false
