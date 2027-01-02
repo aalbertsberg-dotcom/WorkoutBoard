@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useRef,useState} from 'react'
 import {supabase} from './supabase'
 import {normalizeReviewedProgram,normalizeProgramAuthor} from './importedPrograms.js'
 import {prepareProgramFileImport,reviewImport} from './workoutImport.js'
@@ -22,6 +22,7 @@ export default function ProgramUpload({session,displayName,onSaved,onClose,onMor
   const [error,setError]=useState('')
   const [reviewed,setReviewed]=useState(false)
   const [busy,setBusy]=useState(false)
+  const saving=useRef(false)
   const [status,setStatus]=useState('')
   const [expanded,setExpanded]=useState({})
   const inspect=async()=>{
@@ -57,7 +58,7 @@ export default function ProgramUpload({session,displayName,onSaved,onClose,onMor
     })
   }
   const save=async()=>{
-    if(!session?.user?.id||!parsed||busy||!reviewed)return
+    if(!session?.user?.id||!parsed||busy||saving.current||!reviewed)return
     const authorName=normalizeProgramAuthor(author)
     if(!authorName){setError('Enter a program author name, not an email address.');return}
     const review=reviewImport('program',{...parsed,name:title},reviewed)
@@ -65,7 +66,7 @@ export default function ProgramUpload({session,displayName,onSaved,onClose,onMor
       setError(review.errors[0]||'Resolve source formula or parsing errors before saving.')
       return
     }
-    setBusy(true);setError('');setStatus('Saving reviewed program…')
+    saving.current=true;setBusy(true);setError('');setStatus('Saving reviewed program…')
     try{
       if(editing){
         const row=await updateReviewedImportedProgram(supabase,{row:editingRow,owner:session.user.id,draft:parsed,title,author,reviewed})
@@ -90,7 +91,7 @@ export default function ProgramUpload({session,displayName,onSaved,onClose,onMor
       setStatus('Saved. You can now preview, track, schedule or share this program.')
       await onSaved?.(data)
     }catch(e){setError('Could not save program: '+(e?.message||'Unknown error'))}
-    finally{setBusy(false)}
+    finally{saving.current=false;setBusy(false)}
   }
   const weekList=parsed?.weeks||[]
   const problems=parsed?.issues||[]
