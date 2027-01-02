@@ -10,6 +10,7 @@ import {recognizeWhiteboard} from './whiteboardOcr.js'
 import {isUnreliableBoardRead} from './whiteboardReadingOrder.js'
 import {readOfflineState,writeOfflineState} from './offline.js'
 export const WHITEBOARD_PREVIEW_KEY='whiteboard-workout-preview-v1'
+export const PASTED_WORKOUT_PREVIEW_KEY='pasted-workout-preview-v1'
 const safeDraft=value=>value&&typeof value.title==='string'&&typeof value.steps==='string'&&WOD_FORMATS.includes(value.format)?{title:value.title.slice(0,100),steps:value.steps.slice(0,8000),format:value.format,minutes:String(value.minutes??'').slice(0,4)}:null
 const fullCrop=()=>({left:0,right:0,top:0,bottom:0})
 const shortFilename=name=>String(name||'Photo').length>48?String(name).slice(0,30)+'…'+String(name).slice(-12):String(name||'Photo')
@@ -38,10 +39,12 @@ function WhiteboardPhotoComparison({url,steps,onClose}){
 export default function WhiteboardWorkoutStudio(props){
  return <AccountWhiteboardWorkoutStudio key={props.session.user.id} {...props}/>
 }
-function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create',recognizePhoto=recognizeWhiteboard}){
- const user=session.user,canShare=verified(user),admin=canShare&&isAdmin
+function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create',recognizePhoto=recognizeWhiteboard,mode='whiteboard',busyRef=null}){
+ const pasteMode=mode==='paste',previewKey=pasteMode?PASTED_WORKOUT_PREVIEW_KEY:WHITEBOARD_PREVIEW_KEY
+ const user=session.user,canShare=!pasteMode&&verified(user),admin=canShare&&isAdmin
  const [section,setSection]=useState(initialSection==='public'&&canShare?'public':'create')
- const [draft,setDraft]=useState(()=>safeDraft(initialDraft)||safeDraft(readOfflineState(user.id,WHITEBOARD_PREVIEW_KEY))||emptyWod()),[reviewed,setReviewed]=useState(false)
+ const [draft,setDraft]=useState(()=>safeDraft(initialDraft)||safeDraft(readOfflineState(user.id,previewKey))||emptyWod()),[reviewed,setReviewed]=useState(false)
+ const [pastedText,setPastedText]=useState(''),[pasteError,setPasteError]=useState('')
  const [photo,setPhoto]=useState(null),[photoUrl,setPhotoUrl]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState(null)
  const [message,setMessage]=useState(''),[rows,setRows]=useState([]),[reports,setReports]=useState([]),[reporting,setReporting]=useState(null),[reason,setReason]=useState(''),[loading,setLoading]=useState(false)
  const scanRef=useRef(null),revision=useRef(0),lock=useRef(false),mounted=useRef(true)
@@ -52,7 +55,8 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  const [crop,setCrop]=useState(fullCrop),progressRef=useRef(null)
  useEffect(()=>{if(busy!=='scan')return;const frame=requestAnimationFrame(()=>progressRef.current?.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'}));return()=>cancelAnimationFrame(frame)},[busy])
  const ownerRef=useRef(user.id);ownerRef.current=user.id
- useEffect(()=>{writeOfflineState(user.id,WHITEBOARD_PREVIEW_KEY,draft)},[user.id,draft])
+ useEffect(()=>{writeOfflineState(user.id,previewKey,draft)},[user.id,draft,previewKey])
+ useEffect(()=>{if(busyRef)busyRef.current=Boolean(busy);return()=>{if(busyRef)busyRef.current=false}},[busyRef,busy])
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;scanRef.current?.abort();revision.current++}},[])
  useEffect(()=>{setComparePhoto(false);setCrop(fullCrop());if(!photo){setPhotoUrl('');return}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url)},[photo])
  useEffect(()=>{
@@ -103,6 +107,17 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  useEffect(()=>{setMessage('');if(section==='create'){revision.current++;setRows([]);setReports([]);setLoading(false)}else void load(section)},[section,user.id,admin])
  useEffect(()=>{const changed=e=>{if(e.detail?.userId===user.id&&section==='public')void load('public')};window.addEventListener('workset:block-changed',changed);return()=>window.removeEventListener('workset:block-changed',changed)},[section,user.id])
  const change=(key,value)=>{editRevision.current++;setDraft(v=>({...v,[key]:value}));setReviewed(false);if(!scanRef.current)setMessage('')}
+ const importPastedText=async()=>{
+  if(lock.current||!pastedText.trim())return
+  lock.current=true;setPasteError('')
+  try{
+   const proposal=prepareWorkoutTextImport(pastedText,{source:'paste',intent:'planned',title:'Imported workout'})
+   if((draft.steps.trim()||draft.title.trim()||draft.format!=='Other'||draft.minutes)&&!await confirmWorkset('Replace the current editable preview? Saved workouts remain unchanged.',{title:'Import workout',confirmLabel:'Replace preview',danger:false}))return
+   if(!mounted.current)return
+   editRevision.current++;setDraft(proposal.draft);setReviewed(false);setMessage('Review and correct the workout before starting or saving.')
+  }catch(e){setPasteError(e?.message||'Could not prepare workout text.')}
+  finally{lock.current=false}
+ }
  const selectPhoto=file=>{
   scanRef.current?.abort();setScanSuggestion(null);setScanAlternative(null);setReviewed(false);setProgress(null);setPhase('');setScanNotice('')
   if(file&&(!/^image\/(?:jpeg|png|webp)$/i.test(file.type)||file.size>12*1024*1024)){setPhoto(null);setMessage('Choose a JPG, PNG or WebP photo up to 12 MB. If your camera saves HEIC, export it as JPG.');return}
@@ -223,10 +238,16 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
   }finally{lock.current=false}
  }
  const validation=reviewImport('workout',draft,reviewed)
- return <section ref={studioRef} className="simple-card wod-studio" aria-label="Whiteboard workouts">
-  <h2>Whiteboard workouts</h2>
-  <div className="wod-studio-tabs" role="group" aria-label="Workout views">{[['create','Scan / Create'],['mine','My workouts'],...(canShare?[['public','Public workouts']]:[]),...(admin?[['review','Review queue']]:[])].map(([key,label])=><button type="button" key={key} className={'secondary-action'+(section===key?' active':'')} aria-pressed={section===key} disabled={Boolean(busy)} onClick={()=>setSection(key)}>{label}</button>)}</div>
+ return <section ref={studioRef} className="simple-card wod-studio" aria-label={pasteMode?"Import workout":"Whiteboard workouts"}>
+  <h2>{pasteMode?"Import workout":"Whiteboard workouts"}</h2>
+  {!pasteMode&&<div className="wod-studio-tabs" role="group" aria-label="Workout views">{[['create','Scan / Create'],['mine','My workouts'],...(canShare?[['public','Public workouts']]:[]),...(admin?[['review','Review queue']]:[])].map(([key,label])=><button type="button" key={key} className={'secondary-action'+(section===key?' active':'')} aria-pressed={section===key} disabled={Boolean(busy)} onClick={()=>setSection(key)}>{label}</button>)}</div>}
   {section==='create'?<>
+   {pasteMode?<>
+    <p className="helper-text">Paste a planned workout to review, start or save privately. Completed results are not automatically logged here.</p>
+    <label>Paste workout text<textarea aria-label="Paste workout text" rows={6} maxLength={8000} value={pastedText} disabled={Boolean(busy)} onChange={e=>{setPastedText(e.target.value);setPasteError('');setReviewed(false)}} placeholder="Paste your workout instructions"/></label>
+    <button type="button" className="primary-action" disabled={Boolean(busy)||!pastedText.trim()} onClick={()=>void importPastedText()}>Review import</button>
+    {pasteError&&<p role="alert">{pasteError}</p>}
+   </>:<>
    <p className="helper-text">Take or choose a photo of the whiteboard, or create a workout manually. Photo text recognition runs on your device. Your unsaved text stays on this device for recovery; only reviewed workouts can be saved to your library.</p>
    <div className="wod-photo-inputs">
     <label className="wod-photo-picker"><span>Choose photo</span><input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose whiteboard photo" disabled={Boolean(busy)} onChange={pickPhoto}/></label>
@@ -240,6 +261,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    {photo&&<p className="helper-text">Enhanced scan compares readings with different lighting and layout preparation. Review the photo and every exercise, repetition and wrapped line. Handwriting may still be incorrect.</p>}
    {busy==='scan'&&<div ref={progressRef} className="wod-scan-progress"><p role="status">{phase||'Preparing recognition'}{progress!=null?' · '+progress+'%':'…'}</p><progress aria-label="Photo text recognition" {...(progress==null?{}:{value:progress})} max="100"/></div>}
    {scanNotice&&busy!=='scan'&&<p role="status" className="status-message wod-scan-notice">{scanNotice}</p>}
+   </>}
    <div className="wod-preview-heading"><h3>Editable workout preview</h3><button type="button" className="secondary-action" disabled={Boolean(busy)||(!draft.title&&!draft.steps&&!draft.minutes&&draft.format==='Other'&&!photo)} onClick={()=>void clearPreview()}>Clear preview</button></div>
    {scanAlternative&&!busy&&<details className="simple-card" aria-label="Alternate OCR reading"><summary>Compare alternate transcription</summary><p className="helper-text">A second reading may recognize different characters. Neither reading is guaranteed correct.</p><pre className="wod-scan-transcription">{scanAlternative.steps}</pre><button type="button" className="secondary-action" onClick={()=>{setScanSuggestion(scanAlternative);setScanAlternative(null);setReviewed(false);setScanNotice('Alternate transcription is separate from your current instructions. Apply it only after comparing the photo.')}}>Review alternate transcription</button></details>}
    {scanSuggestion&&<section className="simple-card" aria-label="Separate scan transcription"><strong>New photo transcription</strong><p className="helper-text">Your manual instructions have not changed.</p><pre className="wod-scan-transcription">{scanSuggestion.steps}</pre><div className="wod-studio-actions"><button type="button" className="secondary-action" onClick={()=>void applyScanSuggestion()}>Use scan transcription</button><button type="button" className="secondary-action" onClick={()=>{setScanSuggestion(null);setScanNotice('Manual instructions kept.')}}>Keep manual instructions</button></div></section>}
@@ -251,7 +273,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    {validation.error&&<p id="wod-review-validation" className="wod-review-validation" aria-live="polite">Before reviewing: {validation.error}</p>}
    <label className="wod-review-check"><input type="checkbox" aria-describedby={validation.error?'wod-review-validation':undefined} checked={reviewed} disabled={Boolean(busy)||!validation.value} onChange={e=>setReviewed(e.target.checked)}/> I checked the workout and corrected the instructions.</label>
    <div className="wod-studio-actions"><button type="button" className="primary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('start')}>Start reviewed workout</button><button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('private')}>Save privately</button>{canShare&&<button type="button" className="secondary-action" disabled={!reviewed||!validation.value||Boolean(busy)} onClick={()=>run('pending')}>Submit for public review</button>}</div>
-   {!canShare&&<p className="helper-text">Verify your email to submit or browse community workouts. Private workouts remain available.</p>}
+   {!pasteMode&&!canShare&&<p className="helper-text">Verify your email to submit or browse community workouts. Private workouts remain available.</p>}
    
   </>:<>
    <div className="wod-studio-actions"><button type="button" className="secondary-action" disabled={Boolean(busy)||loading} onClick={()=>load(section)}>Refresh</button></div>
