@@ -17,7 +17,7 @@ export function importRouteFor(state,owner){
 export function importNavigationState(state,owner,target){
  if(!owner||!Object.hasOwn(routes,target))throw Error('Invalid import destination.')
  const destination=routes[target]
- const {worksetFreeWorkout,worksetFreeRoute,planPreviewKey,worksetImportRoute,...rest}=state||{}
+ const {worksetFreeWorkout,worksetFreeRoute,planPreviewKey,worksetImportRoute,worksetWorkout,todayOverlay,worksetExerciseHelp,...rest}=state||{}
  return {...rest,worksetApp:true,tab:destination.tab,progressSection:'Overview',
   worksetDepth:Math.max(0,Number(rest.worksetDepth)||0)+1,
   meView:destination.meView||'home',meTrack:null,meParent:false,meSettingsParent:false,meUpdatesParent:false,meFromProgress:false,meInbox:null,
