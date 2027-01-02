@@ -178,7 +178,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        policy: [worker-region-images, worker-region-images-cancel, worker-region-review, worker-region-multi]
+        policy: [worker-region-images, worker-region-images-cancel, worker-region-review, worker-region-multi, worker-region-annotations]
     needs: [onnx-export, selected-region]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
