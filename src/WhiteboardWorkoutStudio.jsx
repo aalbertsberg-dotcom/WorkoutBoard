@@ -44,7 +44,11 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  const user=session.user,canShare=!pasteMode&&verified(user),admin=canShare&&isAdmin
  const [section,setSection]=useState(initialSection==='public'&&canShare?'public':'create')
  const [draft,setDraft]=useState(()=>safeDraft(initialDraft)||safeDraft(readOfflineState(user.id,previewKey))||emptyWod()),[reviewed,setReviewed]=useState(false)
- const [pastedText,setPastedText]=useState(''),[pasteError,setPasteError]=useState('')
+ const [importSource,setImportSource]=useState(()=>{
+  const saved=pasteMode?readOfflineState(user.id,previewKey)?.importSource:null
+  return typeof saved==='string'?saved.slice(0,8000):''
+ })
+ const [pastedText,setPastedText]=useState(importSource),[pasteError,setPasteError]=useState('')
  const [photo,setPhoto]=useState(null),[photoUrl,setPhotoUrl]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState(null)
  const [message,setMessage]=useState(''),[rows,setRows]=useState([]),[reports,setReports]=useState([]),[reporting,setReporting]=useState(null),[reason,setReason]=useState(''),[loading,setLoading]=useState(false)
  const scanRef=useRef(null),revision=useRef(0),lock=useRef(false),mounted=useRef(true)
@@ -55,7 +59,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  const [crop,setCrop]=useState(fullCrop),progressRef=useRef(null)
  useEffect(()=>{if(busy!=='scan')return;const frame=requestAnimationFrame(()=>progressRef.current?.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'}));return()=>cancelAnimationFrame(frame)},[busy])
  const ownerRef=useRef(user.id);ownerRef.current=user.id
- useEffect(()=>{writeOfflineState(user.id,previewKey,draft)},[user.id,draft,previewKey])
+ useEffect(()=>{writeOfflineState(user.id,previewKey,pasteMode?{...draft,importSource}:draft)},[user.id,draft,previewKey,pasteMode,importSource])
  useEffect(()=>{if(busyRef)busyRef.current=Boolean(busy);return()=>{if(busyRef)busyRef.current=false}},[busyRef,busy])
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;scanRef.current?.abort();revision.current++}},[])
  useEffect(()=>{setComparePhoto(false);setCrop(fullCrop());if(!photo){setPhotoUrl('');return}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url)},[photo])
@@ -114,7 +118,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    const proposal=prepareWorkoutTextImport(pastedText,{source:'paste',intent:'planned',title:'Imported workout'})
    if((draft.steps.trim()||draft.title.trim()||draft.format!=='Other'||draft.minutes)&&!await confirmWorkset('Replace the current editable preview? Saved workouts remain unchanged.',{title:'Import workout',confirmLabel:'Replace preview',danger:false}))return
    if(!mounted.current)return
-   editRevision.current++;setDraft(proposal.draft);setReviewed(false);setMessage('Review and correct the workout before starting or saving.')
+   editRevision.current++;setImportSource(proposal.source.text);setDraft(proposal.draft);setReviewed(false);setMessage('Review and correct the workout before starting or saving.')
   }catch(e){setPasteError(e?.message||'Could not prepare workout text.')}
   finally{lock.current=false}
  }
@@ -234,7 +238,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
   try{
    if(!await confirmWorkset('Clear the unsaved workout preview and selected photo? Saved workouts will not change.',{title:'Clear workout preview',confirmLabel:'Clear preview'}))return
    if(!mounted.current)return
-   editRevision.current++;setDraft(emptyWod());selectPhoto(null);setReviewed(false)
+   editRevision.current++;setDraft(emptyWod());selectPhoto(null);setReviewed(false);if(pasteMode){setPastedText('');setImportSource('');setPasteError('')}
   }finally{lock.current=false}
  }
  const validation=reviewImport('workout',draft,reviewed)
@@ -247,6 +251,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
     <label>Paste workout text<textarea aria-label="Paste workout text" rows={6} maxLength={8000} value={pastedText} disabled={Boolean(busy)} onChange={e=>{setPastedText(e.target.value);setPasteError('');setReviewed(false)}} placeholder="Paste your workout instructions"/></label>
     <button type="button" className="primary-action" disabled={Boolean(busy)||!pastedText.trim()} onClick={()=>void importPastedText()}>Review import</button>
     {pasteError&&<p role="alert">{pasteError}</p>}
+    {importSource&&<details className="simple-card"><summary>Original imported text</summary><pre className="wod-scan-transcription">{importSource}</pre></details>}
    </>:<>
    <p className="helper-text">Take or choose a photo of the whiteboard, or create a workout manually. Photo text recognition runs on your device. Your unsaved text stays on this device for recovery; only reviewed workouts can be saved to your library.</p>
    <div className="wod-photo-inputs">
@@ -268,7 +273,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    <label>Workout name<input aria-label="Workout name" maxLength={100} disabled={Boolean(busy)&&busy!=='scan'} value={draft.title} onChange={e=>change('title',e.target.value)} placeholder="Name your workout"/></label>
    <div className="builder-two"><label>Workout format<select aria-label="Workout format" value={draft.format} disabled={Boolean(busy)&&busy!=='scan'} onChange={e=>change('format',e.target.value)}>{WOD_FORMATS.map(format=><option key={format}>{format}</option>)}</select></label><label>Duration (minutes, optional)<input type="number" min="1" max="240" aria-label="Workout duration" disabled={Boolean(busy)&&busy!=='scan'} value={draft.minutes} onChange={e=>change('minutes',e.target.value)}/></label></div>
    <div className="wod-instructions-heading"><label htmlFor="wod-workout-instructions">Workout instructions (one per line)</label>{photoUrl&&<button type="button" className="secondary-action" onClick={()=>setComparePhoto(true)}>Compare photo</button>}</div><textarea id="wod-workout-instructions" aria-label="Workout instructions" rows={8} maxLength={8000} disabled={Boolean(busy)&&busy!=='scan'} value={draft.steps} onChange={e=>change('steps',e.target.value)} placeholder="Type your workout instructions here" spellCheck={false}/>
-   <p className="helper-text">Check movements, loads, time caps, distances and repetitions. Format and duration are suggestions; ambiguous values may be left blank. The scanner may misread handwriting. Results are logged through the existing workout timer and Conditioning result fields.</p>
+   <p className="helper-text">Check movements, loads, time caps, distances and repetitions. Format and duration are suggestions; ambiguous values may be left blank. {!pasteMode&&'The scanner may misread handwriting. '}Results are logged through the existing workout timer and Conditioning result fields.</p>
    {validation.value&&<div className="wod-confirm-preview" aria-label="Workout preview"><WorkoutSummary row={validation.value}/></div>}
    {validation.error&&<p id="wod-review-validation" className="wod-review-validation" aria-live="polite">Before reviewing: {validation.error}</p>}
    <label className="wod-review-check"><input type="checkbox" aria-describedby={validation.error?'wod-review-validation':undefined} checked={reviewed} disabled={Boolean(busy)||!validation.value} onChange={e=>setReviewed(e.target.checked)}/> I checked the workout and corrected the instructions.</label>
