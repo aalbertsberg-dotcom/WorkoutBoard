@@ -4718,3 +4718,63 @@ test('Manage imports edits the same reviewed private program without creating an
  expect(writes[0].patch.plan.weeks[0].days[0].exercises[0].imported.weight).toBe(130)
  expect(errors).toEqual([])
 })
+
+
+test('Manage imports edits only the existing private workout and preserves the unrelated scan draft',async({page})=>{
+ await signedIn(page)
+ const id='00000000-0000-4000-8000-000000000813',created='2026-12-31T12:00:00Z'
+ let row={id,user_id:userId,title:'Private workout',format:'AMRAP',minutes:8,steps:['10 squats'],status:'private',created_at:created,reviewed_at:null}
+ const pending={...row,id:'00000000-0000-4000-8000-000000000814',title:'Submitted workout',status:'pending'}
+ const writes=[],errors=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ await page.route(/\/rest\/v1\/workset_wod_templates(?:\?|$)/,async route=>{
+  const req=route.request(),params=new URL(req.url()).searchParams
+  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+  if(req.method()==='PATCH'){
+   expect(params.get('id')).toBe('eq.'+id)
+   expect(params.get('user_id')).toBe('eq.'+userId)
+   expect(params.get('status')).toBe('eq.private')
+   expect(params.get('steps')).toBe('eq.{"10 squats"}')
+   expect(params.get('title')).toBe('eq.Private workout')
+   const patch=req.postDataJSON();writes.push({method:'PATCH',patch})
+   row={...row,...patch}
+   return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(row)})
+  }
+  if(req.method()!=='GET')writes.push({method:req.method()})
+  return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify([row,pending])})
+ })
+ await page.getByRole('button',{name:'Board',exact:true}).click()
+ await page.getByRole('button',{name:'Workouts',exact:true}).click()
+ const studio=page.getByRole('region',{name:'Whiteboard workouts',exact:true})
+ await studio.getByLabel('Workout name').fill('Unrelated scan draft')
+ await studio.getByLabel('Workout instructions').fill('20 rows')
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ await page.locator('[data-settings-destination="settings-import"]').click()
+ await page.getByRole('region',{name:'Import options'}).getByRole('button',{name:/^Saved workouts & whiteboard scans/}).click()
+ await expect(studio.getByRole('button',{name:'Edit saved workout',exact:true})).toHaveCount(1)
+ await studio.getByRole('button',{name:'Edit saved workout',exact:true}).click()
+ await expect(studio.getByRole('heading',{name:'Edit saved workout'})).toBeVisible()
+ const save=studio.getByRole('button',{name:'Save workout changes'})
+ const review=studio.getByRole('checkbox',{name:/I checked the workout/})
+ await expect(studio.getByLabel('Workout instructions')).toHaveValue('10 squats')
+ await expect(studio.getByRole('button',{name:'Submit for public review'})).toHaveCount(0)
+ await expect(studio.getByRole('button',{name:'Start reviewed workout'})).toHaveCount(0)
+ await expect(save).toBeDisabled()
+ await studio.getByLabel('Workout name').fill('Corrected workout')
+ await review.check()
+ await studio.getByLabel('Workout instructions').fill('12 squats')
+ await expect(save).toBeDisabled()
+ await review.check();await save.click()
+ await expect(studio.getByRole('status')).toContainText('Workout updated')
+ await expect(save).toBeDisabled()
+ await studio.getByRole('button',{name:'← My workouts'}).click()
+ await expect(studio.getByText('Corrected workout',{exact:true})).toBeVisible()
+ await expect(studio.getByText('Submitted workout',{exact:true})).toBeVisible()
+ await studio.getByRole('button',{name:'Scan / Create',exact:true}).click()
+ await expect(studio.getByLabel('Workout name')).toHaveValue('Unrelated scan draft')
+ await expect(studio.getByLabel('Workout instructions')).toHaveValue('20 rows')
+ expect(writes).toEqual([{method:'PATCH',patch:{title:'Corrected workout',format:'AMRAP',minutes:8,steps:['12 squats']}}])
+ expect(errors).toEqual([])
+})
