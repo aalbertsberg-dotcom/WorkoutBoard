@@ -66,7 +66,7 @@ export function suggestColumns(boxes,width,height){
 }
 // Explicitly selected non-overlapping regions; independent scans preserve
 // column order. Half-open integer rectangles avoid boundary duplication.
-export function extractSelectedRegions(im,regions){
+export function extractSelectedRegions(im,regions,{consumeFullRegion=false}={}){
  check(im&&Number.isInteger(im.width)&&Number.isInteger(im.height)&&im.width>0&&im.height>0&&Math.max(im.width,im.height)<=2200&&im.rgb instanceof Uint8Array&&im.rgb.length===im.width*im.height*3,'Invalid source raster')
  check(Array.isArray(regions)&&regions.length>=1&&regions.length<=8,'Select one to eight regions')
  const ids=new Set()
@@ -75,7 +75,12 @@ export function extractSelectedRegions(im,regions){
   check(typeof id==='string'&&id.length>0&&!ids.has(id),'Invalid region identity');ids.add(id)
   check([x0,y0,x1,y1].every(Number.isInteger)&&x0>=0&&y0>=0&&x1<=im.width&&y1<=im.height&&x1>x0&&y1>y0,'Invalid region coordinates')
   check(!regions.slice(0,i).some(p=>Math.min(p.x1,x1)>Math.max(p.x0,x0)&&Math.min(p.y1,y1)>Math.max(p.y0,y0)),'Overlapping selected regions')
-  const width=x1-x0,height=y1-y0,rgb=new Uint8Array(width*height*3)
+  const width=x1-x0,height=y1-y0
+  // Only a caller-owned, complete single raster may be consumed. Default
+  // callers (including the review screen) keep their original pixels.
+  if(consumeFullRegion&&regions.length===1&&x0===0&&y0===0&&width===im.width&&height===im.height)
+   return {id,x0,y0,x1,y1,width,height,rgb:im.rgb}
+  const rgb=new Uint8Array(width*height*3)
   for(let y=0;y<height;y++)rgb.set(im.rgb.subarray(((y0+y)*im.width+x0)*3,((y0+y)*im.width+x1)*3),y*width*3)
   return {id,x0,y0,x1,y1,width,height,rgb}
  })
