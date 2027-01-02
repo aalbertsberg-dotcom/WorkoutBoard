@@ -184,3 +184,17 @@ export async function runBoundedFallbackParity(referenceRows){
  }
  return {passed:true,rows}
 }
+
+
+// End-to-end actual editor, using the same candidate and adapter tested above.
+export async function runStudioIntegration(){
+ const {runStudioProbe}=await import('./studio-probe.mjs')
+ const {fixtures}=await asset('paddle/region-fixtures.json','json')
+ const f=fixtures[0]
+ const file=await rasterFile({width:f.width,height:f.height,rgb:new Uint8Array(await asset('paddle/'+f.rgb,'arrayBuffer'))})
+ let legacyCalls=0,candidateLoads=0
+ const scan=createWhiteboardScanAdapter({legacy:(...args)=>{legacyCalls++;return recognizeBoundedFallback(...args)},enableCandidate:true,loadCandidate:async()=>{candidateLoads++;return recognizeCandidate}})
+ const report=await runStudioProbe({file,reference:f.reference,scan})
+ check(candidateLoads===1&&legacyCalls===0,'Editor did not use actual candidate')
+ return {...report,candidateLoads,legacyCalls}
+}
