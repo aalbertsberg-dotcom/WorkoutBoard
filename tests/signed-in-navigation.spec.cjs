@@ -4669,3 +4669,52 @@ test('Settings Import routes into existing editors and returns to the actual sou
  await expect(page.locator('[data-settings-destination="settings-import"]')).toBeVisible()
  expect(writes).toEqual([]);expect(errors).toEqual([])
 })
+
+
+test('Manage imports edits the same reviewed private program without creating another record',async({page})=>{
+ const errors=[],writes=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ await signedIn(page)
+ const id='00000000-0000-4000-8000-000000000812'
+ let row={id,owner_user_id:userId,name:'Imported correction test',description:'Private imported program',visibility:'private',status:'active',source_type:'manual',created_at:'2026-12-30T10:00:00Z',updated_at:'2026-12-31T12:00:00Z',weeks_count:1,plan:{schema_version:1,reviewed:true,import_source:'spreadsheet',author_name:'Test Author',source_format:'csv',source_file:'test.csv',weeks:[{week:1,days:[{title:'Day 1',exercises:[{name:'Squat',prescription:'3x5 @ 100 lb',note:'',imported:{sets:3,reps:'5',pct:null,weight:100,tm_offset:0,basis:null,maxLift:''}}]}]}]}}
+ await page.route(/\/rest\/v1\/program_library(?:\?|$)/,async route=>{
+  const req=route.request(),params=new URL(req.url()).searchParams
+  const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+  if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers});return}
+  if(req.method()==='PATCH'){
+   expect(params.get('id')).toBe('eq.'+id)
+   expect(params.get('owner_user_id')).toBe('eq.'+userId)
+   expect(params.get('updated_at')).toBe('eq.'+row.updated_at)
+   const patch=req.postDataJSON()
+   writes.push({method:'PATCH',patch})
+   row={...row,...patch}
+  }else if(req.method()!=='GET'){writes.push({method:req.method()})}
+  await route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify((req.headers().accept||'').includes('application/vnd.pgrst.object+json')?row:[row])})
+ })
+ await page.getByRole('button',{name:'Me',exact:true}).click()
+ await page.getByRole('button',{name:/Settings & Account/}).click()
+ await page.locator('[data-settings-destination="settings-import"]').click()
+ await page.getByRole('region',{name:'Import options'}).getByRole('button',{name:/^Imported days & programs/}).click()
+ await page.getByRole('button',{name:'Imported correction test',exact:true}).click()
+ const preview=page.locator('.program-preview-modal')
+ await preview.getByRole('button',{name:'Edit imported program',exact:true}).click()
+ const editor=preview.getByRole('region',{name:'Edit imported program'})
+ await expect(editor.getByRole('button',{name:'Save program changes'})).toBeDisabled()
+ await editor.getByLabel('Program name',{exact:true}).fill('Corrected program')
+ await editor.getByText('Week 1 · 1 workout',{exact:true}).click()
+ await editor.getByLabel('Workout day name').fill('Revised day')
+ await editor.getByLabel('Fixed lb').fill('125')
+ const review=editor.getByRole('checkbox')
+ await review.check()
+ await editor.getByLabel('Fixed lb').fill('130')
+ await expect(review).not.toBeChecked()
+ await review.check()
+ await editor.getByRole('button',{name:'Save program changes'}).click()
+ await expect(preview.getByRole('heading',{name:'Corrected program',exact:true})).toBeVisible()
+ await expect(editor).toHaveCount(0)
+ expect(writes).toHaveLength(1)
+ expect(writes[0].method).toBe('PATCH')
+ expect(writes[0].patch.plan.weeks[0].days[0].title).toBe('Revised day')
+ expect(writes[0].patch.plan.weeks[0].days[0].exercises[0].imported.weight).toBe(130)
+ expect(errors).toEqual([])
+})
