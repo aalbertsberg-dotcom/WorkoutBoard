@@ -208,8 +208,9 @@ export async function runRegionPrototype(){
  for(let round=0;round<5;round++){
   const t=performance.now(),f=fixtures[round%fixtures.length],root=document.createElement('div')
   document.body.append(root)
+  let ui
   try{
-   const ui=mountReviewPrototype(root)
+   ui=mountReviewPrototype(root)
    ui.loadRaster({width:f.width,height:f.height,rgb:new Uint8Array(await load(f.rgb,'arrayBuffer'))})
    await ui.run()
    const report=ui.getReport()
@@ -236,7 +237,13 @@ export async function runRegionPrototype(){
    cycles.push({round,stages:report.stages,initMs,elapsedMs:performance.now()-t})
    resources.push(...report.resources)
    imageResults.push({name:f.name,text:r.text,reference:f.reference,minIoU,lines:r.lines.length,exactText:true,exactNumericSequence:true,reviewedLines:r.lines.length,allRequireReview:true,layout:r.layout,editResetsReview:true,localPreviewOnly:true})
-  }finally{root.remove()}
+  }finally{
+   const canvas=root.querySelector('canvas')
+   try{
+    ui?.dispose()
+    if(ui)check(canvas?.width===0&&canvas?.height===0&&!ui.getReport()&&!ui.getState()&&root.childNodes.length===0,'Review screen retained resources after close')
+   }finally{root.remove()}
+  }
  }
  return {passed:true,sessionPolicy:'worker-region-prototype',coldInitMs,results,cycles,workerStages:10,imageResults,
   scope:'actual local prototype UI with printed public fixtures, not real-photo or production acceptance',userAgent:navigator.userAgent,
