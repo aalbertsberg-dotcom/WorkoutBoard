@@ -3,3 +3,6 @@ paddle2onnx==2.1.0
 # Paddle2ONNX 2.1.0 requires ONNX >=1.16.1, <=1.17.0.
 onnx==1.17.0
 onnxruntime==1.23.2
+
+# Explicit DB polygon offset dependency for the isolated image-to-text reference.
+pyclipper==1.3.0.post6

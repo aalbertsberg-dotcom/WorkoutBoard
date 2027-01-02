@@ -1,4 +1,4 @@
-name: WorkSet isolated PaddleOCR prototype
+name: WorkSet handwriting OCR validation
 on:
   pull_request:
     paths:
@@ -94,11 +94,65 @@ jobs:
           path: experiments/whiteboard-ocr/wasm-dist/
           if-no-files-found: error
           retention-days: 7
+  selected-region:
+    needs: onnx-export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: experiments/whiteboard-ocr
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - name: Prepare pinned reference dependencies and public models
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt -r onnx-requirements.txt
+          .venv/bin/python -m pip check
+          .venv/bin/python prepare_models.py --models Models
+      - name: Compare converted selected-region image pipeline with native Paddle offline
+        run: |
+          set -euo pipefail
+          probe_home="$(mktemp -d "$RUNNER_TEMP/workset-region-home.XXXXXX")"
+          offline=(sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env HOME="$probe_home" XDG_CACHE_HOME="$probe_home/.cache" "$PWD/.venv/bin/python")
+          "${offline[@]}" -m unittest -v test_selected_region_onnx.py
+          "${offline[@]}" selected_region_onnx.py --models Models --converted wasm-dist --synthetic --out results-selected-region.json
+      - name: Generate independent public RGB and reference tensors offline
+        run: |
+          set -euo pipefail
+          probe_home="$(mktemp -d "$RUNNER_TEMP/workset-region-fixtures.XXXXXX")"
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- env HOME="$probe_home" XDG_CACHE_HOME="$probe_home/.cache" "$PWD/.venv/bin/python" prepare_region_fixtures.py --models Models --out wasm-dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workset-selected-region-fixtures
+          path: |
+            experiments/whiteboard-ocr/wasm-dist/region-fixtures.json
+            experiments/whiteboard-ocr/wasm-dist/multi-region-fixture.json
+            experiments/whiteboard-ocr/wasm-dist/scan-settings.json
+            experiments/whiteboard-ocr/wasm-dist/synthetic-*.bin
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain selected-region synthetic comparison even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workset-selected-region-synthetic
+          path: experiments/whiteboard-ocr/results-selected-region.json
+          if-no-files-found: ignore
+          retention-days: 7
   wasm-browser:
     strategy:
       fail-fast: false
       matrix:
-        policy: [resident, resident-no-arena, resident-no-pattern, resident-basic-graph, resident-url-model, resident-combined]
+        # All six resident variants failed the unchanged PSS limit in run 53192754677.
+        # Validate the replacement lifecycle, not rejected runtime candidates.
+        policy: [worker-staged-url]
     needs: onnx-export
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -121,12 +175,123 @@ jobs:
           path: experiments/whiteboard-ocr/results-wasm-browser.json
           if-no-files-found: ignore
           retention-days: 7
+  wasm-browser-images:
+    strategy:
+      fail-fast: false
+      matrix:
+        policy: [worker-region-images, worker-region-images-cancel, worker-region-review, worker-region-multi, worker-region-annotations, worker-region-prototype]
+    needs: [onnx-export, selected-region]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-selected-region-fixtures
+          path: experiments/whiteboard-ocr/wasm-dist
+      - name: Compare JavaScript pixel and DB geometry to independent CPU references
+        run: sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- "$(command -v node)" experiments/whiteboard-ocr/verify-region-pixels.mjs experiments/whiteboard-ocr/wasm-dist
+      - name: Actual Chromium full selected-region image OCR with unchanged memory limit
+        run: |
+          sudo unshare --net -- bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --init-groups -- env HOME="$3" PATH="$4" bash experiments/whiteboard-ocr/run_browser_offline.sh experiments/whiteboard-ocr/wasm-dist experiments/whiteboard-ocr/results-wasm-images.json "$5"' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH" "${{ matrix.policy }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workset-wasm-browser-images-${{ matrix.policy }}-diagnostics
+          path: experiments/whiteboard-ocr/results-wasm-images.json
+          if-no-files-found: ignore
+          retention-days: 7
+  production-scanner-comparison:
+    needs: [onnx-export, selected-region]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-selected-region-fixtures
+          path: experiments/whiteboard-ocr/wasm-dist
+      - run: npm ci
+      - name: Build pinned production scanner and isolated comparison
+        run: node experiments/whiteboard-ocr/build-comparison.mjs
+      - name: Compare normal enhanced and Paddle on the same public pixels offline
+        run: |
+          sudo unshare --net -- bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --init-groups -- env HOME="$3" PATH="$4" bash experiments/whiteboard-ocr/run_browser_offline.sh experiments/whiteboard-ocr/comparison-dist experiments/whiteboard-ocr/results-production-comparison.json production-comparison' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workset-public-production-scanner-comparison
+          path: experiments/whiteboard-ocr/results-production-comparison.json
+          if-no-files-found: ignore
+          retention-days: 7
+  webkit-scanner-compatibility:
+    needs: [onnx-export, selected-region]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-selected-region-fixtures
+          path: experiments/whiteboard-ocr/wasm-dist
+      - run: npm ci
+      - name: Install pinned WebKit test runner without modifying app dependencies
+        run: |
+          runner="$RUNNER_TEMP/workset-ocr-playwright"
+          npm install --prefix "$runner" --no-save --package-lock=false playwright@1.56.1
+          ln -s "$runner/node_modules/playwright" node_modules/playwright
+          ln -s "$runner/node_modules/playwright-core" node_modules/playwright-core
+          git diff --exit-code -- package-lock.json
+          node node_modules/playwright/cli.js install --with-deps webkit
+      - name: Build exact production reference and current candidate
+        run: node experiments/whiteboard-ocr/build-comparison.mjs
+      - name: Exercise actual scanner, fallback and reviewed editor in WebKit offline
+        run: |
+          sudo unshare --net -- bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --init-groups -- env HOME="$3" PATH="$4" node experiments/whiteboard-ocr/run-comparison-webkit.mjs experiments/whiteboard-ocr/comparison-dist experiments/whiteboard-ocr/results-webkit-comparison.json' _ "$(id -u)" "$(id -g)" "$HOME" "$PATH"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workset-public-webkit-scanner-comparison
+          path: experiments/whiteboard-ocr/results-webkit-comparison.json
+          if-no-files-found: ignore
+          retention-days: 7
   wasm-android:
-    needs: onnx-export
+    strategy:
+      fail-fast: false
+      matrix:
+        policy: [staged-per-scan, worker-region-images, worker-region-prototype, worker-native-adapter]
+    needs: [onnx-export, selected-region]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -138,6 +303,11 @@ jobs:
         with:
           name: workset-isolated-onnx-probe
           path: experiments/whiteboard-ocr/wasm-dist
+      - uses: actions/download-artifact@v4
+        if: matrix.policy != 'staged-per-scan'
+        with:
+          name: workset-selected-region-fixtures
+          path: experiments/whiteboard-ocr/wasm-dist
       - run: npm ci
       - name: Build existing WorkSet debug wrapper with isolated test assets
         env:
@@ -147,8 +317,17 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_workset_native_validation_only
         run: |
           npm run build:native
-          mkdir -p dist/onnx-probe
-          cp -a experiments/whiteboard-ocr/wasm-dist/. dist/onnx-probe/
+          if [ "${{ matrix.policy }}" = worker-native-adapter ]; then
+            node experiments/whiteboard-ocr/build-comparison.mjs
+            mkdir -p dist/adapter-probe
+            cp -a experiments/whiteboard-ocr/comparison-dist/. dist/adapter-probe/
+            # Native fallback uses the existing packaged /ocr-v6 assets, not a
+            # second copy or alternate engine build.
+            rm -rf dist/adapter-probe/ocr-v6
+          else
+            mkdir -p dist/onnx-probe
+            cp -a experiments/whiteboard-ocr/wasm-dist/. dist/onnx-probe/
+          fi
           npx cap add android
           npx cap sync android
           node scripts/prepare-android-native.mjs
@@ -162,8 +341,12 @@ jobs:
           from pathlib import Path
           import zipfile
           with zipfile.ZipFile('android/app/build/outputs/apk/debug/app-debug.apk') as apk:
-              for p in Path('dist/onnx-probe').iterdir():
-                  assert apk.read('assets/public/onnx-probe/'+p.name)==p.read_bytes(),p.name
+              roots=[p for p in (Path('dist/onnx-probe'),Path('dist/adapter-probe')) if p.is_dir()]
+              assert len(roots)==1
+              for p in roots[0].rglob('*'):
+                  if p.is_file():
+                      rel=p.relative_to('dist').as_posix()
+                      assert apk.read('assets/public/'+rel)==p.read_bytes(),rel
           PY
       - name: Install emulator runtime libraries
         run: |
@@ -172,11 +355,40 @@ jobs:
       - name: Offline installed Capacitor WebView runtime probe
         env:
           WORKSET_ISOLATED_ONNX_PROBE: 'true'
+          WORKSET_ANDROID_ONNX_POLICY: ${{ matrix.policy }}
         run: bash scripts/test-android-ocr-webview.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: workset-wasm-android-diagnostics
-          path: experiments/whiteboard-ocr/results-wasm-android.json
+          name: workset-wasm-android-${{ matrix.policy }}-diagnostics
+          path: experiments/whiteboard-ocr/results-wasm-android*.json
           if-no-files-found: ignore
+          retention-days: 7
+
+  prepare-candidate-assets:
+    # Only package after every engine, browser, native and editor check succeeds.
+    needs: [offline-probe, onnx-export, selected-region, wasm-browser, wasm-browser-images, production-scanner-comparison, webkit-scanner-compatibility, wasm-android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-selected-region-fixtures
+          path: experiments/whiteboard-ocr/wasm-dist
+      - name: Assemble and verify unactivated candidate assets
+        run: |
+          node experiments/whiteboard-ocr/package-candidate.mjs experiments/whiteboard-ocr/wasm-dist "$RUNNER_TEMP/workset-candidate-assets" "$(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workset-unactivated-ocr-candidate-assets
+          path: ${{ runner.temp }}/workset-candidate-assets/
+          if-no-files-found: error
           retention-days: 7

@@ -17,19 +17,44 @@ await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{onc
 let id=0
 const pending=new Map(),external=[],failed=[],requests=new Map()
 const allowed=new URL(url).origin
+const cancelPolicy=policy==='worker-region-images-cancel'
+const prototypePolicy=policy==='worker-region-prototype'
+const adapterPolicy=policy==='worker-native-adapter'
+const reviewPolicy=policy==='worker-region-review'||prototypePolicy||adapterPolicy
+const annotationPolicy=policy==='worker-region-annotations'
+const multiPolicy=policy==='worker-region-multi'||annotationPolicy
+const imagePolicy=policy==='worker-region-images'||cancelPolicy||reviewPolicy||multiPolicy
+const workerPolicy=policy==='worker-staged-url'||imagePolicy
+const workerSessions=new Set(),detachedWorkers=new Set(),workerAuditErrors=[],workerAuditTasks=[]
 socket.addEventListener('message',ev=>{
  const p=JSON.parse(ev.data),r=pending.get(p.id)
  if(r){pending.delete(p.id);clearTimeout(r.timer);p.error?r.reject(Error(p.error.message)):r.resolve(p.result)}
+ if(p.method==='Target.attachedToTarget'&&workerPolicy){
+  const sid=p.params.sessionId
+  if(p.params.targetInfo.type!=='worker'){workerAuditErrors.push('Unexpected target type '+p.params.targetInfo.type);return}
+  workerSessions.add(sid)
+  workerAuditTasks.push((async()=>{
+   try{
+    await send('Network.enable',{},sid)
+    await send('Network.setCacheDisabled',{cacheDisabled:true},sid)
+   }catch(error){workerAuditErrors.push(String(error))}
+   finally{try{await send('Runtime.runIfWaitingForDebugger',{},sid)}catch(error){workerAuditErrors.push(String(error))}}
+  })())
+ }
+ if(p.method==='Target.detachedFromTarget'&&workerSessions.has(p.params.sessionId))detachedWorkers.add(p.params.sessionId)
  if(p.method==='Network.requestWillBeSent'){
   const u=p.params.request.url
-  requests.set(p.params.requestId,u)
+  requests.set((p.sessionId??'page')+':'+p.params.requestId,u)
   if(/^https?:/.test(u)&&new URL(u).origin!==allowed)external.push(u)
  }
- if(p.method==='Network.loadingFailed'&&requests.has(p.params.requestId))failed.push({url:requests.get(p.params.requestId),error:p.params.errorText})
+ if(p.method==='Network.loadingFailed'){
+  const key=(p.sessionId??'page')+':'+p.params.requestId
+  if(requests.has(key))failed.push({url:requests.get(key),error:p.params.errorText})
+ }
 })
-const send=(method,params={})=>new Promise((resolve,reject)=>{
+const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{
  const n=++id,timer=setTimeout(()=>{pending.delete(n);reject(Error('CDP timeout '+method))},240000)
- pending.set(n,{resolve,reject,timer});socket.send(JSON.stringify({id:n,method,params}))
+ pending.set(n,{resolve,reject,timer});socket.send(JSON.stringify({id:n,method,params,...(sessionId?{sessionId}:{})}))
 })
 const evaluate=async expression=>{
  const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true})
@@ -38,8 +63,9 @@ const evaluate=async expression=>{
 }
 const samples=[]
 let missedSamples=0
-assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined'].includes(policy),'Unknown session policy')
+assert.ok(['staged-per-scan','resident','resident-no-arena','resident-no-pattern','resident-basic-graph','resident-url-model','resident-combined','worker-staged-url','worker-region-images','worker-region-images-cancel','worker-region-review','worker-region-multi','worker-region-annotations','worker-region-prototype','worker-native-adapter'].includes(policy),'Unknown session policy')
 if(platform==='browser')assert.ok(Number(rootPid)>0,'Missing Chromium root PID')
+if(adapterPolicy)assert.equal(platform,'android','Native adapter policy requires installed Android')
 function sample(){
  try{
   if(platform==='android'){
@@ -86,9 +112,34 @@ function sample(){
 }
 let interval,report
 try{
+ // Android's initial Capacitor document is not the OCR probe. Let its
+ // packaged startup scripts finish before navigating away; otherwise CDP
+ // records an intentional navigation abort as a failed OCR asset request.
+ // This readiness wait is outside the inference baseline. The complete
+ // probe navigation, every model/worker request and all existing assertions
+ // below are unchanged. No ERR_ABORTED exemptions or retries.
+ if(platform==='android'){
+  let stableSince=null
+  const deadline=Date.now()+30000
+  while(Date.now()<deadline){
+   let state
+   try{state=await evaluate("({origin:location.origin,ready:document.readyState,href:location.href})")}catch{}
+   if(state?.origin===allowed&&state.ready==='complete'){
+    stableSince??=Date.now()
+    if(Date.now()-stableSince>=1500)break
+   }else stableSince=null
+   await sleep(250)
+  }
+  assert.ok(stableSince!==null&&Date.now()-stableSince>=1500,'Initial Capacitor document did not settle before OCR navigation')
+  console.log('Initial Capacitor document settled; starting full OCR request audit')
+ }
  await send('Network.enable')
  await send('Network.setCacheDisabled',{cacheDisabled:true})
  await send('Page.enable')
+ if(workerPolicy){
+  assert.ok(platform==='browser'||(platform==='android'&&imagePolicy),'Unsupported worker probe platform')
+  await send('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:true,flatten:true,filter:[{type:'worker',exclude:false},{exclude:true}]})
+ }
  const nav=await send('Page.navigate',{url})
  assert.ok(!nav.errorText,nav.errorText)
  let ready=false
@@ -106,22 +157,70 @@ try{
  await sleep(platform==='browser'?5000:2000) // No forced GC; Android timing unchanged.
  clearInterval(interval);sample()
  const finalSample=samples.at(-1)
+ await Promise.all(workerAuditTasks)
  const peak=samples.length?Math.max(...samples.map(s=>s.bytes)):null
  const summarize=k=>{const values=samples.map(s=>s[k]).filter(Number.isFinite);const baseline=baselineSample?.[k]??null;const peak=values.length?Math.max(...values):null;return {baselineBytes:baseline,peakBytes:peak,deltaBytes:baseline!==null&&peak!==null?peak-baseline:null,finalBytes:samples.at(-1)?.[k]??null}}
  const attribution={pss:summarize('bytes'),rss:summarize('rssBytes'),legacyRss:summarize('legacyRssBytes'),private:summarize('privateBytes')}
  const timings=Object.fromEntries(['det','rec'].map(k=>{const v=result.results.filter(r=>r.model===k).map(r=>r.inferenceMs);return [k,{count:v.length,meanMs:v.reduce((a,b)=>a+b,0)/v.length,maxMs:Math.max(...v)}]}))
  report={platform,...result,timings,baselineBytes:baseline,sampledPeakBytes:peak,deltaBytes:peak!==null&&baseline!==null?peak-baseline:null,
          memoryMethod:platform==='android'?'sampled app plus WebView sandbox PSS (upper bound)':'sampled Chromium process-tree PSS from smaps_rollup; RSS and private bytes retained for comparison',
-         attribution,releaseObservedAt,postReleaseObservationMs:platform==='browser'?5000:2000,afterReleaseSample,finalSample,missedSamples,samples,external,failed}
+         attribution,releaseObservedAt,postReleaseObservationMs:platform==='browser'?5000:2000,afterReleaseSample,finalSample,missedSamples,samples,external,failed,
+         workerAudit:{attached:workerSessions.size,detached:detachedWorkers.size,errors:workerAuditErrors}}
  console.log(JSON.stringify({...report,samples:undefined,results:undefined,resources:undefined,afterReleaseSample:undefined,finalSample:undefined},null,2))
  assert.equal(result.passed,true)
- assert.equal(result.results.length,25)
+ assert.equal(result.results.length,multiPolicy?45:reviewPolicy?35:imagePolicy?20:25)
+ if(adapterPolicy){
+  assert.equal(result.imageResults.length,5)
+  assert.equal(new Set(result.imageResults.map(r=>r.name)).size,2)
+  const normalized=s=>s.normalize('NFC').toLowerCase().trim().replace(/\s+/g,' ')
+  for(const r of result.imageResults){
+   assert.equal(r.lines,3)
+   assert.ok(r.candidateRequiresReview&&r.fallbackRequiresReview&&r.nativeTransport&&r.cancelled)
+   assert.ok(r.exactText&&r.exactNumericSequence)
+   for(const reading of [r.text,r.alternate,r.fallbackText])assert.equal(normalized(reading),normalized(r.reference))
+  }
+  assert.ok(result.cycles.every(c=>Number.isFinite(c.fallbackMs)&&c.fallbackMs>0&&c.fallbackMs<=90000),'Native fallback deadline exceeded')
+ }else if(multiPolicy){
+  assert.equal(result.imageResults.length,5)
+  for(const r of result.imageResults){
+   assert.equal(r.requiresReview,true)
+   assert.ok(r.exactText&&r.exactNumericSequence)
+   assert.deepEqual(r.regions.map(x=>x.id),['left','right','result'])
+   assert.deepEqual(r.regions.map(x=>x.lines),[3,3,1])
+   assert.ok(r.regions.every(x=>x.requiresReview&&x.text.toUpperCase()===x.reference.toUpperCase()))
+   assert.ok(r.regions.slice(0,2).every(x=>x.minIoU>=.75))
+   assert.equal(r.regions[2].text,'7')
+   if(annotationPolicy){
+    assert.ok(Number.isFinite(r.annotationDetectionMs)&&r.annotationDetectionMs<=10000)
+    const a=r.regions[2].annotation
+    assert.equal(a.rawText,'7');assert.equal(a.possibleNumericResult,true)
+    assert.equal(a.requiresReview,true);assert.equal(a.applyToWorkout,false)
+   }
+  }
+ }else if(imagePolicy){
+  assert.equal(result.imageResults.length,5)
+  assert.equal(new Set(result.imageResults.map(r=>r.name)).size,2)
+  if(reviewPolicy)assert.ok(result.imageResults.every(r=>r.reviewedLines===3&&r.allRequireReview&&r.layout.requiresConfirmation),'Missing dual-reading review')
+  if(prototypePolicy)assert.ok(result.imageResults.every(r=>r.editResetsReview&&r.localPreviewOnly),'Prototype review safeguards failed')
+  assert.ok(result.imageResults.every(r=>r.exactText&&r.exactNumericSequence&&r.lines===3&&r.minIoU>=.75),'Full image accuracy or geometry failed')
+ }
  assert.equal(result.sessionPolicy,policy)
  assert.equal(result.cycles.length,5)
+ if(workerPolicy){
+  const expectedStages=adapterPolicy?15:multiPolicy?25:cancelPolicy?13:10
+  assert.equal(result.workerStages,expectedStages,'Missing worker stages')
+  assert.equal(workerSessions.size,expectedStages,'Missing worker network audit target')
+  assert.equal(detachedWorkers.size,expectedStages,'Worker realm did not detach')
+  if(cancelPolicy){
+   assert.deepEqual(result.cancellations.map(c=>c.model),['det','rec'])
+   assert.ok(result.cancellations.every(c=>c.discarded&&Number.isFinite(c.abortMs)&&c.abortMs<=5000),'Live cancellation or teardown failed')
+  }
+  assert.deepEqual(workerAuditErrors,[],'Worker network audit failed')
+ }
  for(const cycle of result.cycles){
-  assert.deepEqual(cycle.stages.map(s=>s.model),['det','rec'])
+  assert.deepEqual(cycle.stages.map(s=>s.model),multiPolicy?['det','rec','det','rec','rec']:['det','rec'])
   assert.ok(cycle.stages.every(s=>Number.isFinite(s.initMs)&&Number.isFinite(s.releaseMs)))
-  assert.equal(result.results.filter(r=>r.round===cycle.round).length,5)
+  assert.equal(result.results.filter(r=>r.round===cycle.round).length,multiPolicy?9:reviewPolicy?7:imagePolicy?4:5)
  }
 
  assert.equal(external.length,0,'External HTTP(S) dependency')

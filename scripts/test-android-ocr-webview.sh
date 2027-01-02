@@ -122,8 +122,18 @@ launch_probe(){
 launch_probe
 # Explicit experiment-only path. Normal native CI continues unchanged below.
 if [ "${WORKSET_ISOLATED_ONNX_PROBE:-false}" = true ]; then
-  test -s dist/onnx-probe/index.html
-  node experiments/whiteboard-ocr/run_wasm_cdp.mjs https://localhost/onnx-probe/index.html experiments/whiteboard-ocr/results-wasm-android.json android
+  policy="${WORKSET_ANDROID_ONNX_POLICY:-staged-per-scan}"
+  probe=onnx-probe
+  if [ "$policy" = worker-native-adapter ]; then probe=adapter-probe; fi
+  test -s "dist/$probe/index.html"
+  case "$policy" in
+    staged-per-scan) report=results-wasm-android.json ;;
+    worker-region-images) report=results-wasm-android-images.json ;;
+    worker-region-prototype) report=results-wasm-android-prototype.json ;;
+    worker-native-adapter) report=results-wasm-android-adapter.json ;;
+    *) echo "Unsupported Android OCR validation policy: $policy"; exit 1 ;;
+  esac
+  node experiments/whiteboard-ocr/run_wasm_cdp.mjs "https://localhost/$probe/index.html" "experiments/whiteboard-ocr/$report" android 0 "$policy"
   exit 0
 fi
 node scripts/verify-android-ocr-probe.mjs

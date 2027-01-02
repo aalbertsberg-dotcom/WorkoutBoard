@@ -6,6 +6,7 @@ import {confirmWorkset} from './worksetDialogs'
 import {BlockMember} from './BlockMember.jsx'
 import {emptyWod,draftFromBoardText,applyBoardTranscription,validateWod,WOD_FORMATS} from './reviewedWod.js'
 import {recognizeWhiteboard} from './whiteboardOcr.js'
+import {createWhiteboardScanAdapter} from './whiteboardScanAdapter.js'
 import {isUnreliableBoardRead} from './whiteboardReadingOrder.js'
 import {readOfflineState,writeOfflineState} from './offline.js'
 export const WHITEBOARD_PREVIEW_KEY='whiteboard-workout-preview-v1'
@@ -37,7 +38,9 @@ function WhiteboardPhotoComparison({url,steps,onClose}){
 export default function WhiteboardWorkoutStudio(props){
  return <AccountWhiteboardWorkoutStudio key={props.session.user.id} {...props}/>
 }
-function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create',recognizePhoto=recognizeWhiteboard}){
+// Candidate activation intentionally absent from production builds.
+const defaultWhiteboardScan=createWhiteboardScanAdapter({legacy:recognizeWhiteboard})
+function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startError='',initialDraft=null,initialSection='create',recognizePhoto=defaultWhiteboardScan}){
  const user=session.user,canShare=verified(user),admin=canShare&&isAdmin
  const [section,setSection]=useState(initialSection==='public'&&canShare?'public':'create')
  const [draft,setDraft]=useState(()=>safeDraft(initialDraft)||safeDraft(readOfflineState(user.id,WHITEBOARD_PREVIEW_KEY))||emptyWod()),[reviewed,setReviewed]=useState(false)

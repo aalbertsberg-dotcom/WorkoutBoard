@@ -21,6 +21,8 @@ grep -q 'Copyright (c) Microsoft Corporation' "$out/ort-LICENSE.txt"
 grep -q 'THIRD PARTY SOFTWARE NOTICES AND INFORMATION' "$out/ort-ThirdPartyNotices.txt"
 cp wasm-probe.html "$out/index.html"
 cp wasm-probe.mjs "$out/wasm-probe.mjs"
+cp wasm-stage-worker.mjs "$out/wasm-stage-worker.mjs"
+cp region-pixels.mjs region-rectification.mjs region-review.mjs region-annotations.mjs region-image-worker.mjs region-image-probe.mjs region-scan-service.mjs region-review-state.mjs region-prototype-ui.mjs region-prototype.html "$out/"
 python - "$out" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
