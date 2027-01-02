@@ -23,6 +23,14 @@ writeFileSync(baselineSource,baseline,{flag:'wx'})
 try{
  await build({configFile:false,base:'/',build:{outDir:out,emptyOutDir:true,lib:{entry:resolve(root,'comparison-production-entry.mjs'),formats:['es'],fileName:()=> 'production-scan.mjs'}}})
 }finally{rmSync(baselineSource)}
+// Build the actual editor separately so native memory probes do not load
+// React or the editor during their measured scanner cycles.
+await build({configFile:false,base:'/',esbuild:{jsx:'automatic'},plugins:[{
+ name:'offline-studio-no-backend',
+ enforce:'pre',
+ resolveId(id){if(/^\.\/supabase(?:\.js)?$/.test(id))return '\0workset-probe-no-backend'},
+ load(id){if(id==='\0workset-probe-no-backend')return "export const supabase=new Proxy({}, {get(){throw Error('Backend forbidden in local studio diagnostic')}});"}
+}],build:{outDir:out,emptyOutDir:false,lib:{entry:resolve(root,'studio-probe.jsx'),formats:['es'],fileName:()=> 'studio-probe.mjs',cssFileName:'studio-probe'}}})
 mkdirSync(resolve(out,'ocr-v6'),{recursive:true})
 for(const suffix of ['','-simd','-lstm','-simd-lstm'])for(const ext of ['.wasm.js','.wasm']){
  const file='tesseract-core'+suffix+ext
@@ -35,5 +43,5 @@ cpSync(resolve(root,'wasm-dist'),resolve(out,'paddle'),{recursive:true})
 cpSync('src/whiteboardImagePreparation.js',resolve(out,'paddle/board-image-preparation.mjs'))
 cpSync(resolve(root,'compare-production.mjs'),resolve(out,'compare-production.mjs'))
 cpSync(resolve(root,'candidate-scan-entry.mjs'),resolve(out,'candidate-scan-entry.mjs'))
-writeFileSync(resolve(out,'index.html'),'<!doctype html><meta charset="utf-8"><title>Local OCR comparison</title><p id="status">Ready</p><script type="module">import {compareCorpus,runAdapterIntegration,runNativeAdapterIntegration,runBoundedFallbackParity} from "./compare-production.mjs";window.runBoundedFallbackParity=runBoundedFallbackParity;window.runOnnxProbe=({policy,repeats})=>{if(policy!=="worker-native-adapter")throw Error("Unknown adapter probe");return runNativeAdapterIntegration({repeats})};window.runAdapterIntegration=runAdapterIntegration;window.runComparison=()=>compareCorpus({onStatus:s=>document.querySelector("#status").textContent=s})</script>')
+writeFileSync(resolve(out,'index.html'),'<!doctype html><meta charset="utf-8"><title>Local OCR comparison</title><p id="status">Ready</p><script type="module">import {compareCorpus,runAdapterIntegration,runNativeAdapterIntegration,runBoundedFallbackParity,runStudioIntegration} from "./compare-production.mjs";window.runStudioIntegration=runStudioIntegration;window.runBoundedFallbackParity=runBoundedFallbackParity;window.runOnnxProbe=({policy,repeats})=>{if(policy!=="worker-native-adapter")throw Error("Unknown adapter probe");return runNativeAdapterIntegration({repeats})};window.runAdapterIntegration=runAdapterIntegration;window.runComparison=()=>compareCorpus({onStatus:s=>document.querySelector("#status").textContent=s})</script>')
 writeFileSync(resolve(out,'baseline.json'),JSON.stringify({version:'2.16.44',build:'f8d84972df52191d89927745c44592e5a18c8666',pins},null,2))
