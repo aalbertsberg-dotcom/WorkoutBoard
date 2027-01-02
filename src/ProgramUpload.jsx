@@ -139,7 +139,7 @@ export default function ProgramUpload({session,displayName,onSaved,onClose,onMor
         <h4>Review every week and workout</h4>
         <p className="helper-text">You can correct exercise names, sets, reps and loads below. {!editing&&"For unrecognized Excel formulas, correct the spreadsheet and analyze it again."}</p>
         {weekList.map((week,wi)=><details key={week.week} open={expanded[wi]===true}
-          onToggle={e=>setExpanded(p=>({...p,[wi]:e.currentTarget.open}))}>
+          onToggle={e=>{const open=e.currentTarget.open;setExpanded(p=>p[wi]===open?p:{...p,[wi]:open})}}>
           <summary>Week {week.week} · {week.days.length} workout{week.days.length===1?'':'s'}</summary>
           {week.days.map((day,di)=><section key={di} className="program-import-day">
             {editing?<label>Workout day name<input value={day.title} maxLength={120} onChange={e=>{const name=e.target.value;setReviewed(false);setParsed(prev=>({...prev,weeks:prev.weeks.map((week,w)=>w!==wi?week:{...week,days:week.days.map((item,d)=>d!==di?item:{...item,title:name})})}))}}/></label>:<strong>{day.title}</strong>}
