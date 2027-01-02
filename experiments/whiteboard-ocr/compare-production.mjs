@@ -1,0 +1,83 @@
+// Offline diagnostic only. Each engine sees the same complete selected region.
+import {recognizeProduction} from './production-scan.mjs'
+import {scanSelectedBoard,fullRegion} from './paddle/region-scan-service.mjs'
+const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const norm=s=>s.normalize('NFC').toLowerCase().trim().replace(/\s+/g,' ')
+const numbers=s=>s.match(/\d+(?:[.,]\d+)?/g)??[]
+export function distance(a,b){
+ let row=Array.from({length:b.length+1},(_,i)=>i)
+ for(let i=0;i<a.length;i++){
+  const next=[i+1]
+  for(let j=0;j<b.length;j++)next.push(Math.min(row[j+1]+1,next[j]+1,row[j]+Number(a[i]!==b[j])))
+  row=next
+ }
+ return row[b.length]
+}
+export function score(reference,text){
+ const a=norm(reference),b=norm(text),na=numbers(a),nb=numbers(b),wa=a?a.split(' '):[],wb=b?b.split(' '):[]
+ return {chars:[...a].length,char_edits:distance([...a],[...b]),words:wa.length,word_edits:distance(wa,wb),
+  numbers:na.length,number_edits:distance(na,nb),exact_numeric_sequence:JSON.stringify(na)===JSON.stringify(nb)}
+}
+export function summarize(rows){
+ const keys=['chars','char_edits','words','word_edits','numbers','number_edits']
+ const totals=Object.fromEntries(keys.map(k=>[k,rows.reduce((n,r)=>n+r.metrics[k],0)]))
+ return {...totals,samples:rows.length,completed:rows.filter(r=>r.completed).length,failed:rows.filter(r=>!r.completed).length,
+  exact_numeric_sequences:rows.filter(r=>r.completed&&r.metrics.exact_numeric_sequence).length,
+  CER:totals.char_edits/Math.max(1,totals.chars),WER:totals.word_edits/Math.max(1,totals.words),
+  numeric_error_rate:totals.number_edits/Math.max(1,totals.numbers),
+  total_seconds:rows.reduce((n,r)=>n+r.seconds,0)}
+}
+const asset=async(name,type,signal)=>{
+ const url=new URL(name,location.href);check(url.origin===location.origin,'Remote comparison asset prohibited')
+ const res=await fetch(url,{signal,cache:'no-store',redirect:'error'});check(res.ok,'Missing local asset '+name)
+ return res[type]()
+}
+async function rasterFile(im){
+ const canvas=document.createElement('canvas');canvas.width=im.width;canvas.height=im.height
+ try{
+  const ctx=canvas.getContext('2d'),data=ctx.createImageData(im.width,im.height)
+  for(let i=0;i<im.width*im.height;i++){data.data[i*4]=im.rgb[i*3];data.data[i*4+1]=im.rgb[i*3+1];data.data[i*4+2]=im.rgb[i*3+2];data.data[i*4+3]=255}
+  ctx.putImageData(data,0,0)
+  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG encoding failed')),'image/png'))
+  return new File([blob],'selected-region.png',{type:'image/png'})
+ }finally{canvas.width=canvas.height=0}
+}
+export async function compareCorpus({manifest='paddle/region-fixtures.json',synthetic=true,signal,onStatus=()=>{}}={}){
+ const spec=await asset(manifest,'json',signal),fixtures=spec.fixtures
+ check(Array.isArray(fixtures)&&fixtures.length>0&&fixtures.length<=40,'Invalid corpus size')
+ const rows=[]
+ for(const f of fixtures){
+  if(signal?.aborted)throw new DOMException('Cancelled','AbortError')
+  check(typeof f.reference==='string'&&f.reference.trim()&&typeof f.name==='string'&&Number.isInteger(f.width)&&Number.isInteger(f.height)&&Math.min(f.width,f.height)>0&&Math.max(f.width,f.height)<=2200,'Invalid reference region')
+  const rgb=new Uint8Array(await asset((synthetic?'paddle/':'')+f.rgb,'arrayBuffer',signal))
+  check(rgb.length===f.width*f.height*3,'RGB size mismatch')
+  const im={width:f.width,height:f.height,rgb},file=await rasterFile(im)
+  for(const mode of ['normal','enhanced','paddle']){
+   if(signal?.aborted)throw new DOMException('Cancelled','AbortError')
+   onStatus(f.name+' / '+mode)
+   const start=performance.now()
+   let raw,alternate=null,completed=false,error=null,method=null,requiresReview=null,stages=null
+   try{
+    if(mode==='paddle'){
+     const report=await scanSelectedBoard(im,[fullRegion(im)],{signal})
+     const region=report.regions[0]
+     raw=region.text;alternate=region.alternate;method='axis-with-rectified-review';requiresReview=report.requiresReview;stages=report.stages
+    }else{
+     const report=await recognizeProduction(file,{native:false,enhanced:mode==='enhanced',signal})
+     raw=report.text;alternate=report.alternate?.text??null;method=report.method;requiresReview=report.requiresReview
+    }
+    completed=true
+   }catch(e){if(signal?.aborted)throw e;error=String(e?.message??e);raw=''}
+   const seconds=(performance.now()-start)/1000
+   const add=(engine,text)=>rows.push({sample:f.name,engine,text,reference:f.reference,completed,error,method,requiresReview,seconds,metrics:score(f.reference,text),stages})
+   add(mode==='paddle'?'paddle-axis':mode,raw)
+   if(mode==='paddle')add('paddle-rectified',alternate??'')
+   // Stagger cold scans; no retained sessions or forced GC.
+   await new Promise(resolve=>setTimeout(resolve,300))
+  }
+ }
+ const engines=['normal','enhanced','paddle-axis','paddle-rectified']
+ return {scope:synthetic?'public printed fixtures':'private selected-region development corpus',
+  timingNote:'Paddle axis and rectified are from one dual-reading scan; their elapsed time is shared, not additive.',
+  rows,summary:Object.fromEntries(engines.map(engine=>[engine,summarize(rows.filter(r=>r.engine===engine))]))}
+}
