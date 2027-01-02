@@ -9,8 +9,8 @@ export async function openBoardWorker(root,{native=false,signal,onPhase=()=>{},o
  const close=()=>{
   if(closed)return
   closed=true
-  worker?.terminate()
-  for(const url of urls)URL.revokeObjectURL(url)
+  if(worker){worker.onmessage=null;worker.onerror=null;worker.onmessageerror=null;worker.terminate();worker=null}
+  for(const url of urls.splice(0))URL.revokeObjectURL(url)
   signal?.removeEventListener('abort',abort)
   if(pending){const p=pending;pending=null;p.reject(Error('Scan cancelled.'))}
  }
@@ -59,18 +59,28 @@ export async function openBoardWorker(root,{native=false,signal,onPhase=()=>{},o
   }
   const fail=()=>{if(pending){const p=pending;pending=null;p.reject(errorFor(p.action))}close()}
   worker.onerror=fail;worker.onmessageerror=fail
-  const call=(action,payload)=>new Promise((resolve,reject)=>{
+  const call=(action,payload,transfer=[])=>new Promise((resolve,reject)=>{
    check()
    if(pending)throw Error('OCR worker already busy.')
    onPhase(phaseNames[action]||'Preparing recognition')
    check()
    const id='scan-'+(++job)
    pending={id,action,resolve,reject}
-   try{worker.postMessage({workerId:'workset-ocr',jobId:id,action,payload})}catch{pending=null;reject(errorFor(action))}
+   try{
+    const message={workerId:'workset-ocr',jobId:id,action,payload}
+    if(transfer.length)worker.postMessage(message,transfer);else worker.postMessage(message)
+   }catch{pending=null;reject(errorFor(action))}
   })
   await call('load',{options:{lstmOnly:true,corePath,logging:false}})
-  await call('loadLanguage',{langs,options:{langPath:root,cacheMethod:'none',gzip:true,lstmOnly:true}})
+  // The loaded worker owns its core now. Neither script blob is needed
+  // again. Release the native URLs and transfer the one-use language bytes.
+  if(native)for(const url of urls.splice(0))URL.revokeObjectURL(url)
+  await call('loadLanguage',{langs,options:{langPath:root,cacheMethod:'none',gzip:true,lstmOnly:true}},native?[langs[0].data.buffer]:[])
+  langs='eng'
   await call('initialize',{langs:'eng',oem:1,config:{}})
-  return {close,recognize:(image,{sparse=false,rotate=false,rawLine=false,singleLine=false}={})=>call('recognize',{image,options:{tessedit_pageseg_mode:rawLine?'13':singleLine?'7':sparse?'11':'6',rotateAuto:rotate},output:{text:true,blocks:true}})}
+  return {close,recognize:(image,{sparse=false,rotate=false,rawLine=false,singleLine=false,consumeImage=false}={})=>{
+   const transfer=consumeImage&&image instanceof Uint8Array&&image.byteOffset===0&&image.byteLength===image.buffer.byteLength?[image.buffer]:[]
+   return call('recognize',{image,options:{tessedit_pageseg_mode:rawLine?'13':singleLine?'7':sparse?'11':'6',rotateAuto:rotate},output:{text:true,blocks:true}},transfer)
+  }}
  }catch(error){close();throw error}
 }
