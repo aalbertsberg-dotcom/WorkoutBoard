@@ -2,6 +2,7 @@ import {useState} from 'react'
 import {supabase} from './supabase'
 import {normalizeReviewedProgram,normalizeProgramAuthor} from './importedPrograms.js'
 import {prepareProgramFileImport,reviewImport} from './workoutImport.js'
+import {prepareImportedProgramEdit,updateReviewedImportedProgram} from './importedProgramEdit.js'
 
 const SHOW_FIRST=40
 const templateText=[
@@ -11,12 +12,13 @@ const templateText=[
   '1,Day 2,Deadlift,3,5,70,TM,,',
   '2,Day 1,Squat,3,5,70,TM,,'
 ].join('\r\n')
-export default function ProgramUpload({session,displayName,onSaved,onClose,onMoreImportOptions=null}){
+export default function ProgramUpload({session,displayName,onSaved,onClose,onMoreImportOptions=null,editingRow=null}){
   const [file,setFile]=useState(null)
-  const [title,setTitle]=useState('')
-  const [author,setAuthor]=useState(()=>normalizeProgramAuthor(displayName))
+  const editing=Boolean(editingRow)
+  const [title,setTitle]=useState(editingRow?.name||'')
+  const [author,setAuthor]=useState(()=>normalizeProgramAuthor(editingRow?.plan?.author_name||displayName))
   const [defaultBasis,setDefaultBasis]=useState('')
-  const [parsed,setParsed]=useState(null)
+  const [parsed,setParsed]=useState(()=>editing?prepareImportedProgramEdit(editingRow,session.user.id):null)
   const [error,setError]=useState('')
   const [reviewed,setReviewed]=useState(false)
   const [busy,setBusy]=useState(false)
@@ -65,6 +67,12 @@ export default function ProgramUpload({session,displayName,onSaved,onClose,onMor
     }
     setBusy(true);setError('');setStatus('Saving reviewed program…')
     try{
+      if(editing){
+        const row=await updateReviewedImportedProgram(supabase,{row:editingRow,owner:session.user.id,draft:parsed,title,author,reviewed})
+        setStatus('Program updated.')
+        await onSaved?.(row)
+        return
+      }
       const normalized=normalizeReviewedProgram(parsed)
       const {data,error:dbError}=await supabase.from('program_library')
         .insert({
@@ -88,8 +96,9 @@ export default function ProgramUpload({session,displayName,onSaved,onClose,onMor
   const problems=parsed?.issues||[]
   const review=reviewImport('program',{...parsed,name:title},reviewed)
   const canSave=review.valid&&Boolean(normalizeProgramAuthor(author))
-  return <section className="simple-card program-importer" aria-label="Upload a workout program">
-    <div className="section-heading"><div><span className="card-label">IMPORT PROGRAM</span><h3>Excel / CSV → Trackable program</h3></div><button type="button" className="secondary-action" onClick={onClose}>Close</button></div>
+  return <section className="simple-card program-importer" aria-label={editing?"Edit imported program":"Upload a workout program"}>
+    <div className="section-heading"><div><span className="card-label">{editing?"EDIT PROGRAM":"IMPORT PROGRAM"}</span><h3>{editing?"Update reviewed program":"Excel / CSV → Trackable program"}</h3></div><button type="button" className="secondary-action" disabled={busy} onClick={onClose}>Close</button></div>
+    {editing?<p className="helper-text">Correct the existing saved program. Review all changes before updating; training history and scheduled workouts are not edited here.</p>:<>
     <p className="helper-text">Upload an .xlsx or .csv with Week, Day, Exercise, Sets, Reps and optional Percent, Basis (TM/1RM), Weight, and Notes columns. Your original file stays on your device; WorkSet saves only the reviewed workout plan.</p>
     <a className="program-import-template" href={'data:text/csv;charset=utf-8,'+encodeURIComponent(templateText)} download="WorkSet-Program-Template.csv">Get sample CSV template</a>
     <label className="program-upload-file">
@@ -100,20 +109,20 @@ export default function ProgramUpload({session,displayName,onSaved,onClose,onMor
           setFile(selected);setParsed(null);setError('');setReviewed(false)
           setTitle(selected?selected.name.replace(/\.(xlsx|csv)$/i,'').replace(/[_-]+/g,' '):'')
         }}/>
-    </label>
+    </label></>}
     <div className="builder-two program-upload-fields">
       <label>Program name<input type="text" maxLength="140" value={title} onChange={e=>{setTitle(e.target.value);setReviewed(false)}} placeholder="Program name"/></label>
       <label>Program author<input type="text" maxLength={100} value={author} onChange={e=>{setAuthor(e.target.value);setReviewed(false)}} placeholder="Name to show beneath the program" autoComplete="off"/><small className="helper-text">Defaults to your display name. Change it if someone else wrote the program.</small></label>
-      <label>For percentages without a Basis column
+      {!editing&&<label>For percentages without a Basis column
         <select value={defaultBasis} onChange={e=>{setDefaultBasis(e.target.value);setParsed(null);setReviewed(false)}}>
           <option value="">Choose after checking the source</option>
           <option value="tm">Training max (85% of 1RM)</option>
           <option value="e1rm">Full 1RM</option>
         </select>
-      </label>
+      </label>}
     </div>
-    <button type="button" className="primary-action" disabled={!file||busy} onClick={inspect}>{busy?'Working…':'Analyze spreadsheet'}</button>
-    <p className="helper-text">Complex formulas, macros and linked cycle calculations are not executed. Unsupported rows must be corrected in the source before saving; WorkSet will not guess their weights.</p>
+    {!editing&&<><button type="button" className="primary-action" disabled={!file||busy} onClick={inspect}>{busy?'Working…':'Analyze spreadsheet'}</button>
+    <p className="helper-text">Complex formulas, macros and linked cycle calculations are not executed. Unsupported rows must be corrected in the source before saving; WorkSet will not guess their weights.</p></>}
     {error&&<p role="alert" className="status-message">{error}</p>}
     {status&&<p role="status" className="status-message">{status}</p>}
     {parsed&&<>
@@ -127,12 +136,12 @@ export default function ProgramUpload({session,displayName,onSaved,onClose,onMor
       </div>}
       <div className="program-import-review">
         <h4>Review every week and workout</h4>
-        <p className="helper-text">You can correct exercise names, sets, reps and loads below. For unrecognized Excel formulas, correct the spreadsheet and analyze it again.</p>
+        <p className="helper-text">You can correct exercise names, sets, reps and loads below. {!editing&&"For unrecognized Excel formulas, correct the spreadsheet and analyze it again."}</p>
         {weekList.map((week,wi)=><details key={week.week} open={expanded[wi]===true}
           onToggle={e=>setExpanded(p=>({...p,[wi]:e.currentTarget.open}))}>
           <summary>Week {week.week} · {week.days.length} workout{week.days.length===1?'':'s'}</summary>
           {week.days.map((day,di)=><section key={di} className="program-import-day">
-            <strong>{day.title}</strong>
+            {editing?<label>Workout day name<input value={day.title} maxLength={120} onChange={e=>{const name=e.target.value;setReviewed(false);setParsed(prev=>({...prev,weeks:prev.weeks.map((week,w)=>w!==wi?week:{...week,days:week.days.map((item,d)=>d!==di?item:{...item,title:name})})}))}}/></label>:<strong>{day.title}</strong>}
             {day.exercises.map((exercise,ei)=><div key={ei} className="program-import-exercise">
               <label>Exercise<input value={exercise.name} maxLength="120" onChange={e=>renameExercise(wi,di,ei,'name',e.target.value)}/></label>
               <div className="program-import-exercise-fields">
@@ -159,12 +168,12 @@ export default function ProgramUpload({session,displayName,onSaved,onClose,onMor
         {review.errors.slice(0,8).map((item,i)=><p className="program-import-error" key={i}>{item}</p>)}
       </div>}
       {canSave?<label className="program-import-confirm"><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>
-        <span>I reviewed the exercises, training weeks and weight formulas. Save this program privately.</span></label>:
+        <span>I reviewed the exercises, training weeks and weight formulas. {editing?"Update this private program.":"Save this program privately."}</span></label>:
         <p className="program-import-blocked">This import needs corrections before it can become a trackable program.</p>}
       <button type="button" className="primary-action" disabled={!canSave||!reviewed||busy} onClick={save}>
-        {busy?'Saving…':'Save to My Programs'}
+        {busy?'Saving…':editing?'Save program changes':'Save to My Programs'}
       </button>
     </>}
-    {onMoreImportOptions&&!file&&!busy&&<button type="button" className="secondary-action" onClick={onMoreImportOptions}>More import options</button>}
+    {!editing&&onMoreImportOptions&&!file&&!busy&&<button type="button" className="secondary-action" onClick={onMoreImportOptions}>More import options</button>}
   </section>
 }
