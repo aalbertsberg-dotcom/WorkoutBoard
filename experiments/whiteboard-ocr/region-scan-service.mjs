@@ -47,14 +47,17 @@ export async function scanSelectedBoard(im,selections,{signal,onProgress=()=>{},
       if(m.type==='initialized'){
        if(initialized!==undefined){reject(Error('Duplicate worker init'));return}
        initialized=performance.now()-t
-       try{onPhase({model,region:raster.id,phase:'initialized'})}catch(e){reject(e)}
+       try{
+        onPhase({model,region:raster.id,phase:'initialized'})
+        if(!controller.signal.aborted)worker.postMessage({type:'start'})
+       }catch(e){reject(e)}
       }else if(m.type==='complete'){
        if(initialized===undefined)reject(Error('Worker completed before initialization'))
        else resolve(m)
       }else if(m.type==='error')reject(Error(m.message))
       else reject(Error('Unexpected OCR worker message'))
      }
-     const request={model,meta:cfg.manifest.models[model],dictionary:cfg.dictionary,mode:cfg.mode,params:cfg.params,boxes,cropMode:'review',returnRaster:model==='det'}
+     const request={model,meta:cfg.manifest.models[model],dictionary:cfg.dictionary,mode:cfg.mode,params:cfg.params,boxes,cropMode:'review',returnRaster:model==='det',waitForStart:true}
      if(raster.photo){
       check(model==='det','Photo preparation requires detector')
       worker.postMessage({...request,photo:raster.photo})
