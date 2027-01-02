@@ -8,7 +8,7 @@ import {draftFromBoardText} from './reviewedWod.js'
 
 const kinds=['General','Workout Idea','Cue','Goal / PR']
 
-export function WhiteboardPage({session,isAdmin=false,onStartWorkout,startError='',initialWorkoutSection=null}) {
+export function WhiteboardPage({session,isAdmin=false,onStartWorkout,startError='',initialWorkoutSection=null,onMoreImportOptions=null}) {
   const [notes,setNotes]=useState([])
   const [view,setView]=useState(initialWorkoutSection?'workouts':'draw')
   const [workoutDraft,setWorkoutDraft]=useState(null)
@@ -135,7 +135,7 @@ export function WhiteboardPage({session,isAdmin=false,onStartWorkout,startError=
       <button type="button" className={view==='workouts'?'active':''} aria-pressed={view==='workouts'} onClick={()=>setView('workouts')}>Workouts</button>
     </div>
 
-    {view==='workouts'?<WhiteboardWorkoutStudio key={session.user.id+':'+workoutRevision} session={session} isAdmin={isAdmin} onStart={onStartWorkout} startError={startError} initialDraft={workoutDraft} initialSection={initialWorkoutSection||'create'}/>:view==='draw' ? <>
+    {view==='workouts'?<WhiteboardWorkoutStudio key={session.user.id+':'+workoutRevision} session={session} isAdmin={isAdmin} onStart={onStartWorkout} startError={startError} initialDraft={workoutDraft} initialSection={initialWorkoutSection||'create'} onMoreImportOptions={onMoreImportOptions}/>:view==='draw' ? <>
       <section className="whiteboard-draw-intro">
         <div>
           <span className="card-label">DRAW WHITEBOARD</span>
