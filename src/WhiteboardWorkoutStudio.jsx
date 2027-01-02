@@ -4,7 +4,8 @@ import {supabase} from './supabase'
 import {isGuestAccount} from './guestOnboarding.js'
 import {confirmWorkset} from './worksetDialogs'
 import {BlockMember} from './BlockMember.jsx'
-import {emptyWod,draftFromBoardText,applyBoardTranscription,validateWod,WOD_FORMATS} from './reviewedWod.js'
+import {emptyWod,applyBoardTranscription,WOD_FORMATS} from './reviewedWod.js'
+import {prepareWorkoutTextImport,reviewImport} from './workoutImport.js'
 import {recognizeWhiteboard} from './whiteboardOcr.js'
 import {isUnreliableBoardRead} from './whiteboardReadingOrder.js'
 import {readOfflineState,writeOfflineState} from './offline.js'
@@ -132,8 +133,8 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
     if(!current())return
     const text=typeof result?.text==='string'?result.text.trim():''
     if(!text){setScanNotice('No readable text found. Your instructions are unchanged. Try Enhanced scan, crop the board, use better lighting, or type the workout below.');return}
-    const next=draftFromBoardText(text)
-    if(typeof result?.alternate?.text==='string'&&result.alternate.text.trim()&&result.alternate.text.trim()!==text)setScanAlternative(draftFromBoardText(result.alternate.text))
+    const next=prepareWorkoutTextImport(text,{source:'whiteboard'}).draft
+    if(typeof result?.alternate?.text==='string'&&result.alternate.text.trim()&&result.alternate.text.trim()!==text)setScanAlternative(prepareWorkoutTextImport(result.alternate.text,{source:'whiteboard'}).draft)
     if(isUnreliableBoardRead(result)){
      setScanSuggestion(next)
      setScanNotice('Reading is unreliable. Your instructions are unchanged. Select a smaller scan region or retake the photo; review this raw transcription before applying it.')
@@ -164,7 +165,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
  }
  const run=async action=>{
   if(lock.current||!reviewed)return
-  const result=validateWod(draft)
+  const result=reviewImport('workout',draft,reviewed)
   if(result.error){setMessage(result.error);return}
   if(action==='pending'&&!canShare){setMessage('Verify your email before submitting public workouts.');return}
   if(action==='pending'&&!await confirmWorkset('Submit this reviewed workout for public sharing? Only the title, format, duration and instructions are submitted. Remove personal details and athlete-specific scores. It stays private until an administrator approves it.',{title:'Submit for approval',confirmLabel:'Submit for review',danger:false}))return
@@ -221,7 +222,7 @@ function AccountWhiteboardWorkoutStudio({session,isAdmin=false,onStart,startErro
    editRevision.current++;setDraft(emptyWod());selectPhoto(null);setReviewed(false)
   }finally{lock.current=false}
  }
- const validation=validateWod(draft)
+ const validation=reviewImport('workout',draft,reviewed)
  return <section ref={studioRef} className="simple-card wod-studio" aria-label="Whiteboard workouts">
   <h2>Whiteboard workouts</h2>
   <div className="wod-studio-tabs" role="group" aria-label="Workout views">{[['create','Scan / Create'],['mine','My workouts'],...(canShare?[['public','Public workouts']]:[]),...(admin?[['review','Review queue']]:[])].map(([key,label])=><button type="button" key={key} className={'secondary-action'+(section===key?' active':'')} aria-pressed={section===key} disabled={Boolean(busy)} onClick={()=>setSection(key)}>{label}</button>)}</div>
