@@ -142,10 +142,15 @@ test('Every training and settings disclosure refers to a hidden panel',async({pa
  await openTraining(page);await check()
  await page.getByRole('button',{name:'Back to Me'}).click()
  await openSettings(page)
- await expect(page.getByRole('navigation',{name:'Settings sections'}).getByRole('button')).toHaveCount(4)
+ await expect(page.getByRole('navigation',{name:'Settings sections'}).getByRole('button')).toHaveCount(5)
+ await expect(page.getByRole('navigation',{name:'Settings sections'}).getByRole('button',{name:/^Import Workouts & Programs/})).toHaveCount(1)
  for(const group of ['account','preferences','data','support']){
    await openSettingGroup(page,group);await check();await backToSettings(page)
  }
+ await openSettingGroup(page,'import')
+ await expect(page.getByRole('region',{name:'Import options'})).toBeVisible()
+ await expect(page.locator('.me-section-toggle')).toHaveCount(0)
+ await backToSettings(page)
  await page.getByRole('button',{name:'Back to Me'}).click()
 })
 
@@ -410,11 +415,11 @@ test('iPhone regression: Help links to installation and sharing without automati
 })
 
 
-test('iPhone regression: Settings menu has four aligned focused destinations with no duplicate tools',async({page})=>{
+test('iPhone regression: Settings menu has five aligned focused destinations with no duplicate tools',async({page})=>{
  await openMe(page);await openSettings(page)
  const rows=page.locator('.me-settings-destinations > .me-settings-link')
- await expect(rows).toHaveCount(4)
- expect(await rows.locator('.me-section-label strong').allTextContents()).toEqual(['Account & Security','Preferences','Data & Sync','App & Support'])
+ await expect(rows).toHaveCount(5)
+ expect(await rows.locator('.me-section-label strong').allTextContents()).toEqual(['Account & Security','Preferences','Import Workouts & Programs','Data & Sync','App & Support'])
  const geometry=await rows.evaluateAll(items=>items.map(el=>{
    const box=el.getBoundingClientRect(),label=el.querySelector('.me-section-label').getBoundingClientRect()
    return {x:box.x,width:box.width,height:box.height,labelX:label.x,labelRight:label.right,right:box.right}
@@ -432,6 +437,11 @@ test('iPhone regression: Settings menu has four aligned focused destinations wit
  await expect(page.locator('[data-me-section="public-username"]')).toHaveCount(1)
  await expect(page.locator('[data-me-section="blocked-users"]')).toHaveCount(1)
  await expect(page.locator('[data-me-section="app-updates"]')).toHaveCount(0)
+ await backToSettings(page);await openSettingGroup(page,'import')
+ const imports=page.getByRole('region',{name:'Import options'})
+ await expect(imports.getByRole('button')).toHaveCount(6)
+ expect(await imports.locator('.me-section-label strong').allTextContents()).toEqual(['Paste workout','Upload workout day or program','Scan whiteboard','Imported days & programs','Saved workouts & whiteboard scans','Workout history'])
+ await expect(page.locator('[data-me-section="app-data"], [data-me-section="public-username"], [data-me-section="app-updates"]')).toHaveCount(0)
  await backToSettings(page);await openSettingGroup(page,'data')
  await expect(page.locator('[data-me-section="app-data"]')).toHaveCount(1)
  await expect(page.locator('[data-me-section="app-install"]')).toHaveCount(0)
