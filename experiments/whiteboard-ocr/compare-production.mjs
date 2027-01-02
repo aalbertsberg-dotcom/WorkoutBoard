@@ -114,7 +114,7 @@ export async function runAdapterIntegration(){
 export async function runNativeAdapterIntegration({repeats=5}={}){
  check(repeats===5&&location.origin==='https://localhost','Installed Android probe only')
  const started=performance.now(),{fixtures}=await asset('paddle/region-fixtures.json','json')
- const cycles=[],results=[],imageResults=[],resources=[]
+ const cycles=[],results=[],imageResults=[],resources=[],phaseTimeline=[]
  let coldInitMs=0,legacyCalls=0,candidateLoads=0
  const legacy=(...args)=>{legacyCalls++;return recognizeProduction(...args)}
  const scan=createWhiteboardScanAdapter({legacy,enableCandidate:true,loadCandidate:async()=>{candidateLoads++;return recognizeCandidate}})
@@ -123,7 +123,10 @@ export async function runNativeAdapterIntegration({repeats=5}={}){
   const t=performance.now(),f=fixtures[round%fixtures.length]
   const file=await rasterFile({width:f.width,height:f.height,rgb:new Uint8Array(await asset('paddle/'+f.rgb,'arrayBuffer'))})
   let diagnostic
-  const actual=await scan(file,{enhanced:true,onDiagnostic:r=>{diagnostic=r}})
+  const mark=(engine,phase)=>phaseTimeline.push({round,engine,phase,at:Date.now()})
+  mark('candidate','start')
+  const actual=await scan(file,{enhanced:true,onPhase:p=>mark('candidate',p),onDiagnostic:r=>{diagnostic=r}})
+  mark('candidate','complete')
   check(actual.method==='paddle-axis-review'&&actual.requiresReview&&!actual.fallback&&diagnostic?.requiresReview,'Candidate did not return review suggestion')
   check(score(f.reference,actual.text).char_edits===0,'Candidate transcript mismatch')
   const r=diagnostic.regions[0]
@@ -138,7 +141,9 @@ export async function runNativeAdapterIntegration({repeats=5}={}){
     {round,name:f.name+'-alternate-'+i,model:'rec',inferenceMs:l.alternateInferenceMs,text:l.review.rectified.text})
   }
   const phases=[],legacyStart=performance.now()
-  const backup=await fallback(file,{enhanced:true,onPhase:p=>phases.push(p)})
+  mark('legacy','start')
+  const backup=await fallback(file,{enhanced:true,onPhase:p=>{phases.push(p);mark('legacy',p)}})
+  mark('legacy','complete')
   const fallbackMs=performance.now()-legacyStart
   check(backup.fallback===true&&backup.requiresReview&&legacyCalls===round+1,'Native fallback not preserved')
   check(phases[0]==='Using existing OCR fallback'&&phases.includes('Loading packaged Android OCR assets'),'Did not exercise native legacy asset transport')
@@ -154,7 +159,7 @@ export async function runNativeAdapterIntegration({repeats=5}={}){
   // Give terminated realms time to settle without GC or resetting the baseline.
   await new Promise(resolve=>setTimeout(resolve,300))
  }
- return {passed:true,sessionPolicy:'worker-native-adapter',coldInitMs,results,cycles,workerStages:15,imageResults,resources,
+ return {passed:true,sessionPolicy:'worker-native-adapter',coldInitMs,results,cycles,workerStages:15,imageResults,resources,phaseTimeline,
   scope:'Installed Android debug WebView with real candidate and native legacy fallback on printed fixtures',
   userAgent:navigator.userAgent}
 }
