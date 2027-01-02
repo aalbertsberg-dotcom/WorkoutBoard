@@ -30,13 +30,14 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
    const region=boardCropRect(image.naturalWidth,image.naturalHeight,crop)
    const size=boardScanDimensions(region.width,region.height,{enhanced})
    canvas=document.createElement('canvas');canvas.width=size.width;canvas.height=size.height
-   const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image processing is unavailable.')
+   // Prefer CPU-backed canvases for repeated full-image readbacks.
+   const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)throw Error('Image processing is unavailable.')
    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,region.x,region.y,region.width,region.height,0,0,canvas.width,canvas.height)
-   image.src=''
+   image.src='';URL.revokeObjectURL(objectUrl);objectUrl=null
    // Preserve the original raster for the alternate pass. Keep image size
    // bounded; no photo or text is sent to any remote service.
    const width=canvas.width,height=canvas.height
-   const original=enhanced?ctx.getImageData(0,0,width,height):null
+   let original=enhanced?ctx.getImageData(0,0,width,height):null
    const encode=async(source=canvas)=>{
     const blob=await new Promise((resolve,reject)=>source.toBlob(value=>value?resolve(value):reject(Error('Could not prepare the image for OCR.')),'image/png'))
     return new Uint8Array(await blob.arrayBuffer())
@@ -60,6 +61,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
     try{
      status('Preparing alternate reading')
      const pixels=original||ctx.getImageData(0,0,width,height)
+     original=null
      if(normalizeBoardLighting(pixels.data,width,height))normalized=pixels
      ctx.putImageData(pixels,0,0)
      bytes=await encode()
@@ -69,6 +71,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
      bytes=null;check()
     }catch(error){check();if(!first.text.trim())throw error}
    }
+   original=null
    let {selected,alternate}=chooseBoardRead(first,second)
    // Even a confident whole-image read can contain a wrong repetition.
    // Enhanced mode cross-checks disagreement as well as weak confidence.
@@ -88,7 +91,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
        const box=boxes[i]
        const raster=boardLineRasterDimensions(box.width,box.height)
        lineCanvas.width=raster.width;lineCanvas.height=raster.height
-       const lineCtx=lineCanvas.getContext('2d')
+       const lineCtx=lineCanvas.getContext('2d',{willReadFrequently:true})
        if(!lineCtx)break
        lineCtx.fillStyle='#fff';lineCtx.fillRect(0,0,raster.width,raster.height)
        lineCtx.imageSmoothingEnabled=true;lineCtx.imageSmoothingQuality='high'
@@ -117,18 +120,28 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
      }
     }catch(error){check();if(!selected.text.trim())throw error}
    }
+   // The lighting line pass is finished; do not retain its backing store.
+   if(lineCanvas){lineCanvas.width=0;lineCanvas.height=0}
    // New independent alternative: normalized, bounded binary raster with a
    // small projection-based deskew. Keep the previous complete reads; never
    // crop out content or combine guessed words/repetitions between passes.
    if(normalized&&(enhanced||selected.confidence<70||isFragmentedBoardRead(selected))&&Date.now()-started<43000){
     try{
      status('Preparing handwriting alternative')
-     const pixels=new ImageData(new Uint8ClampedArray(normalized.data),width,height)
-     if(binarizeBoardAlternative(pixels.data,width,height)){
-      preparationAngle=estimateBoardSkew(pixels.data,width,height)
+     // The lighting pass is complete. Reuse its ImageData for binary
+     // processing instead of allocating a second full-size pixel buffer.
+     const angleForBinary=()=>{
+      const pixels=normalized;normalized=null
+      if(!binarizeBoardAlternative(pixels.data,width,height))return null
+      const angle=estimateBoardSkew(pixels.data,width,height)
       ctx.putImageData(pixels,0,0)
+      return angle
+     }
+     const binaryAngle=angleForBinary()
+     if(binaryAngle!==null){
+      preparationAngle=binaryAngle
       preparedCanvas=document.createElement('canvas');preparedCanvas.width=width;preparedCanvas.height=height
-      const prepared=preparedCanvas.getContext('2d')
+      const prepared=preparedCanvas.getContext('2d',{willReadFrequently:true})
       if(!prepared)throw Error('Image processing is unavailable.')
       prepared.fillStyle='#fff';prepared.fillRect(0,0,width,height)
       const angle=preparationAngle*Math.PI/180
@@ -138,6 +151,8 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
       prepared.translate(width/2,height/2);prepared.rotate(-angle);prepared.scale(scale,scale)
       prepared.drawImage(canvas,-width/2,-height/2)
       prepared.setTransform(1,0,0,1,0,0)
+      // All subsequent passes read the prepared canvas, not the old one.
+      canvas.width=0;canvas.height=0
       check()
       progressFloor=85;progressSpan=10
       preprocessedRead=boardReadCandidate(await worker.recognize(await encode(preparedCanvas),{sparse:false,rotate:false}),'binary-deskew-block')
@@ -158,7 +173,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
          check()
          const raster=boardLineRasterDimensions(box.width,box.height)
          lineCanvas.width=raster.width;lineCanvas.height=raster.height
-         const lineCtx=lineCanvas.getContext('2d')
+         const lineCtx=lineCanvas.getContext('2d',{willReadFrequently:true})
          if(!lineCtx)break
          lineCtx.fillStyle='#fff';lineCtx.fillRect(0,0,raster.width,raster.height)
          lineCtx.drawImage(preparedCanvas,box.x,box.y,box.width,box.height,raster.padding,raster.padding,raster.contentWidth,raster.contentHeight)
@@ -183,6 +198,7 @@ export async function recognizeWhiteboard(file,{signal,enhanced=false,crop=null,
      }
     }catch(error){check();if(!selected.text.trim())throw error}
    }
+   normalized=null
    const requiresReview=needsExplicitBoardReview(selected,[first,second,lineRead,preprocessedRead,preparedLines])
    progressFloor=100;progressSpan=0;progress(100)
    return {text:selected.text,confidence:selected.confidence,rawText:selected.rawText,method:selected.method,alternate:alternate?{text:alternate.text,confidence:alternate.confidence,method:alternate.method}:null,passes:second?2:1,lineRead:Boolean(lineRead||preparedLines),preprocessedRead:Boolean(preprocessedRead),preparationAngle,requiresReview}
