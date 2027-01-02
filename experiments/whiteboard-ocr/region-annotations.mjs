@@ -8,10 +8,29 @@ export function detectEnclosedMarks(im){
  for(let i=0;i<n;i++){const v=(rgb[3*i]*77+rgb[3*i+1]*150+rgb[3*i+2]*29)>>8;gray[i]=v;hist[v]++}
  let bg=255,acc=0
  for(let v=0;v<256;v++){acc+=hist[v];if(acc>=n*.85){bg=v;break}}
- const threshold=Math.max(30,Math.min(180,bg-45))
+ const threshold=Math.max(30,Math.min(180,bg-60))
+ const radius=Math.min(4,Math.max(2,Math.round(Math.min(w,h)*.0015)))
+ let mask=Uint8Array.from(gray,v=>v<=threshold?1:0)
+ // Close small gaps on the proposal mask only, never recognition pixels.
+ const pass=(source,horizontal,dilate)=>{
+  const out=new Uint8Array(n),len=horizontal?w:h,lanes=horizontal?h:w,stride=horizontal?1:w
+  for(let lane=0;lane<lanes;lane++){
+   const base=horizontal?lane*w:lane
+   let sum=0
+   for(let x=0;x<=radius&&x<len;x++)sum+=source[base+x*stride]
+   for(let x=0;x<len;x++){
+    const count=Math.min(len-1,x+radius)-Math.max(0,x-radius)+1
+    out[base+x*stride]=dilate?(sum>0?1:0):(sum===count?1:0)
+    if(x-radius>=0)sum-=source[base+(x-radius)*stride]
+    if(x+radius+1<len)sum+=source[base+(x+radius+1)*stride]
+   }
+  }
+  return out
+ }
+ mask=pass(pass(pass(pass(mask,true,true),false,true),true,false),false,false)
  const labels=new Int32Array(n),queue=new Int32Array(n),components=[]
  for(let i=0;i<n;i++){
-  if(labels[i]||gray[i]>threshold)continue
+  if(labels[i]||!mask[i])continue
   const id=components.length+1
   if(id>12000)return {proposals:[],requiresReview:true,reason:'too-many-components'}
   let head=0,tail=1,x0=w,y0=h,x1=-1,y1=-1
@@ -24,7 +43,7 @@ export function detectEnclosedMarks(im){
     const xx=x+dx,yy=y+dy
     if(xx<0||xx>=w||yy<0||yy>=h)continue
     const k=yy*w+xx
-    if(!labels[k]&&gray[k]<=threshold){labels[k]=id;queue[tail++]=k}
+    if(!labels[k]&&mask[k]){labels[k]=id;queue[tail++]=k}
    }
   }
   components.push({id,x0,y0,x1,y1,count:tail})
@@ -54,7 +73,7 @@ export function detectEnclosedMarks(im){
    const label=labels[(top+y)*w+left+x]
    if(seen[y*bw+x]||label===c.id)continue
    inside++
-   if(label){ink++;x0=Math.min(x0,left+x);x1=Math.max(x1,left+x);y0=Math.min(y0,top+y);y1=Math.max(y1,top+y)}
+   if(label&&gray[(top+y)*w+left+x]<=threshold){ink++;x0=Math.min(x0,left+x);x1=Math.max(x1,left+x);y0=Math.min(y0,top+y);y1=Math.max(y1,top+y)}
   }
   if(inside<(bw-2)*(bh-2)*.35||ink<8||ink>inside*.5||x1-x0<2||y1-y0<3)continue
   // Crop only the independent interior ink, without deleting original pixels.
