@@ -364,3 +364,31 @@ jobs:
           path: experiments/whiteboard-ocr/results-wasm-android*.json
           if-no-files-found: ignore
           retention-days: 7
+
+  prepare-candidate-assets:
+    # Only package after every engine, browser, native and editor check succeeds.
+    needs: [offline-probe, onnx-export, selected-region, wasm-browser, wasm-browser-images, production-scanner-comparison, webkit-scanner-compatibility, wasm-android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-isolated-onnx-probe
+          path: experiments/whiteboard-ocr/wasm-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: workset-selected-region-fixtures
+          path: experiments/whiteboard-ocr/wasm-dist
+      - name: Assemble and verify unactivated candidate assets
+        run: |
+          node experiments/whiteboard-ocr/package-candidate.mjs experiments/whiteboard-ocr/wasm-dist "$RUNNER_TEMP/workset-candidate-assets" "$(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workset-unactivated-ocr-candidate-assets
+          path: ${{ runner.temp }}/workset-candidate-assets/
+          if-no-files-found: error
+          retention-days: 7
