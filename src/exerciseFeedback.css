@@ -1,6 +1,6 @@
 /* Distinguish adjacent exercises without repurposing completed/active colors. */
 .exercise-accent-a{--exercise-stripe:#60a5fa}
-.exercise-accent-b{--exercise-stripe:#c4a7f7}
+.exercise-accent-b{--exercise-stripe:#91b967}
 .flex-exercise.exercise-accent-a,.flex-exercise.exercise-accent-b,.exercise-card.exercise-accent-a,.assist.exercise-accent-a,.assist.exercise-accent-b,.simple-card.exercise-accent-a,.simple-card.exercise-accent-b{border-inline-start:4px solid var(--exercise-stripe)}
 .exercise-feedback{margin:10px 0 2px;min-width:0;border-top:1px solid #334155;padding-top:7px}
 .exercise-feedback summary{min-height:40px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px}
