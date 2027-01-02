@@ -82,6 +82,15 @@ try{
  assert.equal(workers.size,15,'Expected four additional bounded fallback workers')
  assert.equal(detached.size,workers.size)
  console.log(JSON.stringify({boundedFallbackParity:report.boundedFallbackParity,audit:report.boundedFallbackAudit},null,2))
+ // After all previous assertions, exercise real studio UI, not mocked OCR.
+ report.studioIntegration=await evalInPage('window.runStudioIntegration()')
+ await sleep(1000);await Promise.all(tasks)
+ report.studioAudit={external,failed,auditErrors,workers:workers.size,detached:detached.size}
+ for(const key of ['passed','explicitApply','defaultTitle','reviewGates','editResetsReview','startCallback'])assert.equal(report.studioIntegration[key],true,key)
+ assert.equal(external.length,0);assert.equal(failed.length,0);assert.equal(auditErrors.length,0)
+ assert.equal(workers.size,17,'Expected two real candidate workers in editor')
+ assert.equal(detached.size,workers.size)
+ console.log(JSON.stringify({studioIntegration:report.studioIntegration,audit:report.studioAudit},null,2))
 }finally{
  if(report)writeFileSync(output,JSON.stringify(report,null,2))
  socket.close()
