@@ -41,3 +41,23 @@ test('explicit column crops preserve pixel identity and selection order',()=>{
  assert.throws(()=>extractSelectedRegions(im,[regions[0],{...regions[1],x1:3}]))
  assert.throws(()=>extractSelectedRegions(im,[{...regions[0],x1:5}]))
 })
+
+
+test('only explicitly owned whole rasters may be transferred without a copy',()=>{
+ const im={width:4,height:3,rgb:Uint8Array.from({length:36},(_,i)=>i)}
+ const selection={id:'board',x0:0,y0:0,x1:4,y1:3}
+ const retained=extractSelectedRegions(im,[selection])[0]
+ assert.notEqual(retained.rgb.buffer,im.rgb.buffer)
+ const owned=extractSelectedRegions(im,[selection],{consumeFullRegion:true})[0]
+ assert.equal(owned.rgb.buffer,im.rgb.buffer)
+ const expected=[...im.rgb]
+ const det=structuredClone(owned,{transfer:[owned.rgb.buffer]})
+ assert.equal(im.rgb.byteLength,0)
+ assert.deepEqual([...det.rgb],expected)
+ const rec=structuredClone(det,{transfer:[det.rgb.buffer]})
+ assert.equal(det.rgb.byteLength,0)
+ assert.deepEqual([...rec.rgb],expected)
+ assert.deepEqual([...retained.rgb],expected)
+ const partial=extractSelectedRegions({width:4,height:3,rgb:retained.rgb},[{...selection,x1:2}],{consumeFullRegion:true})[0]
+ assert.notEqual(partial.rgb.buffer,retained.rgb.buffer)
+})
