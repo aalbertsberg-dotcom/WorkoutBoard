@@ -1,5 +1,5 @@
 // Offline diagnostic only. Each engine sees the same complete selected region.
-import {recognizeProduction,createWhiteboardScanAdapter} from './production-scan.mjs'
+import {recognizeProduction,recognizeBoundedFallback,createWhiteboardScanAdapter} from './production-scan.mjs'
 import {recognizeCandidate} from './candidate-scan-entry.mjs'
 import {scanSelectedBoard,fullRegion} from './paddle/region-scan-service.mjs'
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
@@ -116,7 +116,7 @@ export async function runNativeAdapterIntegration({repeats=5}={}){
  const started=performance.now(),{fixtures}=await asset('paddle/region-fixtures.json','json')
  const cycles=[],results=[],imageResults=[],resources=[],phaseTimeline=[]
  let coldInitMs=0,legacyCalls=0,candidateLoads=0
- const legacy=(...args)=>{legacyCalls++;return recognizeProduction(...args)}
+ const legacy=(...args)=>{legacyCalls++;return recognizeBoundedFallback(...args)}
  const scan=createWhiteboardScanAdapter({legacy,enableCandidate:true,loadCandidate:async()=>{candidateLoads++;return recognizeCandidate}})
  const fallback=createWhiteboardScanAdapter({legacy,enableCandidate:true,loadCandidate:async()=>{throw Error('Simulated unavailable candidate assets')}})
  for(let round=0;round<repeats;round++){
@@ -162,4 +162,25 @@ export async function runNativeAdapterIntegration({repeats=5}={}){
  return {passed:true,sessionPolicy:'worker-native-adapter',coldInitMs,results,cycles,workerStages:15,imageResults,resources,phaseTimeline,
   scope:'Installed Android debug WebView with real candidate and native legacy fallback on printed fixtures',
   userAgent:navigator.userAgent}
+}
+
+
+// Differential check against the exact pre-change production reference.
+// This is additional coverage, not a replacement for the original comparison.
+export async function runBoundedFallbackParity(referenceRows){
+ const {fixtures}=await asset('paddle/region-fixtures.json','json')
+ const rows=[]
+ for(const f of fixtures){
+  const file=await rasterFile({width:f.width,height:f.height,rgb:new Uint8Array(await asset('paddle/'+f.rgb,'arrayBuffer'))})
+  for(const mode of ['normal','enhanced']){
+   const baseline=referenceRows.find(r=>r.sample===f.name&&r.engine===mode)
+   check(baseline?.completed,'Missing production reference')
+   const start=performance.now()
+   const result=await recognizeBoundedFallback(file,{native:false,enhanced:mode==='enhanced'})
+   check(norm(result.text)===norm(baseline.text),'Bounded fallback changed reference text')
+   check(result.method===baseline.method&&result.requiresReview===baseline.requiresReview,'Bounded fallback changed review or recognition selection')
+   rows.push({sample:f.name,mode,text:result.text,method:result.method,requiresReview:result.requiresReview,seconds:(performance.now()-start)/1000})
+  }
+ }
+ return {passed:true,rows}
 }
