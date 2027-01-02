@@ -23,7 +23,7 @@ export function navigationTransition({
 // different account, URL, fresh navigation, or browser Back/Forward entry.
 const NAV_KEY='workset:navigation-reload-v1'
 const VALID_TABS=new Set([...ROOT_TABS,'progress','history','nutrition','mobility','admin'])
-const NAV_FIELDS=['worksetApp','tab','worksetDepth','progressSection','meView','meTrack','meParent','meFromProgress','meUpdatesParent','meSettingsParent','meInbox','historyView','historyDetailParent','historyScrollY','workoutId','historyReview','historyFromCompletion','historyFromProgress','historyOrigin','nutritionFrom','nutritionStartView','todayView','todayOverlay','worksetWorkout']
+const NAV_FIELDS=['worksetApp','tab','worksetDepth','progressSection','meView','meTrack','meParent','meFromProgress','meUpdatesParent','meSettingsParent','meInbox','historyView','historyDetailParent','historyScrollY','workoutId','historyReview','historyFromCompletion','historyFromProgress','historyOrigin','nutritionFrom','nutritionStartView','todayView','todayOverlay','worksetWorkout','worksetImportRoute']
 export function navigationReloadSnapshot(state,owner,url){
  if(!owner||!state?.worksetApp||!VALID_TABS.has(state.tab))return null
  const safe=Object.fromEntries(NAV_FIELDS.filter(k=>k in state).map(k=>[k,state[k]]))
