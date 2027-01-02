@@ -4731,18 +4731,22 @@ test('Manage imports edits only the existing private workout and preserves the u
   const req=route.request(),params=new URL(req.url()).searchParams
   const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
-  if(req.method()==='PATCH'){
-   expect(params.get('id')).toBe('eq.'+id)
-   expect(params.get('user_id')).toBe('eq.'+userId)
-   expect(params.get('status')).toBe('eq.private')
-   expect(params.get('steps')).toBe('eq.{"10 squats"}')
-   expect(params.get('title')).toBe('eq.Private workout')
-   const patch=req.postDataJSON();writes.push({method:'PATCH',patch})
-   row={...row,...patch}
-   return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(row)})
-  }
   if(req.method()!=='GET')writes.push({method:req.method()})
   return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify([row,pending])})
+ })
+ await page.route(/\/rest\/v1\/rpc\/workset_update_private_workout(?:\?|$)/,async route=>{
+  const req=route.request(),headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST,OPTIONS','Access-Control-Allow-Headers':'apikey,authorization,content-type,prefer,x-client-info'}
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+  expect(req.method()).toBe('POST')
+  const body=req.postDataJSON()
+  expect(body.p_id).toBe(id)
+  expect(body.p_original_title).toBe(row.title)
+  expect(body.p_original_format).toBe(row.format)
+  expect(body.p_original_minutes).toBe(row.minutes)
+  expect(body.p_original_steps).toEqual(row.steps)
+  const patch={title:body.p_title,format:body.p_format,minutes:body.p_minutes,steps:body.p_steps}
+  writes.push({method:'RPC',patch});row={...row,...patch}
+  return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(row)})
  })
  await page.getByRole('button',{name:'Board',exact:true}).click()
  await page.getByRole('button',{name:'Workouts',exact:true}).click()
@@ -4775,6 +4779,6 @@ test('Manage imports edits only the existing private workout and preserves the u
  await studio.getByRole('button',{name:'Scan / Create',exact:true}).click()
  await expect(studio.getByLabel('Workout name')).toHaveValue('Unrelated scan draft')
  await expect(studio.getByLabel('Workout instructions')).toHaveValue('20 rows')
- expect(writes).toEqual([{method:'PATCH',patch:{title:'Corrected workout',format:'AMRAP',minutes:8,steps:['12 squats']}}])
+ expect(writes).toEqual([{method:'RPC',patch:{title:'Corrected workout',format:'AMRAP',minutes:8,steps:['12 squats']}}])
  expect(errors).toEqual([])
 })
