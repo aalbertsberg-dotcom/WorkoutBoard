@@ -64,7 +64,10 @@ export async function runRegionImages({repeats=5,signal,onStageInitialized,revie
       if(initMs!==undefined){reject(Error('Duplicate init'));return}
       initMs=performance.now()-t
       phases.push({phase:'after-init',round,model,at:Date.now()})
-      try{onStageInitialized?.(model,round)}catch(error){reject(error)}
+      try{
+       onStageInitialized?.(model,round)
+       if(!signal?.aborted)worker.postMessage({type:'start'})
+      }catch(error){reject(error)}
      }else if(m.type==='complete'){
       if(initMs===undefined)reject(Error('Missing initialization'))
       else resolve(m)
@@ -73,7 +76,7 @@ export async function runRegionImages({repeats=5,signal,onStageInitialized,revie
     }
     // Only input pixels, pinned model configuration and detected boxes are sent.
     // No reference transcript or reference geometry is supplied to inference.
-    worker.postMessage({model,meta,im,mode,params,boxes,dictionary:dict,cropMode:reviewMode?'review':'axis'})
+    worker.postMessage({model,meta,im,mode,params,boxes,dictionary:dict,cropMode:reviewMode?'review':'axis',waitForStart:true})
    })
    resources.push(...report.resources)
   }finally{
