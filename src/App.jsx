@@ -1522,6 +1522,7 @@ function App() {
   const freeHubBackPendingRef=useRef(false)
   const freeHubBusyRef=useRef(false)
   const freeImportReturnRef=useRef(null)
+  const freeImportRestoredRef=useRef(null)
   const setFreeWorkoutRoute=route=>{freeRouteRef.current=route;setFreeRoute(route)}
   const openFreeWorkoutRoute=initial=>{
     if(freeHubClosingRef.current||freeRouteRef.current||freeHubBackPendingRef.current)return
@@ -1567,9 +1568,10 @@ function App() {
   }
   const smartStarting=useRef(false)
   useEffect(()=>{
-    const current=freeRouteRef.current,stored=window.history.state?.worksetFreeRoute
+    const restored=freeImportRestoredRef.current
+    freeImportRestoredRef.current=null
     if(freeImportReturnRef.current?.owner!==session?.user?.id)freeImportReturnRef.current=null
-    if(!current||current.token!==stored?.token||window.history.state?.tab!==activeTab)setFreeWorkoutRoute(null)
+    if(!restored||restored.owner!==session?.user?.id||restored.token!==freeRouteRef.current?.token||activeTab!=='today')setFreeWorkoutRoute(null)
     freeHubBackPendingRef.current=false
   },[session?.user?.id,activeTab])
   const [todayCompletedWorkouts,setTodayCompletedWorkouts] = useState([])
@@ -1807,7 +1809,7 @@ function App() {
       }
       const returning=freeImportReturnRef.current,returnRoute=next?.worksetFreeRoute
       if(returning&&returning.owner===importOwnerRef.current&&next?.worksetFreeWorkout&&returnRoute?.token===returning.token&&returnRoute.depth===returning.depth&&returnRoute.view==='import'&&next.tab==='today'&&!visibleWorkoutRef.current){
-        freeImportReturnRef.current=null;setActiveTab(next.tab);setAppNavDepth(Number(next.worksetDepth||0));setImportRoute(importRouteFor(next,importOwnerRef.current));setFreeWorkoutRoute(returnRoute);return
+        freeImportReturnRef.current=null;freeImportRestoredRef.current=returning;setActiveTab(next.tab);setAppNavDepth(Number(next.worksetDepth||0));setImportRoute(importRouteFor(next,importOwnerRef.current));setFreeWorkoutRoute(returnRoute);return
       }
       // Old forward entries or entries left under an activated workout
       // cannot reopen a closed hub or bypass the active-workout guard.
