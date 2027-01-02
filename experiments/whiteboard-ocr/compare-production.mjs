@@ -107,3 +107,54 @@ export async function runAdapterIntegration(){
  check(cancelled&&candidateLoads===1&&legacyCalls===1,'Cancelled scan loaded an engine')
  return {passed:true,candidateMethod:actual.method,candidateRequiresReview:true,fallbackRequiresReview:true,legacyCalls,candidateLoads,cancelled}
 }
+
+
+// Installed Android integration: actual image-file adapter, actual default
+// native legacy transport, and repeated sequential engine lifecycle.
+export async function runNativeAdapterIntegration({repeats=5}={}){
+ check(repeats===5&&location.origin==='https://localhost','Installed Android probe only')
+ const started=performance.now(),{fixtures}=await asset('paddle/region-fixtures.json','json')
+ const cycles=[],results=[],imageResults=[],resources=[]
+ let coldInitMs=0,legacyCalls=0,candidateLoads=0
+ const legacy=(...args)=>{legacyCalls++;return recognizeProduction(...args)}
+ const scan=createWhiteboardScanAdapter({legacy,enableCandidate:true,loadCandidate:async()=>{candidateLoads++;return recognizeCandidate}})
+ const fallback=createWhiteboardScanAdapter({legacy,enableCandidate:true,loadCandidate:async()=>{throw Error('Simulated unavailable candidate assets')}})
+ for(let round=0;round<repeats;round++){
+  const t=performance.now(),f=fixtures[round%fixtures.length]
+  const file=await rasterFile({width:f.width,height:f.height,rgb:new Uint8Array(await asset('paddle/'+f.rgb,'arrayBuffer'))})
+  let diagnostic
+  const actual=await scan(file,{enhanced:true,onDiagnostic:r=>{diagnostic=r}})
+  check(actual.method==='paddle-axis-review'&&actual.requiresReview&&!actual.fallback&&diagnostic?.requiresReview,'Candidate did not return review suggestion')
+  check(score(f.reference,actual.text).char_edits===0,'Candidate transcript mismatch')
+  const r=diagnostic.regions[0]
+  check(r.lines.length===3&&score(f.reference,r.alternate).char_edits===0,'Candidate alternate mismatch')
+  check(legacyCalls===round&&candidateLoads===round+1,'Unexpected candidate fallback')
+  const initMs=diagnostic.stages.reduce((n,s)=>n+s.initMs,0)
+  if(round===0)coldInitMs=performance.now()-started
+  results.push({round,name:f.name,model:'det',inferenceMs:r.detInferenceMs})
+  for(const [i,l] of r.lines.entries()){
+   check(l.review.requiresReview,'Missing mandatory line review')
+   results.push({round,name:f.name+'-line-'+i,model:'rec',inferenceMs:l.inferenceMs,text:l.text},
+    {round,name:f.name+'-alternate-'+i,model:'rec',inferenceMs:l.alternateInferenceMs,text:l.review.rectified.text})
+  }
+  const phases=[],legacyStart=performance.now()
+  const backup=await fallback(file,{enhanced:true,onPhase:p=>phases.push(p)})
+  const fallbackMs=performance.now()-legacyStart
+  check(backup.fallback===true&&backup.requiresReview&&legacyCalls===round+1,'Native fallback not preserved')
+  check(phases[0]==='Using existing OCR fallback'&&phases.includes('Loading packaged Android OCR assets'),'Did not exercise native legacy asset transport')
+  check(score(f.reference,backup.text).char_edits===0,'Native fallback transcript mismatch')
+  const abort=new AbortController();abort.abort()
+  let cancelled=false
+  try{await scan(file,{enhanced:true,signal:abort.signal})}catch(e){cancelled=/cancel/i.test(e.message)}
+  check(cancelled&&candidateLoads===round+1&&legacyCalls===round+1,'Cancelled scan loaded engine')
+  cycles.push({round,stages:diagnostic.stages,initMs,elapsedMs:performance.now()-t,fallbackMs})
+  resources.push(...diagnostic.resources)
+  imageResults.push({name:f.name,text:actual.text,alternate:r.alternate,fallbackText:backup.text,reference:f.reference,
+   exactText:true,exactNumericSequence:true,lines:r.lines.length,candidateRequiresReview:true,fallbackRequiresReview:true,nativeTransport:true,cancelled})
+  // Give terminated realms time to settle without GC or resetting the baseline.
+  await new Promise(resolve=>setTimeout(resolve,300))
+ }
+ return {passed:true,sessionPolicy:'worker-native-adapter',coldInitMs,results,cycles,workerStages:15,imageResults,resources,
+  scope:'Installed Android debug WebView with real candidate and native legacy fallback on printed fixtures',
+  userAgent:navigator.userAgent}
+}
