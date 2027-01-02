@@ -1065,6 +1065,7 @@ export function PlanPage({
   oneRepMaxes,
   onSaveStartingMaxes,
   onOpenCommunity=null,
+  initialImportView=null,onMoreImportOptions=null,
 }) {
   const [ready,setReady] = useState(null)
   const [trackingReady,setTrackingReady] = useState(true)
@@ -1074,9 +1075,9 @@ export function PlanPage({
   const [tracking,setTracking] = useState([])
   const [sessions,setSessions] = useState([])
   const [showAdd,setShowAdd] = useState(false)
-  const [showSubmit,setShowSubmit] = useState(false)
+  const [showSubmit,setShowSubmit] = useState(initialImportView==='upload')
   const [showSmartBuilder,setShowSmartBuilder]=useState(false)
-  const [submitMode,setSubmitMode] = useState('build')
+  const [submitMode,setSubmitMode] = useState(initialImportView==='upload'?'upload':'build')
   const [form,setForm] = useState({
     scheduled_date:localDateKey(), title:'Squat 3×10', lift:'Squat', scheme:'3x10', notes:'',
   })
@@ -1097,7 +1098,7 @@ export function PlanPage({
   const [resumePrompt,setResumePrompt] = useState(null)
   const [cancelPrompt,setCancelPrompt] = useState(null)
   const [cancelBusy,setCancelBusy] = useState(false)
-  const [category,setCategory] = useState('All')
+  const [category,setCategory] = useState(initialImportView==='manage'?'My Programs':'All')
   const [search,setSearch] = useState('')
   const [previewKey,setPreviewKey] = useState(()=>window.history.state?.planPreviewKey||'archive:squatober')
   const [previewOpen,setPreviewOpen] = useState(()=>Boolean(window.history.state?.tab==='program'&&window.history.state?.planPreviewKey))
@@ -1337,7 +1338,7 @@ export function PlanPage({
   const completedKeys = new Set(completed.map(t=>t.program_key))
   const activeProgramLimit=3
 
-  const categories = useMemo(() => ['All','Favorites',...Array.from(new Set(allPrograms.map(p=>p.category))).sort()],[allPrograms])
+  const categories = useMemo(() => ['All','Favorites','My Programs',...Array.from(new Set(allPrograms.map(p=>p.category))).filter(category=>category!=='My Programs').sort()],[allPrograms])
 
   const recentProgramKeys = useMemo(()=>{
     const keys=[]
@@ -1934,6 +1935,7 @@ export function PlanPage({
           session={session}
           displayName={profile?.display_name||''}
           onClose={()=>setShowSubmit(false)}
+          onMoreImportOptions={onMoreImportOptions}
           onSaved={async row=>{
             await load()
             await onTrackingChanged?.()
