@@ -77,6 +77,7 @@ const MePage=lazy(()=>import('./MePage.jsx'))
 const NutritionPage=lazy(()=>import('./NutritionPage.jsx'))
 const WorkoutHistory=lazy(()=>import('./workoutHistory.jsx'))
 const WhiteboardPage=lazy(()=>import('./whiteboard.jsx').then(module=>({default:module.WhiteboardPage})))
+const PastedWorkoutEditor=lazy(()=>import('./WhiteboardWorkoutStudio.jsx'))
 const WORKSET_BUILD_ID = __WORKSET_BUILD_ID__
 
 const previousLocalDateKey=()=>{const day=new Date();day.setDate(day.getDate()-1);return localDateKey(day)}
@@ -1555,7 +1556,7 @@ function App() {
       freeHubBackPendingRef.current=true
       window.history.back()
     }else{
-      const view=current.view==='detail'&&['browse','replay'].includes(current.origin)?current.origin:'home'
+      const view=current.view==='import'?'build':current.view==='detail'&&['browse','replay'].includes(current.origin)?current.origin:'home'
       setFreeWorkoutRoute({token:current.token,depth:view==='home'?1:2,view})
     }
   }
@@ -2740,18 +2741,24 @@ function App() {
       setFreeWorkoutRoute(null);activatePlannedWorkout(data);setActiveTab('today');return true
     }finally{smartStarting.current=false}
   }
-  const startReviewedWorkout=async(input,{confirmed=false}={})=>{
+  const startReviewedWorkout=async(input,{confirmed=false,source='whiteboard'}={})=>{
     const owner=session?.user?.id
     const check=validateWod(input)
     if(!owner||!check.value||smartStarting.current)return false
     if(plannedTodayRef.current?.status==='started'||resumeStandalonePlan||sharedWorkoutActive){setWorkoutStartError('Finish or resume your active workout first.');return false}
-    if(todayCompletedWorkouts.length&&!confirmed){setPendingWorkoutStart({kind:'reviewed-wod',day:check.value,label:check.value.title});return true}
+    if(todayCompletedWorkouts.length&&!confirmed){
+      const request=()=>setPendingWorkoutStart({kind:'reviewed-wod',day:check.value,label:check.value.title,source})
+      if(source==='paste'&&freeRouteRef.current)closeFreeWorkout(request);else request()
+      return true
+    }
     smartStarting.current=true
     try{
-      const {data,error}=await createPlannedWorkout({scheduled_date:localDateKey(),title:check.value.title,source_program_name:'Whiteboard workout',source_week:null,source_day:null,workout:standaloneReviewedWod(check.value),status:'started'})
+      const {data,error}=await createPlannedWorkout({scheduled_date:localDateKey(),title:check.value.title,source_program_name:source==='paste'?'Imported workout':'Whiteboard workout',source_week:null,source_day:null,workout:standaloneReviewedWod(check.value),status:'started'})
       if(workoutReadOwnerRef.current!==owner)return false
       if(error||!data){setWorkoutStartError('Could not start the reviewed workout. Reconnect and try again.');return false}
-      activatePlannedWorkout(data);setActiveTab('today');return true
+      const activate=()=>{if(workoutReadOwnerRef.current!==owner)return;activatePlannedWorkout(data);setActiveTab('today')}
+      if(source==='paste'&&freeRouteRef.current)closeFreeWorkout(activate);else activate()
+      return true
     }finally{smartStarting.current=false}
   }
   const confirmPendingWorkout = async () => {
@@ -2764,7 +2771,7 @@ function App() {
     }else if(pending.kind==='baseline'){
       await startStrengthBaseline(pending.baselinePath,{confirmed:true,liftName:pending.baselineLift})
     }else if(pending.kind==='smart'){await startSmartWorkout(pending.day,{confirmed:true})}
-    else if(pending.kind==='reviewed-wod'){setPendingWorkoutStart(null);await startReviewedWorkout(pending.day,{confirmed:true})}
+    else if(pending.kind==='reviewed-wod'){setPendingWorkoutStart(null);await startReviewedWorkout(pending.day,{confirmed:true,source:pending.source})}
     else await startStandaloneWorkout(pending.kind,{confirmed:true})
   }
 
@@ -5457,7 +5464,7 @@ function App() {
         </section>
       </div></OverlayPortal>}
 
-      {freeRoute&&<OverlayPortal onDismiss={closeFreeWorkout} onBack={backFreeWorkout}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={closeFreeWorkout}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}>{freeRoute.view==='generate'?<SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={backFreeWorkout} onManual={()=>closeFreeWorkout(()=>void startStandaloneWorkout('free'))}/>:<FreeWorkoutHub key={session.user.id} userId={session.user.id} route={freeRoute} busyRef={freeHubBusyRef} onBack={backFreeWorkout} onNavigate={navigateFreeWorkout} onGenerate={()=>navigateFreeWorkout('generate')} onBuild={()=>closeFreeWorkout(()=>void startStandaloneWorkout('free'))} onPublic={()=>closeFreeWorkout(()=>{setWhiteboardWorkoutSection('public');setWorkoutStartError('');navigateTo('whiteboard')})} onStart={startSmartWorkout}/> }</section></div></OverlayPortal>}
+      {freeRoute&&<OverlayPortal onDismiss={()=>{if(!freeHubBusyRef.current)closeFreeWorkout()}} onBack={backFreeWorkout}><div className="same-day-sheet-backdrop smart-builder-backdrop" onClick={()=>{if(!freeHubBusyRef.current)closeFreeWorkout()}}><section className="smart-builder-overlay" role="dialog" aria-modal="true" aria-label="Free workout builder" onClick={e=>e.stopPropagation()}>{freeRoute.view==='import'?<><button type="button" className="secondary-action workset-back-control" onClick={backFreeWorkout}>← Back</button><Suspense fallback={<p role="status">Opening import…</p>}><PastedWorkoutEditor key={session.user.id+':paste'} session={session} mode="paste" busyRef={freeHubBusyRef} onStart={input=>startReviewedWorkout(input,{source:'paste'})} startError={workoutStartError}/></Suspense></>:freeRoute.view==='generate'?<SmartProgramBuilder key={session.user.id} session={session} oneRepMaxes={oneRepMaxes} single onStart={startSmartWorkout} onClose={backFreeWorkout} onManual={()=>closeFreeWorkout(()=>void startStandaloneWorkout('free'))}/>:<FreeWorkoutHub key={session.user.id} userId={session.user.id} route={freeRoute} busyRef={freeHubBusyRef} onBack={backFreeWorkout} onNavigate={navigateFreeWorkout} onGenerate={()=>navigateFreeWorkout('generate')} onBuild={()=>navigateFreeWorkout('build')} onManualBuild={()=>closeFreeWorkout(()=>void startStandaloneWorkout('free'))} onImport={()=>{setWorkoutStartError('');navigateFreeWorkout('import')}} onPublic={()=>closeFreeWorkout(()=>{setWhiteboardWorkoutSection('public');setWorkoutStartError('');navigateTo('whiteboard')})} onStart={startSmartWorkout}/> }</section></div></OverlayPortal>}
       {pendingWorkoutStart&&<OverlayPortal onDismiss={()=>setPendingWorkoutStart(null)}><div className="same-day-sheet-backdrop" onClick={()=>setPendingWorkoutStart(null)}>
         <section className="same-day-sheet" onClick={e=>e.stopPropagation()}>
           <span className="card-label">ANOTHER WORKOUT TODAY</span>
