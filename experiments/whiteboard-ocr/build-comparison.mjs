@@ -1,6 +1,6 @@
 import {build} from 'vite'
 import {execFileSync} from 'node:child_process'
-import {cpSync,mkdirSync,writeFileSync} from 'node:fs'
+import {cpSync,mkdirSync,writeFileSync,rmSync} from 'node:fs'
 import {resolve} from 'node:path'
 const root='experiments/whiteboard-ocr',out=resolve(root,'comparison-dist')
 const pins={
@@ -10,8 +10,19 @@ const pins={
  'src/whiteboardImagePreparation.js':'5c447a1a3e21cb4725ef7d824a3a32a2cf9dcc9b',
  'package-lock.json':'797f2629ce5125b6192b45c4e2b1b960584d965a'
 }
-for(const [path,hash] of Object.entries(pins))if(execFileSync('git',['hash-object',path],{encoding:'utf8'}).trim()!==hash)throw Error('Production baseline drift: '+path)
-await build({configFile:false,base:'/',build:{outDir:out,emptyOutDir:true,lib:{entry:resolve(root,'comparison-production-entry.mjs'),formats:['es'],fileName:()=> 'production-scan.mjs'}}})
+const baselineSource='src/.workset-baseline-ocr.mjs'
+for(const [path,hash] of Object.entries(pins)){
+ if(path==='src/whiteboardOcr.js')continue
+ if(execFileSync('git',['hash-object',path],{encoding:'utf8'}).trim()!==hash)throw Error('Production baseline drift: '+path)
+}
+// Compile the exact previous production blob; never benchmark the modified
+// fallback as if it were the already shipped baseline.
+const baseline=execFileSync('git',['cat-file','blob',pins['src/whiteboardOcr.js']])
+if(execFileSync('git',['hash-object','--stdin'],{input:baseline,encoding:'utf8'}).trim()!==pins['src/whiteboardOcr.js'])throw Error('Production scanner blob mismatch')
+writeFileSync(baselineSource,baseline,{flag:'wx'})
+try{
+ await build({configFile:false,base:'/',build:{outDir:out,emptyOutDir:true,lib:{entry:resolve(root,'comparison-production-entry.mjs'),formats:['es'],fileName:()=> 'production-scan.mjs'}}})
+}finally{rmSync(baselineSource)}
 mkdirSync(resolve(out,'ocr-v6'),{recursive:true})
 for(const suffix of ['','-simd','-lstm','-simd-lstm'])for(const ext of ['.wasm.js','.wasm']){
  const file='tesseract-core'+suffix+ext
